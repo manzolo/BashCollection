@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: usb-boot-test
-# PKG_VERSION: 2.6.2
+# PKG_VERSION: 2.7.0
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -35,6 +35,11 @@
 # PKG_HOMEPAGE: https://github.com/manzolo/BashCollection
 #
 # Changelog:
+#   2.7.0 - --vga virtio-gl: virtio-vga-gl with an OpenGL GTK window, for guests
+#           whose desktop needs 3D (niri, Hyprland, DankMaterialShell, GNOME on
+#           Wayland); the plain virtio card has no 3D and those sessions die
+#           Under sudo the GL window talks Wayland to the invoking user's
+#           compositor: through Xwayland a root EGL window aborted QEMU
 #   2.6.2 - --sound under sudo: use the invoking user's PulseAudio/PipeWire
 #           socket instead of failing with "XDG_RUNTIME_DIR not set"; without
 #           a server audio is muted, not fatal; --audio alias for --sound
@@ -311,7 +316,8 @@ Virtual hardware:
   --cores N             CPU cores                        (default: $CORES)
   --machine TYPE        q35 | pc | microvm               (default: $MACHINE_TYPE)
   --usb 1.1|2.0|3.0     USB controller for the drive     (default: $USB_VERSION)
-  --vga MODE            virtio | std | cirrus | qxl | none (default: $VGA_MODE)
+  --vga MODE            virtio | virtio-gl | std | cirrus | qxl | none (default: $VGA_MODE)
+                        virtio-gl: 3D (OpenGL) for niri, Hyprland, DMS, GNOME Wayland
   --format FMT          force disk format (raw, qcow2, vpc, vdi, vmdk)
   --media auto|disk|cdrom
                         present TARGET as a USB disk or a USB CD-ROM
@@ -412,7 +418,7 @@ parse_args() {
     [[ "$MEMORY" =~ ^[0-9]+$ ]] && (( MEMORY >= 128 )) || die "--ram must be a number of MB >= 128"
     [[ "$CORES" =~ ^[0-9]+$ ]] && (( CORES >= 1 )) || die "--cores must be a positive number"
     case "$USB_VERSION" in 1.1|2.0|3.0) ;; *) die "--usb must be 1.1, 2.0 or 3.0" ;; esac
-    case "$VGA_MODE" in virtio|std|cirrus|qxl|none) ;; *) die "--vga must be virtio, std, cirrus, qxl or none" ;; esac
+    case "$VGA_MODE" in virtio|virtio-gl|std|cirrus|qxl|none) ;; *) die "--vga must be virtio, virtio-gl, std, cirrus, qxl or none" ;; esac
     case "$MACHINE_TYPE" in q35|pc|microvm) ;; *) die "--machine must be q35, pc or microvm" ;; esac
     case "$BIOS_MODE" in uefi|bios|auto) ;; *) die "boot mode must be uefi, bios or auto" ;; esac
     case "$MEDIA_MODE" in auto|disk|cdrom) ;; *) die "--media must be auto, disk or cdrom" ;; esac

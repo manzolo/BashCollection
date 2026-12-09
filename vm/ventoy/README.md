@@ -90,7 +90,7 @@ usb-boot-test --dry-run [OPTIONS] TARGET
 | `--cores N` | guest CPU cores | 4 |
 | `--machine q35\|pc\|microvm` | QEMU machine type | `q35` |
 | `--usb 1.1\|2.0\|3.0` | USB controller the drive hangs off | `3.0` |
-| `--vga virtio\|std\|cirrus\|qxl\|none` | video; `none` is headless with the guest serial console on the terminal | `virtio` |
+| `--vga virtio\|virtio-gl\|std\|cirrus\|qxl\|none` | video; `virtio-gl` adds 3D (OpenGL) for desktops that need it, such as niri, Hyprland or DankMaterialShell; `none` is headless with the guest serial console on the terminal | `virtio` |
 | `--format FMT` | force the disk format (raw, qcow2, vpc, vdi, vmdk) | detected |
 | `--net` / `--sound` (`--audio`) | user-mode e1000 network / Intel HDA audio | off |
 | `--ovmf PATH` | OVMF firmware (`OVMF.fd` or `OVMF_CODE*.fd`) | auto-detected |

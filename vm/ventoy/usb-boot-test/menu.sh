@@ -204,8 +204,9 @@ advanced_menu() {
 
         case $choice in
             1)
-                prompt_choice VGA_MODE "Video Mode" "Select video mode:" 14 50 5 \
+                prompt_choice VGA_MODE "Video Mode" "Select video mode:" 15 60 6 \
                     "virtio" "VirtIO (recommended)" \
+                    "virtio-gl" "VirtIO + 3D (niri, Hyprland, DMS)" \
                     "std" "Standard VGA" \
                     "cirrus" "Cirrus Logic" \
                     "qxl" "QXL (SPICE)" \
