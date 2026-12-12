@@ -3,7 +3,7 @@
 # a rehearsal dirties the state too).
 #
 # Usage: TOUR_VM=user@ip docs/video/prepare.sh CLIP
-#   CLIP  01-vm-create-disk | 02-vm-disk-manager | 03-manzolo-chroot | ...
+#   CLIP  01-vm-create-disk | 02-vm-disk-manager | 03-manzolo-chroot | 04-ssh-manager | ...
 set -euo pipefail
 : "${TOUR_VM:?set TOUR_VM=user@ip}"
 clip=${1:?clip name}
@@ -65,6 +65,33 @@ sed -e "s|^export BROWSER=.*||" \
     -e "s|^PROMPT_COMMAND=.*|PROMPT_COMMAND='date +%s.%N \| sudo -n -u $USER tee /tmp/demo-prompt >/dev/null'|" \
     ~/lab/video/demo.bashrc | sudo tee /home/demo/demo.bashrc >/dev/null
 sudo chown -R demo:demo /home/demo/lab /home/demo/demo.bashrc
+REMOTE
+    ;;
+04-ssh-manager)
+    here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+    ssh "$TOUR_VM" 'bash -s up' < "$here/stage/ssh-servers.sh" >/dev/null     # web-01, db-01, backup
+    ssh "$TOUR_VM" 'bash -s' <<'REMOTE'
+set -e
+sudo pkill -u demo -x dialog || true
+sudo pkill -u demo -x mc || true
+for m in /tmp/sshfs-*; do [ -d "$m" ] && { sudo fusermount -u "$m" 2>/dev/null || true; }; done
+sed -e "s|^export BROWSER=.*||" \
+    -e "s|^PROMPT_COMMAND=.*|PROMPT_COMMAND='date +%s.%N \| sudo -n -u $USER tee /tmp/demo-prompt >/dev/null'|" \
+    ~/lab/video/demo.bashrc | sudo tee /home/demo/demo.bashrc >/dev/null
+sudo chown demo:demo /home/demo/demo.bashrc
+sudo -u demo mkdir -p /home/demo/lab/demo /home/demo/.config/manzolo/ssh-manager
+sudo -u demo rm -rf /home/demo/.config/manzolo/ssh-manager/*
+sudo -u demo tee /home/demo/.config/manzolo/ssh-manager/config.json >/dev/null <<'JSON'
+{
+  "servers": [
+    { "name": "web-01", "host": "web-01.lab", "user": "admin", "port": 22, "description": "Web server" },
+    { "name": "db-01", "host": "db-01.lab", "user": "admin", "port": 22, "description": "Database" },
+    { "name": "backup", "host": "backup.lab", "user": "admin", "port": 22, "description": "Backup storage" }
+  ]
+}
+JSON
+sudo chmod 600 /home/demo/.config/manzolo/ssh-manager/config.json
+sudo sh -c 'rm -rf /home/demo/lab/demo/*'
 REMOTE
     ;;
 *)  echo "unknown clip: $clip" >&2; exit 2 ;;

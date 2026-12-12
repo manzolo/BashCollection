@@ -9,7 +9,11 @@
     "chroot": "ci rut",
     "root": "rut",
     "EFI": "E F I",
-    "Debian": "Débian"
+    "Debian": "Débian",
+    "ssh-manager": "esse esse acca manager",
+    "SSH": "esse esse acca",
+    "SSHFS": "esse esse acca effe esse",
+    "Midnight Commander": "Midnait Commander"
   },
   "en": {
     "vm-create-disk": "V M create disk",
@@ -18,6 +22,9 @@
     "QEMU": "Q emu",
     "manzolo-chroot": "manzolo C H root",
     "chroot": "C H root",
-    "EFI": "E F I"
+    "EFI": "E F I",
+    "ssh-manager": "S S H manager",
+    "SSH": "S S H",
+    "SSHFS": "S S H F S"
   }
 }
