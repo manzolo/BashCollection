@@ -3,7 +3,7 @@
 # a rehearsal dirties the state too).
 #
 # Usage: TOUR_VM=user@ip docs/video/prepare.sh CLIP
-#   CLIP  01-vm-create-disk | 02-vm-disk-manager | 03-manzolo-chroot | 04-ssh-manager | 05-luks-manager | ...
+#   CLIP  the name of a file in clips/ without .mjs (01-vm-create-disk ... 09-install)
 set -euo pipefail
 : "${TOUR_VM:?set TOUR_VM=user@ip}"
 clip=${1:?clip name}

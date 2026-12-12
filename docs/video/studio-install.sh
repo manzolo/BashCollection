@@ -21,7 +21,8 @@ export DEBIAN_FRONTEND=noninteractive
 sudo apt-get update -qq
 sudo apt-get install -y -qq qemu-utils qemu-system-x86 ovmf whiptail dialog gdisk parted \
     cryptsetup fzf mc sshfs jq partclone rsync pv dosfstools ntfs-3g btrfs-progs xfsprogs \
-    lvm2 docker.io wget libguestfs-tools tmux fonts-noto-color-emoji fonts-symbola autossh xfce4-terminal >/dev/null
+    lvm2 docker.io wget libguestfs-tools tmux fonts-noto-color-emoji fonts-symbola autossh xfce4-terminal \
+    qemu-system-arm unzip xz-utils >/dev/null
 
 # The on-screen user: tools print the invoking user and its home in their dialogs, so the clips
 # with menus run as `demo` (passwordless sudo inside this disposable recording VM only)
@@ -37,7 +38,7 @@ if [ ! -s "$img" ]; then
     mv "$img.part" "$img"
 fi
 qemu-img info "$img" | sed -n 1,4p
-for c in vm-create-disk vm-disk-manager manzolo-chroot ssh-manager luks-manager manzolo-disk-clone; do
+for c in vm-create-disk vm-disk-manager manzolo-chroot ssh-manager luks-manager manzolo-disk-clone pi-emulate; do
     command -v "$c" >/dev/null && echo "ok $c" || echo "MISSING $c"
 done
 REMOTE
