@@ -153,34 +153,6 @@ check_advanced_filesystems() {
     return 0
 }
 
-check_device_safety() {
-    local device="$1"
-    
-    local root_device=$(findmnt -n -o SOURCE / | sed 's/[0-9]*$//')
-    
-    if [ "$device" = "$root_device" ]; then
-        log "❌ CRITICAL: Cannot clone the device containing the root filesystem!"
-        dialog --title "Critical Error" \
-            --msgbox "ERROR: You cannot clone the device ($device) that contains the root filesystem!\n\nThis would destroy the running system.\n\nPlease select a different device." 12 70
-        return 1
-    fi
-    
-    if findmnt -n -o SOURCE | grep -q "^$device"; then
-        local mounted_parts=$(findmnt -n -o SOURCE,TARGET | grep "^$device" | grep -E '/$|/boot|/home|/usr|/var')
-        if [ -n "$mounted_parts" ]; then
-            log "⚠ WARNING: Device contains critical system partitions:"
-            log "$mounted_parts"
-            
-            if ! dialog --title "⚠️ WARNING ⚠️" \
-                --yesno "The selected device contains mounted system partitions:\n\n$mounted_parts\n\nCloning this device is dangerous and may crash the system.\n\nDo you want to continue anyway?" 14 70; then
-                return 1
-            fi
-        fi
-    fi
-    
-    return 0
-}
-
 is_filesystem_supported() {
     local partition="$1"
     local fs_type=$(lsblk -no FSTYPE "$partition" 2>/dev/null)

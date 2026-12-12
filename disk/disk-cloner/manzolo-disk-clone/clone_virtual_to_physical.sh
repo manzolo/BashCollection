@@ -26,6 +26,10 @@ clone_virtual_to_physical() {
         return 1
     fi
     
+    if ! check_device_safety "$dest_device"; then
+        return 1
+    fi
+
     local dest_size=$(blockdev --getsize64 "$dest_device" 2>/dev/null)
     
     if [ "$dest_size" -lt "$virt_size" ]; then
@@ -45,7 +49,12 @@ clone_virtual_to_physical() {
     fi
     
     clear
-    
+
+    safe_unmount_device_partitions "$dest_device"
+    if ! ensure_device_released "$dest_device"; then
+        return 1
+    fi
+
     log "Cloning in progress..."
     
     if [ "$DRY_RUN" = true ]; then

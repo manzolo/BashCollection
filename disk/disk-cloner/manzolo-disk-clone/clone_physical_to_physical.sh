@@ -82,6 +82,9 @@ clone_physical_to_physical_simple() {
     # Unmount partitions safely
     safe_unmount_device_partitions "$source_device"
     safe_unmount_device_partitions "$target_device"
+    if ! ensure_device_released "$target_device"; then
+        return 1
+    fi
     
     # Perform the clone
     log "Cloning $source_device to $target_device..."
@@ -255,6 +258,9 @@ clone_physical_to_physical_with_uuid() {
     # Unmount partitions safely
     safe_unmount_device_partitions "$source_device"
     safe_unmount_device_partitions "$target_device"
+    if ! ensure_device_released "$target_device"; then
+        return 1
+    fi
     
     # Create partitions with UUID preservation
     log "Step 1/2: Creating partition table and partitions..."

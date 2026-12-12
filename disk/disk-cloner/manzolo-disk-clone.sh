@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: manzolo-disk-clone
-# PKG_VERSION: 2.5.7
+# PKG_VERSION: 2.5.8
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -23,7 +23,7 @@
 set -euo pipefail
 
 # ╔══════════════════════════════════════════════╗
-# ║        Manzolo Disk Cloner v2.4              ║
+# ║        Manzolo Disk Cloner                   ║
 # ║     With Dry Run & Enhanced Structure        ║
 # ╚══════════════════════════════════════════════╝
 

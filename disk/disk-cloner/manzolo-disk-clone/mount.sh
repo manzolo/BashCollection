@@ -22,9 +22,6 @@ safe_unmount_device_partitions() {
                 elif umount "/dev/$partition" 2>/dev/null; then
                     log "    ✓ Successfully unmounted /dev/$partition"
                     unmounted_any=true
-                elif umount -l "/dev/$partition" 2>/dev/null; then
-                    log "    ✓ Lazy unmount successful for /dev/$partition"
-                    unmounted_any=true
                 else
                     log "    ⚠ Failed to unmount /dev/$partition"
                 fi

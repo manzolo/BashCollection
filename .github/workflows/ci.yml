@@ -128,6 +128,9 @@ jobs:
       - name: vm-disk-manager resize keeps the partition identity
         run: bash tests/vm-disk-manager/resize-test.sh
 
+      - name: manzolo-disk-clone system-disk guard
+        run: bash tests/manzolo-disk-clone/safety-test.sh
+
   ollama-backend-tests:
     name: Ollama tools backend
     runs-on: ubuntu-latest
