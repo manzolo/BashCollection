@@ -27,5 +27,7 @@ node tools/tour/rec.mjs docs/video/clips/07-pi-emulate.mjs           # the take
 python3 docs/video/finish.py artifacts/tour/out/07-pi-emulate        # the two videos
 ```
 
+The raw takes are kept, out of git, in `takes/NN-name/` (`raw.mkv` and `cues.json`).
+
 A wrong line is fixed without recording again: change it in the take's `cues.json` (and in the
-clip), delete the take's `.voice` and `.tight` folders, run `finish.py` again.
+clip), delete the take's `.voice` and `.tight` folders, run `finish.py` again on that take folder.
