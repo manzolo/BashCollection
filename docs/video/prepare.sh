@@ -112,6 +112,33 @@ sudo -u demo mkdir -p /home/demo/lab/demo
 echo 'Quarterly numbers - draft' | sudo -u demo tee /home/demo/lab/demo/report.txt >/dev/null
 REMOTE
     ;;
+06-manzolo-disk-clone)
+    # Two 1 GiB disks that live in RAM (scsi_debug): /dev/sda with an EFI and a data partition,
+    # /dev/sdb empty. Nothing is attached to the VM and nothing survives the module's removal.
+    ssh "$TOUR_VM" 'bash -s' <<'REMOTE'
+set -e
+sudo pkill -f '[m]anzolo-disk-clone' || true
+sudo pkill -x dialog || true
+mount | awk '$1 ~ "^/dev/sd[ab]" {print $3}' | while read -r m; do sudo umount "$m"; done
+sudo modprobe -r scsi_debug 2>/dev/null || true
+sudo modprobe scsi_debug add_host=2 per_host_store=1 dev_size_mb=1024
+sleep 2; sudo udevadm settle
+[ "$(lsblk -dno MODEL /dev/sda | tr -d ' ')" = scsi_debug ] && [ "$(lsblk -dno MODEL /dev/sdb | tr -d ' ')" = scsi_debug ]
+sudo parted -s /dev/sda mklabel gpt mkpart EFI fat32 1MiB 101MiB set 1 esp on mkpart data ext4 101MiB 100%
+sudo udevadm settle
+sudo mkfs.vfat -n EFI /dev/sda1 >/dev/null
+sudo mkfs.ext4 -q -L data /dev/sda2
+sudo mkdir -p /mnt/stage && sudo mount /dev/sda2 /mnt/stage
+sudo mkdir -p /mnt/stage/projects
+sudo sh -c 'head -c 60M /dev/urandom > /mnt/stage/projects/archive.bin; echo "Quarterly numbers - draft" > /mnt/stage/projects/report.txt'
+sudo umount /mnt/stage
+sed -e "s|^export BROWSER=.*||" \
+    -e "s|^PROMPT_COMMAND=.*|PROMPT_COMMAND='date +%s.%N \| sudo -n -u $USER tee /tmp/demo-prompt >/dev/null'|" \
+    ~/lab/video/demo.bashrc | sudo tee /home/demo/demo.bashrc >/dev/null
+sudo chown demo:demo /home/demo/demo.bashrc
+sudo sh -c 'rm -rf /home/demo/lab/demo/*'; sudo -u demo mkdir -p /home/demo/lab/demo
+REMOTE
+    ;;
 *)  echo "unknown clip: $clip" >&2; exit 2 ;;
 esac
 echo "ready: $clip"

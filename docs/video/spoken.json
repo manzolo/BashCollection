@@ -18,7 +18,9 @@
     "LUKS": "lacs",
     "passphrase": "pass freis",
     "filesystem": "fàil sìstem",
-    "Smontalo": "Smòntalo"
+    "Smontalo": "Smòntalo",
+    "manzolo-disk-clone": "manzolo disk clon",
+    "UUID": "u u i di"
   },
   "en": {
     "SSHFS": "S S H F S",
@@ -32,6 +34,8 @@
     "EFI": "E F I",
     "SSH": "S S H",
     "luks-manager": "lux manager",
-    "LUKS": "lux"
+    "LUKS": "lux",
+    "manzolo-disk-clone": "manzolo disk clone",
+    "UUIDs": "U U I Ds"
   }
 }

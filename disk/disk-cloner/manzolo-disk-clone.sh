@@ -76,13 +76,14 @@ main_menu() {
             3>&1 1>&2 2>&3) || true
 
         clear
+        # a refused, cancelled or failed operation comes back to the menu: under set -e it used to end the tool
         case $choice in
-            1) clone_virtual_to_physical ;;
-            2) clone_physical_to_virtual ;;
-            3) clone_virtual_to_virtual ;;
-            4) clone_physical_to_physical_simple ;;
-            5) clone_physical_to_physical_with_uuid ;;
-            6) show_about ;;
+            1) clone_virtual_to_physical || true ;;
+            2) clone_physical_to_virtual || true ;;
+            3) clone_virtual_to_virtual || true ;;
+            4) clone_physical_to_physical_simple || true ;;
+            5) clone_physical_to_physical_with_uuid || true ;;
+            6) show_about || true ;;
             0|"") break ;;
         esac
     done
