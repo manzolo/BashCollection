@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: manzolo-chroot
-# PKG_VERSION: 3.0.3
+# PKG_VERSION: 3.0.4
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -143,7 +143,7 @@ parse_args() {
 
 main() {
     : > "$LOG_FILE"
-    log "Starting Chroot v3.0.1"
+    log "Starting Chroot v$(grep -m1 '^# PKG_VERSION:' "$(readlink -f "${BASH_SOURCE[0]}")" | awk '{print $3}')"
     
     parse_args "$@"
     
@@ -177,6 +177,8 @@ main() {
             error "Interactive mode failed"
             exit 1
         fi
+        # dialog leaves its last box on screen: without this the log is printed over it
+        clear
     fi
     
     # Validate we have what we need
