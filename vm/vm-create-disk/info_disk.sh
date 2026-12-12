@@ -20,12 +20,15 @@ info_disk() {
 
     local DISK_NAME=$(basename "${DISK_IMAGE}")
     local DISK_FORMAT=$(echo "$QEMU_INFO" | grep "file format" | awk '{print $3}')
-    local disk_size_bytes=$(echo "$QEMU_INFO" | grep "virtual size" | grep -oP '\(\K[0-9]+(?=\s*bytes)')
+    local disk_size_bytes=$(echo "$QEMU_INFO" | grep -m1 "^virtual size" | grep -oP '\(\K[0-9]+(?=\s*bytes)')
     local DISK_SIZE=$(bytes_to_readable "$disk_size_bytes")
-    local disk_size_human=$(echo "$QEMU_INFO" | grep "virtual size" | awk '{for(i=3;i<=NF;i++) if($i !~ /^\(/) printf "%s ", $i}' | sed 's/,.*$//')
-    
-    # Get allocated size
-    local actual_size_bytes=$(echo "$QEMU_INFO" | grep "disk size" | grep -oP '\(\K[0-9]+(?=\s*bytes)' || echo "$disk_size_bytes")
+    local disk_size_human="$DISK_SIZE"
+
+    # Allocated size: what the file really takes on the host. qemu-img prints it
+    # without a byte count ("disk size: 132 MiB"), so the old parser found nothing
+    # and fell back to the virtual size.
+    local actual_size_bytes=$(stat -c '%b %B' "${DISK_IMAGE}" 2>/dev/null | awk '{print $1 * $2}')
+    [ -n "$actual_size_bytes" ] || actual_size_bytes="$disk_size_bytes"
     local actual_size=$(bytes_to_readable "$actual_size_bytes")
 
     echo -e "${BLUE}=== DISK IMAGE INFORMATION ===${NC}"
