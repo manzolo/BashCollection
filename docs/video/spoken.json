@@ -1,4 +1,15 @@
 {
-  "it": {"vm-create-disk": "V M create disk", "BashCollection": "Bash Collection", "GitHub": "ghit hab"},
-  "en": {"vm-create-disk": "V M create disk", "BashCollection": "Bash Collection"}
+  "it": {
+    "vm-create-disk": "V M create disk",
+    "BashCollection": "Bash Collection",
+    "GitHub": "ghit hab",
+    "vm-disk-manager": "V M disk manager",
+    "QEMU": "chiù emu"
+  },
+  "en": {
+    "vm-create-disk": "V M create disk",
+    "BashCollection": "Bash Collection",
+    "vm-disk-manager": "V M disk manager",
+    "QEMU": "Q emu"
+  }
 }

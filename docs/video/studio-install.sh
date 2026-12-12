@@ -21,7 +21,13 @@ export DEBIAN_FRONTEND=noninteractive
 sudo apt-get update -qq
 sudo apt-get install -y -qq qemu-utils qemu-system-x86 ovmf whiptail dialog gdisk parted \
     cryptsetup fzf mc sshfs jq partclone rsync pv dosfstools ntfs-3g btrfs-progs xfsprogs \
-    lvm2 docker.io wget >/dev/null
+    lvm2 docker.io wget libguestfs-tools tmux fonts-noto-color-emoji fonts-symbola >/dev/null
+
+# The on-screen user: tools print the invoking user and its home in their dialogs, so the clips
+# with menus run as `demo` (passwordless sudo inside this disposable recording VM only)
+id demo >/dev/null 2>&1 || sudo useradd -m -s /bin/bash demo
+echo "demo ALL=(ALL) NOPASSWD:ALL" | sudo tee /etc/sudoers.d/demo-video >/dev/null
+sudo chmod 440 /etc/sudoers.d/demo-video
 cd ~/lab/BashCollection
 sudo ./menage_scripts.sh install >/tmp/bashcollection-install.log 2>&1 || { tail -20 /tmp/bashcollection-install.log; exit 1; }
 mkdir -p ~/lab/assets
