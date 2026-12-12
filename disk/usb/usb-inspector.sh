@@ -334,6 +334,10 @@ test_performance() {
         local avg_speed=$(LC_NUMERIC=C echo "scale=1; $total_speed / $valid_tests" | bc -l)
         local efficiency=$(LC_NUMERIC=C echo "scale=0; ($avg_speed * 100) / $theoretical_speed" | bc -l 2>/dev/null)
         
+        # The reference is a practical ceiling, not a hard limit: a drive that
+        # slightly exceeds it is simply at 100%.
+        [ -n "$efficiency" ] && [ "$efficiency" -gt 100 ] && efficiency=100
+
         if [ ! -z "$efficiency" ] && [ "$efficiency" -gt 0 ]; then
             local rating=""
             if [ "$efficiency" -gt 85 ]; then
