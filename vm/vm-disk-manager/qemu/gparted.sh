@@ -1,15 +1,31 @@
+# The current stable GParted Live, as its own checksum file names it: prints "<sha256> <iso name>".
+# The version used to be fixed here; as soon as upstream published a new one the checksum
+# lookup found nothing and the feature stopped working.
+gparted_stable_from_checksums() {
+    awk '
+        /^### SHA256SUMS:/ { found = 1; next }
+        found && /^###/    { exit }
+        found && $2 ~ /^gparted-live-[0-9][0-9.]*-[0-9]+-amd64\.iso$/ { print $1, $2; exit }
+    ' "$1"
+}
+
+GPARTED_CHECKSUM_URL="https://gparted.org/gparted-live/stable/CHECKSUMS.TXT"
+
+# Where an ISO of that name is downloaded from.
+# tests/vm-disk-manager/gparted-upstream-check.sh asks both URLs every week, so that a change
+# upstream is a red check on GitHub before it is a broken menu entry.
+gparted_iso_url() {
+    local name=$1 version
+    version="${name#gparted-live-}"; version="${version%-amd64.iso}"
+    echo "https://sourceforge.net/projects/gparted/files/gparted-live-stable/${version}/${name}/download"
+}
+
 gparted_boot() {
     local file=$1
     local gparted_dir="$HOME/.cache/manzolo_vm_disk_manager/gparted"
-    local gparted_iso_version="1.7.0-8"
-    local gparted_iso_filename="gparted-live-${gparted_iso_version}-amd64.iso"
-    local gparted_iso_url="https://sourceforge.net/projects/gparted/files/gparted-live-stable/${gparted_iso_version}/${gparted_iso_filename}/download"
-    local gparted_iso_file="$gparted_dir/$gparted_iso_filename"
-    
-    # Checksum file from gparted.org
-    local checksum_url="https://gparted.org/gparted-live/stable/CHECKSUMS.TXT"
+    local checksum_url="$GPARTED_CHECKSUM_URL"
     local checksum_file="$gparted_dir/CHECKSUMS.TXT"
-    
+
     if ! command -v qemu-system-x86_64 &> /dev/null; then
         whiptail --msgbox "qemu-system-x86_64 not found.\nInstall with: apt install qemu-system-x86" 10 60
         return 1
@@ -18,32 +34,38 @@ gparted_boot() {
     mkdir -p "$gparted_dir"
     log "Gparted location: $gparted_dir"
     
-    # Ensure checksum file exists (download if missing)
-    if [ ! -f "$checksum_file" ]; then
-        log "Downloading checksum file..."
-        wget -O "$checksum_file" "$checksum_url" 2>>"$LOG_FILE"
-        if [ $? -ne 0 ]; then
+    # The checksum file says which release is the stable one: fetch it every time, and fall
+    # back on the copy already here (offline, the ISO of that copy is still usable)
+    log "Downloading checksum file..."
+    if wget -q -O "$checksum_file.new" "$checksum_url" 2>>"$LOG_FILE" && [ -s "$checksum_file.new" ]; then
+        mv "$checksum_file.new" "$checksum_file"
+    else
+        rm -f "$checksum_file.new"
+        if [ ! -s "$checksum_file" ]; then
             log "Error downloading checksum file."
-            whiptail --msgbox "Error downloading checksum file." 8 50
+            whiptail --msgbox "Error downloading the GParted checksum file.\nCheck the network connection." 9 60
             return 1
         fi
+        log "Checksum file not reachable, using the cached copy."
     fi
-    
-    # Extract expected SHA256 from checksum file (under ### SHA256SUMS:)
-    local expected_sha256=$(awk '
-        /### SHA256SUMS:/ {found=1; next}
-        found && /^###/ {found=0; next}
-        found && $2 == "'"$gparted_iso_filename"'" {print $1; exit}
-    ' "$checksum_file")
-    
-    if [ -z "$expected_sha256" ]; then
-        log "Could not extract SHA256 for $gparted_iso_filename from checksum file."
-        whiptail --msgbox "Could not find SHA256 checksum in file. It may be corrupted or mismatched." 10 60
-        rm "$checksum_file"
+
+    local expected_sha256 gparted_iso_filename
+    read -r expected_sha256 gparted_iso_filename < <(gparted_stable_from_checksums "$checksum_file")
+    if [ -z "$expected_sha256" ] || [ -z "$gparted_iso_filename" ]; then
+        log "No amd64 ISO with a SHA256 in the checksum file."
+        whiptail --msgbox "Could not find the GParted Live ISO in the checksum file.\nIts format may have changed." 10 60
         return 1
     fi
-    log "Expected SHA256 from checksum file: $expected_sha256"
-    
+    local gparted_iso_version="${gparted_iso_filename#gparted-live-}"
+    gparted_iso_version="${gparted_iso_version%-amd64.iso}"
+    local gparted_iso_url
+    gparted_iso_url=$(gparted_iso_url "$gparted_iso_filename")
+    local gparted_iso_file="$gparted_dir/$gparted_iso_filename"
+    log "GParted Live stable: $gparted_iso_version, SHA256 $expected_sha256"
+
+    # ISOs of earlier releases are of no use any more
+    find "$gparted_dir" -maxdepth 1 -name 'gparted-live-*.iso' ! -name "$gparted_iso_filename" -delete
+
     # Verify if ISO exists and matches checksum
     if [ ! -f "$gparted_iso_file" ]; then
         log "ISO file not found, proceeding with download."
@@ -60,24 +82,20 @@ gparted_boot() {
     fi
     
     if [ ! -f "$gparted_iso_file" ]; then
-        # Download ISO (checksum is already handled)
-        (
-            echo 0
-            echo "# Downloading GParted Live ISO..."
-            wget -O "$gparted_iso_file" "$gparted_iso_url" 2>>"$LOG_FILE"
-            echo 100
-            echo "# Download complete!"
-            sleep 1
-        ) | whiptail --gauge "Downloading GParted Live ISO..." 8 50 0
-        
-        if [ $? -ne 0 ]; then
+        # Download with a real percentage: wget's progress bar feeds the gauge
+        wget --progress=dot:mega -O "$gparted_iso_file" "$gparted_iso_url" 2>&1 \
+            | tee -a "$LOG_FILE" \
+            | sed -u -n 's/.* \([0-9]\+\)%.*/\1/p' \
+            | whiptail --gauge "Downloading GParted Live ${gparted_iso_version}..." 8 60 0
+
+        if [ ! -s "$gparted_iso_file" ]; then
             log "Error downloading GParted ISO."
             whiptail --msgbox "Error downloading GParted ISO." 8 50
-            rm "$checksum_file"  # Clean up
+            rm -f "$gparted_iso_file"
             return 1
         fi
     fi
-    
+
     # Verify checksum after download (or re-verify existing)
     (
         echo 0
@@ -144,8 +162,8 @@ gparted_boot() {
     ) | whiptail --gauge "Starting QEMU with GParted Live..." 8 50 0
     
     if [ $? -eq 0 ]; then
-        log "GParted QEMU started: PID $QEMU_PID"
-        whiptail --msgbox "QEMU started successfully!\n\nPID: $QEMU_PID\n\nYou can now use GParted Live to resize the partitions inside the VM.\nLogin password: live" 15 80
+        log "GParted QEMU started"
+        whiptail --msgbox "QEMU started with GParted Live ${gparted_iso_version}.\n\nYou can now use GParted Live to resize the partitions inside the VM.\nLogin password: live" 15 80
     else
         log "GParted QEMU start failed"
         whiptail --msgbox "Error starting QEMU." 8 50

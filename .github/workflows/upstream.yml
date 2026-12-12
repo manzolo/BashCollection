@@ -1,0 +1,25 @@
+name: Upstream downloads
+
+# What the tools download by themselves must still be where they look for it.
+# A failure here means upstream moved something: GitHub mails it, before a user finds out.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+jobs:
+  gparted-live:
+    name: GParted Live (vm-disk-manager)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Checksum file and ISO download still answer
+        run: bash tests/vm-disk-manager/gparted-upstream-check.sh
+
+  raspberry-pi:
+    name: Raspberry Pi kernels and images (pi-emulate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Kernels, device trees and OS images still answer
+        run: bash tests/pi-emulate/upstream-check.sh
