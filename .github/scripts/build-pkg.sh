@@ -3,7 +3,7 @@
 #
 # Usage: bash .github/scripts/build-pkg.sh <pkg-name>
 #
-# Wraps `./menage_scripts.sh build <pkg>` and parses the
+# Wraps `./manage_scripts.sh build <pkg>` and parses the
 # `✔ Built: /abs/path/foo.deb` line from its output, because the .deb
 # filename uses PKG_NAME (from the script header) which may differ from
 # the mapped command name (e.g. `mcleaner` builds `manzolo-cleaner_*.deb`).
@@ -23,9 +23,9 @@ trap 'rm -f "$log"' EXIT
 
 # Send the build output to stderr (so it shows up in the CI log) and keep
 # stdout reserved for the .deb path the caller wants to capture.
-if ! ./menage_scripts.sh build "$PKG" >"$log" 2>&1; then
+if ! ./manage_scripts.sh build "$PKG" >"$log" 2>&1; then
   cat "$log" >&2
-  echo "::error title=Build failed::menage_scripts.sh build $PKG exited non-zero" >&2
+  echo "::error title=Build failed::manage_scripts.sh build $PKG exited non-zero" >&2
   exit 1
 fi
 cat "$log" >&2

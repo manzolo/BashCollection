@@ -69,7 +69,7 @@ done
 status=0
 TEST_STATUS=7 bash "$manager" sshfs 'Production Server' >"$test_dir/output" 2>&1 || status=$?
 [[ "$status" -eq 7 ]] || { echo "Lost SSHFS exit status: $status" >&2; exit 1; }
-# Installed layout: menage_scripts.sh links the script into a bin directory, away from its modules.
+# Installed layout: manage_scripts.sh links the script into a bin directory, away from its modules.
 mkdir -p "$test_dir/bin"
 ln -s "$manager" "$test_dir/bin/ssh-manager"
 manager="$test_dir/bin/ssh-manager"

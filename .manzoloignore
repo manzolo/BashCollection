@@ -13,3 +13,5 @@ network/share-manager/share-manager/*
 tests/*
 # CI helper scripts — not user-facing tools
 .github/scripts/*
+# Video recording helpers and review notes: not user-facing tools
+docs/*

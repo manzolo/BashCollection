@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository Overview
 
-BashCollection is a collection of system administration and VM management Bash scripts for Linux (Ubuntu/Debian). Scripts are organized in a modular structure with a central installer (`menage_scripts.sh`) that creates symlinks in `/usr/local/bin` for easy access.
+BashCollection is a collection of system administration and VM management Bash scripts for Linux (Ubuntu/Debian). Scripts are organized in a modular structure with a central installer (`manage_scripts.sh`) that creates symlinks in `/usr/local/bin` for easy access.
 
 ## Installation and Management
 
@@ -12,13 +12,13 @@ BashCollection is a collection of system administration and VM management Bash s
 
 ```bash
 # Install all scripts as system commands
-sudo ./menage_scripts.sh install
+sudo ./manage_scripts.sh install
 
 # Install with debug output
-sudo ./menage_scripts.sh install --debug
+sudo ./manage_scripts.sh install --debug
 
 # Interactive menu
-sudo ./menage_scripts.sh
+sudo ./manage_scripts.sh
 ```
 
 ### Script Selection System
@@ -34,19 +34,19 @@ Example mapping: `vm/chroot/manzolo-chroot.sh#mchroot` creates both `mchroot` an
 
 ```bash
 # List all available scripts
-./menage_scripts.sh list
+./manage_scripts.sh list
 
 # Uninstall all scripts
-sudo ./menage_scripts.sh uninstall
+sudo ./manage_scripts.sh uninstall
 
 # Update from git and reinstall
-sudo ./menage_scripts.sh update
+sudo ./manage_scripts.sh update
 
 # Build .deb for one package without publishing/deploying (used by CI)
-./menage_scripts.sh build <pkg-name>          # prints .deb path on stdout
+./manage_scripts.sh build <pkg-name>          # prints .deb path on stdout
 
 # Build + upload to remote APT repo
-./menage_scripts.sh publish <pkg-name>
+./manage_scripts.sh publish <pkg-name>
 ```
 
 **Heads-up on `publish`**: its lookup includes a substring fallback
@@ -139,7 +139,7 @@ qemu-nbd --disconnect /dev/nbd0
 5. Ensure the script supports `-h` / `--help` and exits 0 (CI smoke matrix invokes `--help` on every installed wrapper — see "Continuous Integration" below)
 6. Optionally add to `.manzoloignore` to exclude or `.manzolomap` to rename
 7. Add the package entry to `.github/smoke-tests.yaml` (default `cmd: ["--help"]` is fine for most scripts; use `skip: "<reason>"` only for things that genuinely can't be smoke-tested)
-8. Test with `sudo ./menage_scripts.sh install --debug`
+8. Test with `sudo ./manage_scripts.sh install --debug`
 
 ### Testing Scripts Without Installation
 
@@ -148,7 +148,7 @@ qemu-nbd --disconnect /dev/nbd0
 sudo ./path/to/script.sh
 
 # Or use the manager's run command
-./menage_scripts.sh run scriptname
+./manage_scripts.sh run scriptname
 ```
 
 ## Continuous Integration
@@ -203,7 +203,7 @@ The test script is invoked by `.github/scripts/smoke-test-pkg.sh` after the basi
 Under `.github/scripts/`:
 
 - `discover-packages.sh` — emits the JSON matrix list; runnable locally for debug
-- `build-pkg.sh` — wraps `./menage_scripts.sh build <name>`; reserves stdout for the .deb path, log goes to stderr (the workflow captures stdout into `$GITHUB_OUTPUT`)
+- `build-pkg.sh` — wraps `./manage_scripts.sh build <name>`; reserves stdout for the .deb path, log goes to stderr (the workflow captures stdout into `$GITHUB_OUTPUT`)
 - `smoke-test-pkg.sh` — runs the YAML-configured smoke for a single package
 
 ### Common Dependencies

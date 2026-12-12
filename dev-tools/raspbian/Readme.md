@@ -22,7 +22,7 @@ A Bash script (`pi-emulate`) to manage QEMU-based Raspberry Pi emulations, suppo
    ```bash
    git clone https://github.com/manzolo/BashCollection
    cd BashCollection
-   sudo ./menage_scripts.sh install
+   sudo ./manage_scripts.sh install
    pi-emulate
    ```
 

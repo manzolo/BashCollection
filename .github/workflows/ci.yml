@@ -137,6 +137,9 @@ jobs:
       - name: pi-emulate boots every kernel with its device tree and disk
         run: bash tests/pi-emulate/boot-args-test.sh
 
+      - name: Installer on a made-up checkout
+        run: bash tests/installer/test.sh
+
   ollama-backend-tests:
     name: Ollama tools backend
     runs-on: ubuntu-latest

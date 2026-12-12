@@ -24,7 +24,7 @@
 # PKG_HOMEPAGE: https://github.com/manzolo/BashCollection
 
 # Enhanced SSH Manager
-# Version: 2.8.2 - Modules are found when the script is run through a symlink (menage_scripts.sh install)
+# Version: 2.8.2 - Modules are found when the script is run through a symlink (manage_scripts.sh install)
 
 # Get script directory for module loading
 # readlink: the installer links this file into /usr/local/bin, and the modules live

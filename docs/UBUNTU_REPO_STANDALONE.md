@@ -28,7 +28,7 @@ git log --oneline
 
 ### 2. Updated BashCollection Publish Workflow
 
-Modified `menage_scripts.sh` function `publish_to_repository()` to:
+Modified `manage_scripts.sh` function `publish_to_repository()` to:
 
 **Primary Method - Remote Deployment**:
 1. Check if `deploy-to-repo.sh` exists
@@ -52,7 +52,7 @@ Modified `menage_scripts.sh` function `publish_to_repository()` to:
 
 ```bash
 # Publish a single package to remote repository
-sudo ./menage_scripts.sh publish manzolo-chroot
+sudo ./manage_scripts.sh publish manzolo-chroot
 
 # The workflow:
 # 1. Builds the .deb package
@@ -63,7 +63,7 @@ sudo ./menage_scripts.sh publish manzolo-chroot
 
 ### Publishing Flow Details
 
-When you run `sudo ./menage_scripts.sh publish <package>`:
+When you run `sudo ./manage_scripts.sh publish <package>`:
 
 1. **Build Phase** (handled by `publish_specific_script`):
    - Finds the script
@@ -91,10 +91,10 @@ The publish workflow now seamlessly integrates with `deploy-to-repo.sh`:
 
 ```bash
 # Single command to build and deploy
-sudo ./menage_scripts.sh publish manzolo-chroot
+sudo ./manage_scripts.sh publish manzolo-chroot
 
 # Equivalent to:
-sudo ./menage_scripts.sh publish manzolo-chroot  # Build package
+sudo ./manage_scripts.sh publish manzolo-chroot  # Build package
 ./deploy-to-repo.sh manzolo-chroot               # Deploy to remote
 ```
 
@@ -114,7 +114,7 @@ LOCAL_PACKAGES_DIR="utils/ubuntu-repo/packages"
 
 ```
 BashCollection/
-├── menage_scripts.sh          # Updated with remote deployment
+├── manage_scripts.sh          # Updated with remote deployment
 ├── deploy-to-repo.sh          # Handles remote deployment
 ├── .deploy-config             # Deployment configuration (optional)
 └── packages/                  # Local staging area for .deb packages
@@ -160,10 +160,10 @@ cd ubuntu-repo-standalone
 
 ```bash
 # Build and deploy in one command
-sudo ./menage_scripts.sh publish <package-name>
+sudo ./manage_scripts.sh publish <package-name>
 
 # Or use the interactive menu
-sudo ./menage_scripts.sh publish
+sudo ./manage_scripts.sh publish
 ```
 
 ## Testing
@@ -172,7 +172,7 @@ Test the complete workflow:
 
 ```bash
 # 1. Build and deploy a package
-sudo ./menage_scripts.sh publish manzolo-chroot
+sudo ./manage_scripts.sh publish manzolo-chroot
 
 # 2. Verify on client machine
 sudo apt update
@@ -221,6 +221,6 @@ The Ubuntu Repository Manager has been successfully:
 - ✅ Maintains backward compatibility with local Docker deployment
 
 You can now:
-- Build packages with `sudo ./menage_scripts.sh publish <package>`
+- Build packages with `sudo ./manage_scripts.sh publish <package>`
 - Automatically deploy to your remote Ubuntu repository
 - Manage the Ubuntu repo independently as a standalone project

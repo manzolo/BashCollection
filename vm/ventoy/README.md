@@ -50,7 +50,7 @@ sudo usb-boot-test                           # interactive TUI
 From this repository:
 
 ```bash
-sudo ./menage_scripts.sh install      # installs usb-boot-test and ventoy-usb-test
+sudo ./manage_scripts.sh install      # installs usb-boot-test and ventoy-usb-test
 ```
 
 Dependencies: `qemu-system-x86`, `whiptail`, `jq`, `util-linux`. Recommended:
@@ -326,7 +326,7 @@ The functional test in `tests/usb-boot-test/test.sh` exercises the CLI in
 ```bash
 PKG_BIN=./vm/ventoy/ventoy-usb-test.sh tests/usb-boot-test/test.sh
 bash tests/usb-boot-test/ui-test.sh
-./menage_scripts.sh build usb-boot-test
+./manage_scripts.sh build usb-boot-test
 ```
 
 ## Changelog

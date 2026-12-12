@@ -19,7 +19,7 @@ Automated deployment pipeline for BashCollection packages to Ubuntu repository.
 
 The script automates these manual steps:
 
-1. **Publish** - Builds .deb package using `./menage_scripts.sh publish [package]`
+1. **Publish** - Builds .deb package using `./manage_scripts.sh publish [package]`
 2. **Copy** - Transfers .deb to remote server via `scp`
 3. **Import** - Runs `./repo.sh import` on remote server
 
@@ -130,7 +130,7 @@ Packages with metadata (ready to deploy):
 
 ## Installed Command
 
-After running `sudo ./menage_scripts.sh install`, you can use:
+After running `sudo ./manage_scripts.sh install`, you can use:
 
 ```bash
 # Short command
@@ -164,7 +164,7 @@ ssh -v root@home-server.lan
 ls -la utils/ubuntu-repo/packages/
 
 # Rebuild package
-sudo ./menage_scripts.sh publish manzolo-chroot
+sudo ./manage_scripts.sh publish manzolo-chroot
 ```
 
 ### Remote Repository Issues
@@ -223,7 +223,7 @@ sudo ./chroot/manzolo-chroot.sh
 
 ## See Also
 
-- `./menage_scripts.sh --help` - Package manager help
+- `./manage_scripts.sh --help` - Package manager help
 - `CLAUDE.md` - Repository documentation
 - `.manzolomap` - Command name mappings
 - `.manzoloignore` - Package exclusions

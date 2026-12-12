@@ -17,7 +17,7 @@
 - `packages/` directory is gitignored
 
 **Updated publish workflow**
-- `menage_scripts.sh`: Updated `publish_to_repository()` to use new `packages/` directory
+- `manage_scripts.sh`: Updated `publish_to_repository()` to use new `packages/` directory
 - Automatic deployment to remote repository via `deploy-to-repo.sh`
 - Removed local Docker repository fallback (still available locally, just not in workflow)
 
@@ -28,7 +28,7 @@
 
 #### 📝 Modified Files
 
-- `menage_scripts.sh` - Updated publish workflow
+- `manage_scripts.sh` - Updated publish workflow
 - `deploy-to-repo.sh` - Updated staging directory
 - `.deploy-config.example` - Updated default configuration
 - `.gitignore` - Added packages/ and utils/ubuntu-repo/
@@ -72,7 +72,7 @@
 
 ```bash
 # Before and After - same command
-sudo ./menage_scripts.sh publish manzolo-chroot
+sudo ./manage_scripts.sh publish manzolo-chroot
 ```
 
 **What changed under the hood**:
@@ -96,7 +96,7 @@ Test the new workflow:
 
 ```bash
 # 1. Build and deploy package
-sudo ./menage_scripts.sh publish manzolo-chroot
+sudo ./manage_scripts.sh publish manzolo-chroot
 
 # 2. Verify staging
 ls packages/

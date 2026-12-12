@@ -69,7 +69,7 @@ EOF
 
 # ---- repository discovery ----------------------------------------------
 is_repo_root() {
-    [ -f "$1/menage_scripts.sh" ] && [ -f "$1/.manzolomap" ]
+    [ -f "$1/manage_scripts.sh" ] && [ -f "$1/.manzolomap" ]
 }
 
 find_repo_upwards() {
@@ -100,7 +100,7 @@ detect_repo() {
         printf '%s' "$d"; return 0
     fi
 
-    for cmd in manage_scripts menage_scripts; do
+    for cmd in manage_scripts manage_scripts; do
         p="$(command -v "$cmd" 2>/dev/null)" || continue
         p="$(readlink -f "$p" 2>/dev/null)"
         [ -n "$p" ] || continue

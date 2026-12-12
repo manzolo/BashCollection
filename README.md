@@ -1,6 +1,6 @@
 # Manzolo Scripts Collection
 
-A curated collection of Bash scripts for system administration, backups, cleaning, Docker management, and utilities. These scripts are designed for Linux environments (primarily Ubuntu/Debian) and include tools for tasks like VM backups, system monitoring, Docker maintenance, and more. The main management script (`menage_scripts.sh`) handles installation/uninstallation by creating symlinks in `/usr/local/bin` for easy access.
+A curated collection of Bash scripts for system administration, backups, cleaning, Docker management, and utilities. These scripts are designed for Linux environments (primarily Ubuntu/Debian) and include tools for tasks like VM backups, system monitoring, Docker maintenance, and more. The main management script (`manage_scripts.sh`) handles installation/uninstallation by creating symlinks in `/usr/local/bin` for easy access.
 
 ## Table of Contents
 
@@ -46,24 +46,24 @@ This method provides:
    ```
 
 2. **Install Scripts**:
-   Run the management script to create symlinks in `/usr/local/bin`:
+   Run the management script: it copies the tools to `/usr/local/share/scripts` (only the tools: no tests, docs or git history) and creates the commands in `/usr/local/bin`:
    ```bash
-   sudo ./menage_scripts.sh install
+   sudo ./manage_scripts.sh install
    ```
    - This makes all scripts available as commands (e.g., `backup-qemu-vms` instead of `./backup/backup-qemu-vms.sh`).
    - You may need to restart your shell or run `source ~/.bashrc` for PATH changes to take effect.
 
 3. **Verify Installation**:
    ```bash
-   sudo ./menage_scripts.sh list
+   ./manage_scripts.sh list
    ```
-   This lists all installed commands.
+   This lists every command of the collection and tells which are installed, and which differ from your checkout.
 
 ## Uninstallation
 
 Remove all symlinks:
 ```bash
-sudo ./menage_scripts.sh uninstall
+sudo ./manage_scripts.sh uninstall
 ```
 
 ## Usage

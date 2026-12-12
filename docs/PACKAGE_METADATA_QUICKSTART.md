@@ -16,7 +16,7 @@ Add these comments to the top of your script (after the shebang):
 
 Then publish:
 ```bash
-./menage_scripts.sh publish
+./manage_scripts.sh publish
 ```
 
 ## Example: disk-usage
@@ -54,7 +54,7 @@ The `disk-usage.sh` script now has metadata:
 ### 1. Build the Package
 
 ```bash
-./menage_scripts.sh publish
+./manage_scripts.sh publish
 ```
 
 Select option 2 (Select specific scripts), then choose disk-usage.

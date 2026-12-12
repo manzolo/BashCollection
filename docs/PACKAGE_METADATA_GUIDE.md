@@ -79,7 +79,7 @@ Add these special comments after the shebang line:
 
 ### Single Package (Interactive)
 ```bash
-./menage_scripts.sh publish
+./manage_scripts.sh publish
 # Select option 2 (Select specific scripts)
 # Choose your script (e.g., disk-usage)
 ```
@@ -87,12 +87,12 @@ Add these special comments after the shebang line:
 ### Single Package (Direct)
 ```bash
 cd utils/disk-usage
-../../menage_scripts.sh publish
+../../manage_scripts.sh publish
 ```
 
 ### All Packages
 ```bash
-./menage_scripts.sh publish
+./manage_scripts.sh publish
 # Select option 1 (Publish all scripts)
 ```
 

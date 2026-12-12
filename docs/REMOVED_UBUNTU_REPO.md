@@ -51,7 +51,7 @@ This simpler structure makes it clearer where packages are staged before deploym
 + LOCAL_PACKAGES_DIR="packages"
 ```
 
-**`menage_scripts.sh`**:
+**`manage_scripts.sh`**:
 - Updated `publish_to_repository()` function to use `packages/` directory
 - Removed fallback to local Docker repository (since utils/ubuntu-repo is no longer in the repo)
 - Simplified to focus on remote deployment via `deploy-to-repo.sh`
@@ -72,12 +72,12 @@ This is a new standalone git repository containing all the Ubuntu Repository Man
 
 ```bash
 # Option 1: Build and use local Docker repo
-sudo ./menage_scripts.sh publish manzolo-chroot
+sudo ./manage_scripts.sh publish manzolo-chroot
 # → Package built and added to utils/ubuntu-repo/packages/
 # → If Docker running, imported to local repo
 
 # Option 2: Deploy to remote
-sudo ./menage_scripts.sh publish manzolo-chroot
+sudo ./manage_scripts.sh publish manzolo-chroot
 ./deploy-to-repo.sh manzolo-chroot
 # → Two separate commands
 ```
@@ -86,7 +86,7 @@ sudo ./menage_scripts.sh publish manzolo-chroot
 
 ```bash
 # Single command - build and deploy to remote
-sudo ./menage_scripts.sh publish manzolo-chroot
+sudo ./manage_scripts.sh publish manzolo-chroot
 # → Package built
 # → Copied to packages/ (staging)
 # → Automatically deployed to remote repository via deploy-to-repo.sh
@@ -131,7 +131,7 @@ Nothing changes! The workflow is actually simpler:
 
 ```bash
 # Just publish - it automatically deploys to remote
-sudo ./menage_scripts.sh publish <package>
+sudo ./manage_scripts.sh publish <package>
 ```
 
 ## New Directory Structure
@@ -139,7 +139,7 @@ sudo ./menage_scripts.sh publish <package>
 ```
 BashCollection/
 ├── .gitignore                 # Now ignores packages/ and utils/ubuntu-repo/
-├── menage_scripts.sh          # Updated to use packages/
+├── manage_scripts.sh          # Updated to use packages/
 ├── deploy-to-repo.sh          # Updated to use packages/
 ├── .deploy-config.example     # Updated staging path
 ├── packages/                  # NEW: Simple staging directory (gitignored)
@@ -197,7 +197,7 @@ ls -la packages/
 # Should see: packages/ directory
 
 # 2. Build a package
-sudo ./menage_scripts.sh publish manzolo-chroot
+sudo ./manage_scripts.sh publish manzolo-chroot
 # Should see:
 # - Package built
 # - Copied to packages/
@@ -230,7 +230,7 @@ git restore utils/ubuntu-repo
 git restore .gitignore
 git restore deploy-to-repo.sh
 git restore .deploy-config.example
-git restore menage_scripts.sh
+git restore manage_scripts.sh
 
 # 3. Remove packages directory
 rm -rf packages/
@@ -248,7 +248,7 @@ rm -rf packages/
 **A**: Yes! The `utils/ubuntu-repo/` directory still exists locally. You can continue using it, it's just not tracked by git.
 
 ### Q: Do I need to update my scripts?
-**A**: No! The publish workflow handles everything automatically. Just run `sudo ./menage_scripts.sh publish <package>` as before.
+**A**: No! The publish workflow handles everything automatically. Just run `sudo ./manage_scripts.sh publish <package>` as before.
 
 ### Q: What about my .deploy-config file?
 **A**: It continues to work. If you have custom settings, they're preserved. The default `LOCAL_PACKAGES_DIR` changed from `utils/ubuntu-repo/packages` to `packages`, but you can override it in `.deploy-config`.

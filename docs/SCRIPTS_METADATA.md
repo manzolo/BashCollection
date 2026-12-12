@@ -243,7 +243,7 @@ To add metadata to a script, use this template at the top (after shebang):
 
 Test package build with:
 ```bash
-./menage_scripts.sh publish script-name
+./manage_scripts.sh publish script-name
 ```
 
 View package info:

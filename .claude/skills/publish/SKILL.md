@@ -33,7 +33,7 @@ If `git status` shows modified files, create a commit:
 Run:
 
 ```bash
-./menage_scripts.sh publish $ARGUMENTS
+./manage_scripts.sh publish $ARGUMENTS
 ```
 
 Wait for it to complete and report the outcome (success or error).

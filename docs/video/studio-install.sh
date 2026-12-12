@@ -29,7 +29,7 @@ id demo >/dev/null 2>&1 || sudo useradd -m -s /bin/bash demo
 echo "demo ALL=(ALL) NOPASSWD:ALL" | sudo tee /etc/sudoers.d/demo-video >/dev/null
 sudo chmod 440 /etc/sudoers.d/demo-video
 cd ~/lab/BashCollection
-sudo ./menage_scripts.sh install >/tmp/bashcollection-install.log 2>&1 || { tail -20 /tmp/bashcollection-install.log; exit 1; }
+sudo ./manage_scripts.sh install >/tmp/bashcollection-install.log 2>&1 || { tail -20 /tmp/bashcollection-install.log; exit 1; }
 mkdir -p ~/lab/assets
 img=~/lab/assets/debian-12.qcow2
 if [ ! -s "$img" ]; then

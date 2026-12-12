@@ -20,7 +20,7 @@ Enhanced SSH connection manager with profiles, automation, and advanced port for
 
 ```bash
 # Via BashCollection installer
-sudo ./menage_scripts.sh install
+sudo ./manage_scripts.sh install
 
 # Direct execution
 sudo ./utils/ssh-manager/ssh-manager.sh
