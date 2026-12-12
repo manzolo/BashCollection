@@ -164,6 +164,24 @@ sudo chown demo:demo /home/demo/demo.bashrc
 sudo sh -c 'rm -rf /home/demo/lab/demo/*'; sudo -u demo mkdir -p /home/demo/lab/demo
 REMOTE
     ;;
+09-install)
+    # Nothing installed, no checkout in demo's home. The clip types the real clone command:
+    # git is told to take that URL from a copy of THIS checkout, so the take shows the
+    # commits about to be pushed and not what is on GitHub today.
+    here="$(cd "$(dirname "$0")/../.." && pwd)"
+    rsync -a --delete --exclude packages --exclude docs/video/out "$here/" "$TOUR_VM:lab/BashCollection/"
+    ssh "$TOUR_VM" 'bash -s' <<'REMOTE'
+set -e
+cd ~/lab/BashCollection
+test -z "$(git status --porcelain --untracked-files=no)" || { echo "the checkout has uncommitted changes: the clone would not show them" >&2; exit 1; }
+sudo ./manage_scripts.sh uninstall >/dev/null
+sudo rm -rf /home/demo/BashCollection /srv/bashcollection.git ~/lab/bc.git
+git clone -q --bare . ~/lab/bc.git
+sudo mv ~/lab/bc.git /srv/bashcollection.git && sudo chown -R demo:demo /srv/bashcollection.git
+sudo -iu demo git config --global url./srv/bashcollection.git.insteadOf https://github.com/manzolo/BashCollection.git
+sudo -iu demo git config --global advice.detachedHead false
+REMOTE
+    ;;
 *)  echo "unknown clip: $clip" >&2; exit 2 ;;
 esac
 if [ "$clip" = 08-vm-disk-manager-tour ]; then

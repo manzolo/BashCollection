@@ -34,7 +34,9 @@
     "UEFI": "u èfi",
     "EFI": "èfi",
     "SSH": "esse esse acca",
-    "ARM": "arm"
+    "ARM": "arm",
+    "repository": "repòsitori",
+    "update": "apdéit"
   },
   "en": {
     "manzolo-disk-clone": "manzolo disk clone",
