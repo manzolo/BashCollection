@@ -3,7 +3,7 @@
 # a rehearsal dirties the state too).
 #
 # Usage: TOUR_VM=user@ip docs/video/prepare.sh CLIP
-#   CLIP  01-vm-create-disk | 02-vm-disk-manager | ...
+#   CLIP  01-vm-create-disk | 02-vm-disk-manager | 03-manzolo-chroot | ...
 set -euo pipefail
 : "${TOUR_VM:?set TOUR_VM=user@ip}"
 clip=${1:?clip name}
@@ -43,7 +43,7 @@ PARTITIONS=(
 CONF
 REMOTE
     ;;
-02-vm-disk-manager)
+02-vm-disk-manager|03-manzolo-chroot)
     # The menus run as the VM's `demo` user (created by studio-install.sh): the tool prints the
     # invoking user and the home path in its dialogs.
     ssh "$TOUR_VM" 'bash -s' <<'REMOTE'
@@ -51,6 +51,8 @@ set -e
 sudo pkill -f '[v]m-disk-manager' || true
 sudo pkill -x whiptail || true
 sudo pkill -f '[q]emu-system-x86_64' || true
+sudo pkill -f '[m]anzolo-chroot' || true
+sudo umount -R /mnt/chroot 2>/dev/null || true
 for m in /mnt/vm_guest_*; do [ -d "$m" ] && { sudo guestunmount "$m" 2>/dev/null || sudo umount -l "$m" 2>/dev/null || true; }; done
 for d in /dev/nbd[0-9]; do sudo qemu-nbd --disconnect "$d" >/dev/null 2>&1 || true; done
 DISPLAY=:0 xhost +SI:localuser:root +SI:localuser:demo >/dev/null   # the QEMU window of the boot test

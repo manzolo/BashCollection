@@ -4,12 +4,20 @@
     "BashCollection": "Bash Collection",
     "GitHub": "ghit hab",
     "vm-disk-manager": "V M disk manager",
-    "QEMU": "chiù emu"
+    "QEMU": "chiù emu",
+    "manzolo-chroot": "manzolo ci rut",
+    "chroot": "ci rut",
+    "root": "rut",
+    "EFI": "E F I",
+    "Debian": "Débian"
   },
   "en": {
     "vm-create-disk": "V M create disk",
     "BashCollection": "Bash Collection",
     "vm-disk-manager": "V M disk manager",
-    "QEMU": "Q emu"
+    "QEMU": "Q emu",
+    "manzolo-chroot": "manzolo C H root",
+    "chroot": "C H root",
+    "EFI": "E F I"
   }
 }
