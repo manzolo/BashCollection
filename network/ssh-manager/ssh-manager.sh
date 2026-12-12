@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: ssh-manager
-# PKG_VERSION: 2.8.1
+# PKG_VERSION: 2.8.2
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -24,10 +24,12 @@
 # PKG_HOMEPAGE: https://github.com/manzolo/BashCollection
 
 # Enhanced SSH Manager
-# Version: 2.8.1 - Fix arithmetic error on fuzzy lookup with no match ("ssh-manager <unknown>")
+# Version: 2.8.2 - Modules are found when the script is run through a symlink (menage_scripts.sh install)
 
 # Get script directory for module loading
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# readlink: the installer links this file into /usr/local/bin, and the modules live
+# next to the real file, not next to the link
+SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 
 # Configuration
 CONFIG_DIR="$HOME/.config/manzolo/ssh-manager"
@@ -36,7 +38,7 @@ export CONFIG_FILE="$CONFIG_DIR/config.json"
 # shellcheck disable=SC2034
 export LOG_FILE="$CONFIG_DIR/ssh-manager.log"
 # shellcheck disable=SC2034
-export VERSION="2.8.1"
+export VERSION="2.8.2"
 
 # Source all modules
 for module in "$SCRIPT_DIR/ssh-manager/"*.sh; do
