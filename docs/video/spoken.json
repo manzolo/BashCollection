@@ -1,5 +1,7 @@
 {
   "it": {
+    "SSHFS": "esse esse acca effe esse",
+    "ssh-manager": "esse esse acca manager",
     "vm-create-disk": "V M create disk",
     "BashCollection": "Bash Collection",
     "GitHub": "ghit hab",
@@ -10,12 +12,17 @@
     "root": "rut",
     "EFI": "E F I",
     "Debian": "Débian",
-    "ssh-manager": "esse esse acca manager",
     "SSH": "esse esse acca",
-    "SSHFS": "esse esse acca effe esse",
-    "Midnight Commander": "Midnait Commander"
+    "Midnight Commander": "Midnait Commander",
+    "luks-manager": "lacs manager",
+    "LUKS": "lacs",
+    "passphrase": "pass freis",
+    "filesystem": "fàil sìstem",
+    "Smontalo": "Smòntalo"
   },
   "en": {
+    "SSHFS": "S S H F S",
+    "ssh-manager": "S S H manager",
     "vm-create-disk": "V M create disk",
     "BashCollection": "Bash Collection",
     "vm-disk-manager": "V M disk manager",
@@ -23,8 +30,8 @@
     "manzolo-chroot": "manzolo C H root",
     "chroot": "C H root",
     "EFI": "E F I",
-    "ssh-manager": "S S H manager",
     "SSH": "S S H",
-    "SSHFS": "S S H F S"
+    "luks-manager": "lux manager",
+    "LUKS": "lux"
   }
 }

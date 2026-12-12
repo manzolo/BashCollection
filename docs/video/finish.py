@@ -2,6 +2,7 @@
 """finish.py - from a recorded take to the two published videos (Italian and English).
 
 Usage: finish.py TAKE_DIR [--out DIR]
+       finish.py --show TAKE_DIR      print what the voice will say for every line, generate nothing
   TAKE_DIR  a take of rec.mjs (raw.mkv + cues.json), e.g.
             ~/Workspaces/qemu/qemu-iso-lab/artifacts/tour/out/01-vm-create-disk
   --out     where <clip>.it.mp4 and <clip>.en.mp4 go (default: docs/video/out/)
@@ -32,10 +33,21 @@ MUSIC_DB = -9
 sys.path.insert(0, str(Path.home() / "Workspaces/qemu/vms/clips"))
 import dub  # noqa: E402
 
-spoken_file = HERE / "spoken.json"
-if spoken_file.exists():
-    for lang, table in json.loads(spoken_file.read_text()).items():
-        dub.SPOKEN[lang].update(table)
+sys.path.insert(0, str(LAB / "tools/tour"))
+import narrate  # noqa: E402  (only its pronunciation rules: a table tuned by ear over many videos)
+
+PROJECT = json.loads((HERE / "spoken.json").read_text()) if (HERE / "spoken.json").exists() else {}
+
+
+def say(text: str, lang: str) -> str:
+    """What the voice is given: this project's names first (spoken.json), then the tour's rules
+    ("file" -> "fàil", acronyms spelled, numbers in words, no full stop read aloud)."""
+    for a, b in PROJECT.get(lang, {}).items():
+        text = text.replace(a, b)
+    return narrate.spoken(text, lang).rstrip(",. ")
+
+
+dub.spoken = say
 
 
 def sh(cmd, **kw):
@@ -68,7 +80,7 @@ def voices(meta, vdir: Path) -> dict:
         for c in meta["cues"]:
             wav = vdir / f"{lang}-{c['id']}.wav"
             if not wav.exists():
-                jobs.append({"text": dub.spoken(c[lang], lang), "out": str(wav), "lang": lang})
+                jobs.append({"text": say(c[lang], lang), "out": str(wav), "lang": lang})
     if jobs:
         (vdir / "jobs.json").write_text(json.dumps(jobs, ensure_ascii=False, indent=1))
         print(f"voice: {len(jobs)} lines with mbot tts", flush=True)
@@ -93,6 +105,11 @@ def main() -> int:
     if not args or args[0] in ("-h", "--help"):
         print(__doc__)
         return 0 if args else 2
+    if args[0] == "--show":                      # what the voice will say, nothing generated
+        for c in json.loads((Path(args[1]).expanduser() / "cues.json").read_text())["cues"]:
+            for lang in dub.LANGS:
+                print(f"{lang} {c['id']}: {say(c[lang], lang)}")
+        return 0
     src = Path(args[0]).expanduser().resolve()
     out = HERE / "out"
     if "--out" in args:

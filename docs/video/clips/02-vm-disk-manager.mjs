@@ -22,25 +22,9 @@ export const cues = [
     it: "vm-disk-manager fa parte di BashCollection, su GitHub" },
 ];
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+import { sleep, openTerm, dialog, keys } from "./lib.mjs";
 
-// Waits until a whiptail dialog whose command line contains `text` is on screen.
-async function dialog(d, text, timeout = 90000) {
-  const until = Date.now() + timeout;
-  while (Date.now() < until) {
-    if (d.vm(`pgrep -af '^whiptail' | grep -c -- '${text}' || true`).trim() !== "0") { await sleep(600); return; }
-    await sleep(300);
-  }
-  throw new Error(`no dialog with: ${text}`);
-}
-async function keys(d, ...ks) { for (const k of ks) { await d.key(k); await sleep(450); } }
-
-export async function setup(d) {
-  await d.openTerminal(17);
-  // the demo user's own shell, same prompt and same stamp file
-  await d.run("sudo -iu demo bash --rcfile /home/demo/demo.bashrc -i", { record: false });
-  await d.run("export LC_ALL=C.UTF-8 DISPLAY=:0; clear", { record: false });
-}
+export async function setup(d) { await openTerm(d); }
 
 export async function run(d) {
   await d.cue("open");

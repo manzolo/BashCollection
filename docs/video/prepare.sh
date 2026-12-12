@@ -3,7 +3,7 @@
 # a rehearsal dirties the state too).
 #
 # Usage: TOUR_VM=user@ip docs/video/prepare.sh CLIP
-#   CLIP  01-vm-create-disk | 02-vm-disk-manager | 03-manzolo-chroot | 04-ssh-manager | ...
+#   CLIP  01-vm-create-disk | 02-vm-disk-manager | 03-manzolo-chroot | 04-ssh-manager | 05-luks-manager | ...
 set -euo pipefail
 : "${TOUR_VM:?set TOUR_VM=user@ip}"
 clip=${1:?clip name}
@@ -92,6 +92,24 @@ sudo -u demo tee /home/demo/.config/manzolo/ssh-manager/config.json >/dev/null <
 JSON
 sudo chmod 600 /home/demo/.config/manzolo/ssh-manager/config.json
 sudo sh -c 'rm -rf /home/demo/lab/demo/*'
+REMOTE
+    ;;
+05-luks-manager)
+    ssh "$TOUR_VM" 'bash -s' <<'REMOTE'
+set -e
+sudo pkill -f '[l]uks-manager' || true
+sudo pkill -x whiptail || true
+mount | awk '$3 ~ "^/home/demo/luks_mounts/" {print $3}' | while read -r m; do sudo umount "$m" || sudo umount -l "$m"; done
+for m in /dev/mapper/luks_*; do [ -e "$m" ] && sudo cryptsetup close "$(basename "$m")"; done
+sudo losetup -a | grep '(/home/demo/' | cut -d: -f1 | while read -r l; do sudo losetup -d "$l"; done
+sudo rm -f /home/demo/vault.luks
+sudo sh -c 'rm -rf /home/demo/lab/demo/* /home/demo/.luksman /home/demo/luks_mounts'
+sed -e "s|^export BROWSER=.*||" \
+    -e "s|^PROMPT_COMMAND=.*|PROMPT_COMMAND='date +%s.%N \| sudo -n -u $USER tee /tmp/demo-prompt >/dev/null'|" \
+    ~/lab/video/demo.bashrc | sudo tee /home/demo/demo.bashrc >/dev/null
+sudo chown demo:demo /home/demo/demo.bashrc
+sudo -u demo mkdir -p /home/demo/lab/demo
+echo 'Quarterly numbers - draft' | sudo -u demo tee /home/demo/lab/demo/report.txt >/dev/null
 REMOTE
     ;;
 *)  echo "unknown clip: $clip" >&2; exit 2 ;;
