@@ -27,7 +27,8 @@ node tools/tour/rec.mjs docs/video/clips/07-pi-emulate.mjs           # the take
 python3 docs/video/finish.py artifacts/tour/out/07-pi-emulate        # the two videos
 ```
 
-The raw takes are kept, out of git, in `takes/NN-name/` (`raw.mkv` and `cues.json`).
+Everything needed to record a clip again is text, in this folder: a clip is re-recorded, not
+restored. The finished videos are the assets of the `videos-1` release.
 
-A wrong line is fixed without recording again: change it in the take's `cues.json` (and in the
+While the take is still on disk, a wrong line is fixed without recording again: change it in the take's `cues.json` (and in the
 clip), delete the take's `.voice` and `.tight` folders, run `finish.py` again on that take folder.
