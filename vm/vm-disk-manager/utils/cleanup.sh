@@ -52,40 +52,64 @@ cleanup() {
         cryptsetup luksClose "$luks" 2>/dev/null
     done
     
-    # Disconnect all NBD devices
+    # Disconnect only the NBD device this run connected. Devices attached by
+    # other tools (another vm-disk-manager, manzolo-chroot, a running backup)
+    # are not ours to touch: see cleanup_nbd_devices.
     cleanup_nbd_devices
 
-    # Clean up temporary NVRAM files (fallback files when persistent NVRAM fails)
-    local temp_nvram_files=$(find /tmp -maxdepth 1 -name "OVMF_VARS_*.fd" -type f 2>/dev/null)
-    if [ -n "$temp_nvram_files" ]; then
-        log "Cleaning up temporary NVRAM files"
-        echo "$temp_nvram_files" | while read -r nvram_file; do
-            if [ -f "$nvram_file" ]; then
-                rm -f "$nvram_file" 2>/dev/null && log "Removed temporary NVRAM: $nvram_file"
-            fi
-        done
+    # Remove only the temporary NVRAM file this process created
+    # (qemu_utils.sh: /tmp/OVMF_VARS_$$.fd). A glob here used to delete the
+    # NVRAM of other running instances.
+    local own_nvram="${VMDM_TMP_DIR:-/tmp}/OVMF_VARS_$$.fd"
+    if [ -f "$own_nvram" ]; then
+        rm -f "$own_nvram" 2>/dev/null && log "Removed temporary NVRAM: $own_nvram"
     fi
 
-    # Remove NBD module if possible
-    sleep 2
-    if lsmod | grep -q nbd; then
-        rmmod nbd 2>/dev/null || log "Failed to remove nbd module"
-    fi
+    # The nbd kernel module is left loaded on purpose: unloading it here could
+    # break another tool that has just loaded it and not connected yet.
 
     log "Cleanup completed"
     CLEANUP_DONE=true
 }
 
-# Function to cleanup orphaned NBD devices
+# Overridable for tests (tests/vm-disk-manager/test.sh)
+: "${NBD_DEV_DIR:=/dev}"
+: "${NBD_SYS_DIR:=/sys/block}"
+_nbd_is_blockdev() { [ -b "$1" ]; }
+
+# List NBD devices that are currently in use (connected or mounted),
+# excluding the one tracked by this run.
+_nbd_foreign_active() {
+    local d
+    for d in "$NBD_DEV_DIR"/nbd[0-9]*; do
+        [ -e "$d" ] || continue
+        case "$(basename "$d")" in *p[0-9]*) continue ;; esac   # partitions
+        [ "$d" = "$NBD_DEVICE" ] && continue
+        if mount | grep -q "^$d" || [ -e "$NBD_SYS_DIR/$(basename "$d")/pid" ]; then
+            echo "$d"
+        fi
+    done
+}
+
+# Detach NBD devices.
+#   cleanup_nbd_devices         only the device tracked in $NBD_DEVICE (what this
+#                               run connected). This is what exit traps call.
+#   cleanup_nbd_devices --all   also every other active /dev/nbdN, after an
+#                               explicit confirmation that lists them. Only for
+#                               the "NBD Cleaner" menu entry: those devices may
+#                               belong to other running tools, and detaching
+#                               them kills the processes that use them.
 cleanup_nbd_devices() {
-    log "Starting NBD device cleanup"
+    local all=false
+    [ "${1:-}" = "--all" ] && all=true
+    log "Starting NBD device cleanup (all=$all)"
     local cleaned=0
     local failed=()
 
     # Helper: detach one NBD device robustly
     _detach_one_nbd() {
         local dev="$1"            # e.g. /dev/nbd0
-        [ -b "$dev" ] || return 0
+        _nbd_is_blockdev "$dev" || return 0
 
         log "Detaching $dev"
 
@@ -102,7 +126,7 @@ cleanup_nbd_devices() {
         command -v fuser >/dev/null 2>&1 && {
             # partitions
             for p in "${dev}"p*; do
-                [ -b "$p" ] && fuser -km "$p" 2>/dev/null || true
+                _nbd_is_blockdev "$p" && fuser -km "$p" 2>/dev/null || true
             done
             # device itself
             fuser -km "$dev" 2>/dev/null || true
@@ -114,7 +138,7 @@ cleanup_nbd_devices() {
             if qemu-nbd --disconnect "$dev" >/dev/null 2>&1; then
                 # Wait until the kernel drops the pid file (if present)
                 local base; base=$(basename "$dev")
-                local pidf="/sys/block/${base}/pid"
+                local pidf="$NBD_SYS_DIR/${base}/pid"
                 local j
                 for j in $(seq 1 10); do
                     if [ ! -e "$pidf" ] || ! ps -p "$(cat "$pidf" 2>/dev/null)" >/dev/null 2>&1; then
@@ -146,22 +170,29 @@ cleanup_nbd_devices() {
         return 1
     }
 
-    # Prefer the tracked device first
-    if [ -n "$NBD_DEVICE" ] && [ -b "$NBD_DEVICE" ]; then
+    # The tracked device: always ours
+    if [ -n "$NBD_DEVICE" ] && _nbd_is_blockdev "$NBD_DEVICE"; then
         _detach_one_nbd "$NBD_DEVICE" || true
         NBD_DEVICE=""
     fi
 
-    # Then handle any other orphaned /dev/nbdN still around
-    local d
-    for d in /dev/nbd[0-9]*; do
-        [ -e "$d" ] || break
-        # Skip if already detached (no pid and no mounts)
-        if ! mount | grep -q "^$d" && [ ! -e "/sys/block/$(basename "$d")/pid" ]; then
-            continue
+    # Any other active device: only on explicit request, and only after the
+    # user has seen which ones and said yes (default: no)
+    if $all; then
+        local foreign=()
+        mapfile -t foreign < <(_nbd_foreign_active)
+        if [ ${#foreign[@]} -eq 0 ]; then
+            log "No other active NBD devices"
+        elif whiptail --title "NBD Cleaner" --defaultno --yesno \
+            "These NBD devices are in use and were NOT connected by this session:\n\n  ${foreign[*]}\n\nThey may belong to another running tool (another VM, a chroot, a backup). Detaching them unmounts their filesystems and kills the processes using them.\n\nDetach them anyway?" 16 72; then
+            local d
+            for d in "${foreign[@]}"; do
+                _detach_one_nbd "$d" || true
+            done
+        else
+            log "Left untouched: ${foreign[*]}"
         fi
-        _detach_one_nbd "$d" || true
-    done
+    fi
 
     local msg="NBD cleanup finished. Disconnected: $cleaned"
     if [ ${#failed[@]} -gt 0 ]; then

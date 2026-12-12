@@ -118,7 +118,7 @@ handle_mount_menu() {
                 show_active_mounts
                 ;;
             4)
-                cleanup_nbd_devices
+                cleanup_nbd_devices --all
                 ;;
             5|"")
                 return

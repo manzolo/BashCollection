@@ -110,6 +110,17 @@ jobs:
       - name: Smoke test
         run: bash .github/scripts/smoke-test-pkg.sh "${{ matrix.package }}"
 
+  unit-tests:
+    name: Unit tests (mocked commands, no devices)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Tools outside .manzolomap have no pkg matrix job: their safety tests
+      # run here, on the sources, with every side effect replaced by a mock.
+      - name: vm-disk-manager cleanup only touches what it owns
+        run: bash tests/vm-disk-manager/test.sh
+
   ollama-backend-tests:
     name: Ollama tools backend
     runs-on: ubuntu-latest

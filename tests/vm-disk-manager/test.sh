@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2034  # globals set here are read by the sourced module
+# vm-disk-manager cleanup must only touch what this run owns.
+#
+# No real NBD device, mount or process is involved: the module under test is
+# sourced and every side-effecting command (qemu-nbd, fuser, umount, mount,
+# whiptail, ...) is replaced by a function that records the call.
+#
+# Scenario: this run tracks nbd0; nbd1 is connected by "someone else".
+#
+# Usage: tests/vm-disk-manager/test.sh
+#   CLEANUP_SH=<file>  test a different copy of cleanup.sh (mutation testing)
+set -uo pipefail
+
+repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+CLEANUP_SH="${CLEANUP_SH:-$repo_dir/vm/vm-disk-manager/utils/cleanup.sh}"
+work=$(mktemp -d)
+foreign_nvram="/tmp/OVMF_VARS_999999991.fd"
+trap 'rm -rf "$work"; rm -f "$foreign_nvram" "/tmp/OVMF_VARS_$$.fd"' EXIT
+
+pass=0; fail=0
+check() {  # check "description" command...
+    local desc="$1"; shift
+    if "$@"; then pass=$((pass+1)); echo "  ok   $desc"
+    else fail=$((fail+1)); echo "  FAIL $desc"; fi
+}
+called()     { grep -qxF -- "$1" "$CALLS"; }
+not_called() { ! grep -qF -- "$1" "$CALLS"; }
+
+# ---- fake world -------------------------------------------------------
+export NBD_DEV_DIR="$work/dev" NBD_SYS_DIR="$work/sys"
+CALLS="$work/calls"; LOG_FILE="$work/log"
+WHIPTAIL_ANSWER=1          # 0 = yes, 1 = no
+
+reset_world() {
+    rm -rf "${work:?}/dev" "${work:?}/sys"; mkdir -p "$work/dev" "$work/sys/nbd0" "$work/sys/nbd1" "$work/sys/nbd2"
+    touch "$work/dev/nbd0" "$work/dev/nbd0p1" "$work/dev/nbd1" "$work/dev/nbd1p1" "$work/dev/nbd2"
+    echo 111 > "$work/sys/nbd0/pid"      # ours, connected
+    echo 222 > "$work/sys/nbd1/pid"      # someone else's, connected
+    : > "$CALLS"                         # nbd2: free, no pid
+    {
+        echo "$work/dev/nbd0p1 on /mnt/ours type ext4 (rw)"
+        echo "$work/dev/nbd1p1 on /mnt/theirs type ext4 (rw)"
+    } > "$work/mounts"
+    NBD_DEVICE="$work/dev/nbd0"
+    MOUNTED_PATHS=(); LVM_ACTIVE=(); VG_DEACTIVATED=(); LUKS_MAPPED=(); QEMU_PID=""; CLEANUP_DONE=false
+}
+
+# shellcheck source=/dev/null
+source "$CLEANUP_SH"
+
+# Overrides come AFTER sourcing so they win over anything the module defines
+_nbd_is_blockdev() { [ -e "$1" ]; }
+mount()    { cat "$work/mounts"; }               # the fake mount table
+umount()   {                                     # unmounting removes the line
+    echo "umount $*" >> "$CALLS"
+    grep -v " on ${!#} type " "$work/mounts" > "$work/mounts.new"; mv "$work/mounts.new" "$work/mounts"
+}
+fuser()    { echo "fuser $*" >> "$CALLS"; }
+qemu-nbd() { echo "qemu-nbd $*" >> "$CALLS"; rm -f "$NBD_SYS_DIR/$(basename "$2")/pid"; }
+whiptail() { echo "whiptail $*" >> "$CALLS"; return "$WHIPTAIL_ANSWER"; }
+rmmod()    { echo "rmmod $*" >> "$CALLS"; }
+lsmod()    { echo "nbd 65536 2"; }
+ps()       { return 1; }
+sleep()    { :; }
+nbd-client() { return 1; }
+
+# ---- 1. default: only the tracked device ------------------------------
+echo "== cleanup_nbd_devices (default)"
+reset_world
+cleanup_nbd_devices
+check "our nbd0 is disconnected"            called "qemu-nbd --disconnect $work/dev/nbd0"
+check "our mount is unmounted"              called "umount /mnt/ours"
+check "foreign nbd1 is never disconnected"  not_called "--disconnect $work/dev/nbd1"
+check "foreign mount is never unmounted"    not_called "/mnt/theirs"
+check "no process of nbd1 is killed"        not_called "fuser -km $work/dev/nbd1"
+check "nobody is asked anything"            not_called "whiptail"
+check "NBD_DEVICE is reset"                 test -z "$NBD_DEVICE"
+check "foreign mount still in the table"    grep -q "/mnt/theirs" "$work/mounts"
+
+# ---- 2. --all, answer no ----------------------------------------------
+echo "== cleanup_nbd_devices --all, answer no"
+reset_world; WHIPTAIL_ANSWER=1
+cleanup_nbd_devices --all
+check "the question names nbd1"             grep -q "whiptail.*$work/dev/nbd1" "$CALLS"
+check "the question defaults to no"         grep -q "whiptail.*--defaultno" "$CALLS"
+check "the free nbd2 is not listed"         not_called "nbd2"
+check "foreign nbd1 left alone"             not_called "--disconnect $work/dev/nbd1"
+check "our nbd0 still disconnected"         called "qemu-nbd --disconnect $work/dev/nbd0"
+
+# ---- 3. --all, answer yes ---------------------------------------------
+echo "== cleanup_nbd_devices --all, answer yes"
+reset_world; WHIPTAIL_ANSWER=0
+cleanup_nbd_devices --all
+check "foreign nbd1 disconnected on request" called "qemu-nbd --disconnect $work/dev/nbd1"
+check "foreign mount unmounted on request"   called "umount /mnt/theirs"
+check "free nbd2 never touched"              not_called "nbd2"
+
+# ---- 4. exit cleanup: temp NVRAM and kernel module --------------------
+echo "== cleanup (exit trap)"
+reset_world; WHIPTAIL_ANSWER=0
+touch "/tmp/OVMF_VARS_$$.fd" "$foreign_nvram"
+cleanup
+check "own temporary NVRAM removed"          test ! -e "/tmp/OVMF_VARS_$$.fd"
+check "foreign temporary NVRAM kept"         test -e "$foreign_nvram"
+check "foreign nbd1 left alone on exit"      not_called "--disconnect $work/dev/nbd1"
+check "nbd module is not unloaded"           not_called "rmmod"
+check "our nbd0 disconnected on exit"        called "qemu-nbd --disconnect $work/dev/nbd0"
+
+echo "== $pass ok, $fail failed"
+[ "$fail" -eq 0 ]
