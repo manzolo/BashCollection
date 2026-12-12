@@ -131,20 +131,22 @@ main() {
     fi
     
     while true; do
-        choice=$(show_main_menu)
+        # Cancel/Esc in a dialog is a non-zero exit: under set -e it used to end the whole tool.
+        # Every entry handles an empty answer itself, so a failure here only means "back to the menu".
+        choice=$(show_main_menu) || true
         
         case $choice in
-            1) quick_start ;;
-            2) create_instance ;;
-            3) list_instances ;;
-            4) download_os_image ;;
-            5) manage_kernels ;;
-            6) configure_audio ;;
-            7) system_diagnostics ;;
-            8) performance_monitor ;;
-            9) view_logs ;;
-            10) show_performance_tips ;;
-            11) clean_workspace ;;
+            1) quick_start || true ;;
+            2) create_instance || true ;;
+            3) list_instances || true ;;
+            4) download_os_image || true ;;
+            5) manage_kernels || true ;;
+            6) configure_audio || true ;;
+            7) system_diagnostics || true ;;
+            8) performance_monitor || true ;;
+            9) view_logs || true ;;
+            10) show_performance_tips || true ;;
+            11) clean_workspace || true ;;
             0|"") break ;;
             *) dialog --msgbox "Invalid option!" 8 30 ;;
         esac

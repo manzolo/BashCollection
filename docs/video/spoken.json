@@ -20,7 +20,13 @@
     "filesystem": "fàil sìstem",
     "Smontalo": "Smòntalo",
     "manzolo-disk-clone": "manzolo disk clon",
-    "UUID": "u u i di"
+    "UUID": "u u i di",
+    "pi-emulate": "pai emiuleit",
+    "Raspberry Pi OS": "Raspberry Pai O S",
+    "Raspbian": "Ràspbian",
+    "lite": "làit",
+    "snapshot": "snàpsciot",
+    "ARM": "arm"
   },
   "en": {
     "SSHFS": "S S H F S",
@@ -36,6 +42,9 @@
     "luks-manager": "lux manager",
     "LUKS": "lux",
     "manzolo-disk-clone": "manzolo disk clone",
-    "UUIDs": "U U I Ds"
+    "UUIDs": "U U I Ds",
+    "pi-emulate": "pie emulate",
+    "Raspberry Pi OS": "Raspberry Pie O S",
+    "ARM": "arm"
   }
 }

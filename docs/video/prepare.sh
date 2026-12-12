@@ -139,6 +139,31 @@ sudo chown demo:demo /home/demo/demo.bashrc
 sudo sh -c 'rm -rf /home/demo/lab/demo/*'; sudo -u demo mkdir -p /home/demo/lab/demo
 REMOTE
     ;;
+07-pi-emulate)
+    # The base image and its kernel stay between takes (a 400 MB download, done once from the
+    # tool's own catalogue URLs); instances and their disks are removed.
+    ssh "$TOUR_VM" 'bash -s' <<'REMOTE'
+set -e
+sudo pkill -x qemu-system-arm || true
+sudo pkill -f '[p]i-emulate' || true
+sudo pkill -x dialog || true
+W=/home/demo/.qemu-rpi-manager
+sudo -u demo mkdir -p $W/images $W/kernels $W/configs
+if ! sudo test -s $W/images/buster_2020_lite.img; then
+    sudo -u demo sh -c "cd $W/images && wget -q http://downloads.raspberrypi.org/raspbian_lite/images/raspbian_lite-2020-02-14/2020-02-13-raspbian-buster-lite.zip -O b.zip && unzip -q -o b.zip && mv 2020-02-13-raspbian-buster-lite.img buster_2020_lite.img && rm b.zip"
+fi
+sudo test -s $W/kernels/kernel-qemu-5.4.51-buster || sudo -u demo wget -q -O $W/kernels/kernel-qemu-5.4.51-buster https://github.com/dhruvvyas90/qemu-rpi-kernel/raw/master/kernel-qemu-5.4.51-buster
+sudo find $W/images -type f ! -name buster_2020_lite.img -delete
+sudo test -f $W/configs/instances.db && sudo sed -i '/^[0-9]/d' $W/configs/instances.db
+sudo rm -rf $W/snapshots/* $W/logs/*
+DISPLAY=:0 xhost +SI:localuser:demo >/dev/null
+sed -e "s|^export BROWSER=.*||" \
+    -e "s|^PROMPT_COMMAND=.*|PROMPT_COMMAND='date +%s.%N \| sudo -n -u $USER tee /tmp/demo-prompt >/dev/null'|" \
+    ~/lab/video/demo.bashrc | sudo tee /home/demo/demo.bashrc >/dev/null
+sudo chown demo:demo /home/demo/demo.bashrc
+sudo sh -c 'rm -rf /home/demo/lab/demo/*'; sudo -u demo mkdir -p /home/demo/lab/demo
+REMOTE
+    ;;
 *)  echo "unknown clip: $clip" >&2; exit 2 ;;
 esac
 echo "ready: $clip"
