@@ -260,13 +260,13 @@ launch_instance() {
     qemu_cmd+=" -m $memory"
     qemu_cmd+=" -M versatilepb"
     
-    local dtb_file="${DTBS_DIR}/versatile-pb.dtb"
-    if [ -f "$dtb_file" ]; then
-        qemu_cmd+=" -dtb \"$dtb_file\""
+    # Device tree, root device and disk depend on the kernel
+    local boot_args
+    if ! boot_args=$(qemu_boot_args "$kernel_file" "$image" " earlyprintk"); then
+        dialog --msgbox "The device tree for $(basename "$kernel_file") is missing and could not be downloaded.\n\nThis kernel cannot boot without it." 10 60
+        return 1
     fi
-    
-    qemu_cmd+=" -append \"root=/dev/sda2 rootfstype=ext4 rw console=ttyAMA0 earlyprintk\""
-    qemu_cmd+=" -drive format=raw,file=\"$image\""
+    qemu_cmd+="$boot_args"
     
     # RETE: Usa sempre -nic user come richiesto
     qemu_cmd+=" -nic user,hostfwd=tcp::${ssh_port}-:22"

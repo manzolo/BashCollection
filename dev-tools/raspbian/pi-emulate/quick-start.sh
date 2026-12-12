@@ -143,8 +143,12 @@ quick_start() {
     qemu_cmd+=" -cpu arm1176"
     qemu_cmd+=" -m 256"
     qemu_cmd+=" -M versatilepb"
-    qemu_cmd+=" -append \"root=/dev/sda2 rootfstype=ext4 rw console=ttyAMA0\""
-    qemu_cmd+=" -drive format=raw,file=\"$best_image\""
+    local boot_args
+    if ! boot_args=$(qemu_boot_args "$kernel_file" "$best_image"); then
+        dialog --msgbox "The device tree for $(basename "$kernel_file") is missing and could not be downloaded." 8 60
+        return
+    fi
+    qemu_cmd+="$boot_args"
     qemu_cmd+=" -nic user,hostfwd=tcp::${DEFAULT_SSH_PORT}-:22"
 
     # Audio con sintassi corretta e test
@@ -183,8 +187,7 @@ quick_start() {
         qemu_cmd+=" -cpu arm1176"
         qemu_cmd+=" -m 256"
         qemu_cmd+=" -M versatilepb"
-        qemu_cmd+=" -append \"root=/dev/sda2 rootfstype=ext4 rw console=ttyAMA0\""
-        qemu_cmd+=" -drive format=raw,file=\"$best_image\""
+        qemu_cmd+="$boot_args"
         qemu_cmd+=" -nic user,hostfwd=tcp::${DEFAULT_SSH_PORT}-:22"
         qemu_cmd+=" -serial stdio"
         qemu_cmd+=" -no-reboot"

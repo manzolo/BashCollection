@@ -82,14 +82,8 @@ download_kernel_version() {
         return 1
     fi
     
-    # Download corresponding DTB if needed
-    local dtb_url="${url%.gz}-dtb"
-    local dtb_file="${DTBS_DIR}/versatile-pb-${version}.dtb"
-    log INFO "Attempting to download DTB for kernel $version from $dtb_url"
-    wget -q -O "$dtb_file" "$dtb_url" 2>>"$LOG_FILE" || {
-        log WARNING "DTB for kernel $version not found or failed to download"
-    }
-    
+    ensure_dtb "$(basename "$kernel_file")" >/dev/null || log WARNING "DTB for kernel $version not available"
+
     log INFO "Kernel $version downloaded successfully to $kernel_file"
 }
 
@@ -130,4 +124,62 @@ cleanup_old_kernels() {
         echo "$old_kernels" | xargs rm -f
         dialog --msgbox "Old kernels removed!" 8 40
     fi
+}
+
+# The device tree a QEMU kernel needs on the versatilepb machine, as published next to the
+# kernels (dhruvvyas90/qemu-rpi-kernel). Empty for the 4.4 kernel, which boots without one.
+dtb_name_for_kernel() {
+    case "$1" in
+        *5.10.63*) echo "versatile-pb-bullseye-5.10.63.dtb" ;;
+        *5.4.51*)  echo "versatile-pb-buster-5.4.51.dtb" ;;
+        *4.19.50*) echo "versatile-pb-buster.dtb" ;;
+        *4.14.79*) echo "versatile-pb.dtb" ;;
+        *)         echo "" ;;
+    esac
+}
+
+# Prints the path of the kernel's DTB, downloading it when missing. Prints nothing (and
+# succeeds) when the kernel needs none; fails when a needed DTB cannot be had.
+ensure_dtb() {
+    local dtb_name
+    dtb_name=$(dtb_name_for_kernel "$1")
+    [ -z "$dtb_name" ] && return 0
+
+    local dtb_file="${DTBS_DIR}/${dtb_name}"
+    if [ ! -s "$dtb_file" ]; then
+        log INFO "Downloading $dtb_name" >&2
+        if ! wget -q -O "$dtb_file" "https://github.com/dhruvvyas90/qemu-rpi-kernel/raw/master/${dtb_name}" 2>>"$LOG_FILE" \
+            || [ ! -s "$dtb_file" ]; then
+            rm -f "$dtb_file"          # never leave an empty file that looks like a DTB
+            return 1
+        fi
+    fi
+    echo "$dtb_file"
+}
+
+# The kernel-dependent part of the QEMU command line: device tree, root device and disk.
+# The 5.x kernels have no driver for versatilepb's SCSI controller: their disk is virtio
+# (/dev/vda), as their publisher documents; the older ones see it as /dev/sda. Fails when
+# the kernel needs a device tree that cannot be had.
+# panic=1: the emulated board cannot power itself off, a guest "poweroff" ends in a kernel
+# panic; with it the panic reboots after a second and QEMU's -no-reboot turns that into an exit.
+qemu_boot_args() {
+    local kernel_file="$1" image="$2" extra="${3:-}"
+    local dtb_file args=""
+
+    dtb_file=$(ensure_dtb "$(basename "$kernel_file")") || return 1
+    [ -n "$dtb_file" ] && args+=" -dtb \"$dtb_file\""
+
+    case "$(basename "$kernel_file")" in
+        *5.4.51*|*5.10.63*)
+            args+=" -append \"root=/dev/vda2 rootfstype=ext4 rw console=ttyAMA0 panic=1${extra}\""
+            args+=" -drive if=none,index=0,media=disk,format=raw,id=disk0,file=\"$image\""
+            args+=" -device virtio-blk-pci,drive=disk0,disable-modern=on,disable-legacy=off"
+            ;;
+        *)
+            args+=" -append \"root=/dev/sda2 rootfstype=ext4 rw console=ttyAMA0 panic=1${extra}\""
+            args+=" -drive format=raw,file=\"$image\""
+            ;;
+    esac
+    echo "$args"
 }
