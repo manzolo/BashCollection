@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: usb-inspector
-# PKG_VERSION: 5.0.2
+# PKG_VERSION: 5.0.3
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -21,7 +21,7 @@
 #  - SMART data reading for storage devices
 # PKG_HOMEPAGE: https://github.com/manzolo/BashCollection
 
-# USB Inspector v5.0.2
+# USB Inspector v5.0.3
 # Script to correctly identify USB disks and adapters with performance
 # Enhanced visual output with beautiful tables and colors
 # Now with HTML report generation capability
@@ -69,7 +69,7 @@ for arg in "$@"; do
             shift
             ;;
         --help|-h)
-            echo "USB Inspector v5.0.2"
+            echo "USB Inspector v5.0.3"
             echo "Usage: $0 [OPTIONS]"
             echo ""
             echo "Options:"
@@ -258,8 +258,8 @@ test_performance() {
     case $usb_speed in
         "480") theoretical_speed=50 ;;
         "5000") theoretical_speed=400 ;;
-        "10000") theoretical_speed=800 ;;
-        "20000") theoretical_speed=1600 ;;
+        "10000") theoretical_speed=1000 ;;
+        "20000") theoretical_speed=2000 ;;
         *) echo "N/A|Unknown|0|N/A"; return ;;
     esac
     
@@ -267,13 +267,20 @@ test_performance() {
     # USB bridges): probe it once, otherwise fall back to buffered reads with a
     # device cache flush. Speed is measured by timing the read ourselves, so no
     # parsing of dd's implementation-specific output is needed.
+    # Prefer GNU dd when the system dd is uutils (Ubuntu 26.04+ ships it as gnudd).
+    local dd_cmd="dd"
+    command -v gnudd >/dev/null 2>&1 && dd_cmd="gnudd"
     local dd_flags="iflag=direct"
-    if ! dd if="$device" of=/dev/null bs=1M count=1 iflag=direct >/dev/null 2>&1; then
+    if ! "$dd_cmd" if="$device" of=/dev/null bs=1M count=1 iflag=direct >/dev/null 2>&1; then
         dd_flags=""
     fi
 
-    local test_mb=16
-    [ "$theoretical_speed" -ge 400 ] && test_mb=64
+    # Large blocks and enough data: with small reads, process start-up and the
+    # read-ahead ramp dominate and fast SSDs score well below their real speed.
+    local block_mb=16
+    local test_mb=64
+    [ "$theoretical_speed" -ge 400 ] && test_mb=256
+    [ "$theoretical_speed" -ge 1000 ] && test_mb=512
 
     local total_speed=0
     local valid_tests=0
@@ -281,7 +288,7 @@ test_performance() {
     for i in {1..3}; do
         [ -z "$dd_flags" ] && blockdev --flushbufs "$device" 2>/dev/null
         local start_ns=$(date +%s%N)
-        if timeout 10s dd if="$device" of=/dev/null bs=1M count=$test_mb $dd_flags >/dev/null 2>&1; then
+        if timeout 20s "$dd_cmd" if="$device" of=/dev/null bs=${block_mb}M count=$((test_mb / block_mb)) $dd_flags >/dev/null 2>&1; then
             local elapsed_ns=$(( $(date +%s%N) - start_ns ))
             if [ "$elapsed_ns" -gt 0 ]; then
                 # MB/s (decimal) = bytes * 1000 / nanoseconds
@@ -396,7 +403,7 @@ START_TIME=$(date +%s)
 if [ $HTML_MODE -eq 0 ]; then
     clear
     echo ""
-    draw_header_box "USB INSPECTOR v5.0.2"
+    draw_header_box "USB INSPECTOR v5.0.3"
     echo ""
     
     if [ "$EUID" -ne 0 ]; then
