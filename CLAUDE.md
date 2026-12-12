@@ -160,7 +160,7 @@ CI lives in `.github/workflows/ci.yml`. Seven job classes run on every push to `
 - **`pkg-headers`** — validates required `PKG_*` fields
 - **`discover`** — emits the matrix list from `.manzolomap` as JSON
 - **`pkg` (matrix, `fail-fast: false`)** — one job per mapped command. Each runs: build .deb → `sudo apt install ./<deb>` (resolves deps) → smoke test (cmd from `.github/smoke-tests.yaml`) → optional functional test
-- **`unit-tests`** — safety tests for tools outside `.manzolomap`, run on the sources with every side effect mocked (`tests/vm-disk-manager/test.sh`: cleanup detaches only the NBD device and temp NVRAM this run owns)
+- **`unit-tests`** — safety tests for tools outside `.manzolomap`, run on the sources with every side effect mocked (`tests/vm-disk-manager/test.sh`: cleanup detaches only the NBD device and temp NVRAM this run owns; `resize-test.sh`: growing a partition keeps start, type, GUID and name, on real GPT/MBR tables in image files, and a failed step reaches the caller). These tests run **without** `pipefail`, like the tool: with it a `( work ) | whiptail --gauge; $?` bug is invisible
 - **`ollama-backend-tests`** — Docker-based mock backend for the ollama-tools trio
 
 Failures surface as discrete GitHub checks (`pkg (git-info)`, `pkg (mfirewall)`, ...) so you can see at a glance which package broke.

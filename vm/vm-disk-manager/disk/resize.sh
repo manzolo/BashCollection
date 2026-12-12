@@ -187,8 +187,9 @@ resize_disk_image() {
         echo "# Resizing image to $size... This may take time."
         log "Resizing image with qemu-img"
         timeout 60 qemu-img resize -f "$format" "$file" "$size" 2>>"$LOG_FILE"
+        local rc=$?          # read it before `echo 100` overwrites $?
         echo 100
-        if [ $? -eq 0 ]; then
+        if [ $rc -eq 0 ]; then
             echo "# Resize completed!"
             log "Image resized successfully"
             sleep 1
@@ -199,8 +200,9 @@ resize_disk_image() {
             exit 1
         fi
     ) | whiptail --gauge "Resizing image..." 8 50 0
-    
-    if [ $? -ne 0 ]; then
+
+    # Status of the work, not of the gauge: `$?` here would be whiptail's
+    if [ "${PIPESTATUS[0]}" -ne 0 ]; then
         whiptail --msgbox "Error resizing the image. Check log: $LOG_FILE" 8 50
         return 1
     fi
@@ -272,8 +274,9 @@ resize_selected_partition() {
         echo "# Partition resized!"
         sleep 1
     ) | whiptail --gauge "Resizing partition..." 8 50 0
-    
-    local part_result=$?
+
+    # Status of the work, not of the gauge (see resize_disk_image)
+    local part_result=${PIPESTATUS[0]}
     if [ $part_result -eq 2 ]; then
         whiptail --title "Complex Layout" --yesno "Selected partition is not the last one in a Windows image.\nUse GParted Live to move partitions?" 10 60
         if [ $? -eq 0 ]; then
@@ -296,49 +299,90 @@ resize_selected_partition() {
     return 0
 }
 
-# Resize tabella partizioni
+# Identity of a GPT partition that a resize must never change:
+# first sector, type GUID, unique GUID, name. One line, empty if unreadable.
+_gpt_partition_identity() {
+    sgdisk --info="$2" "$1" 2>/dev/null | awk '
+        /^Partition GUID code:/   {type=$4}
+        /^Partition unique GUID:/ {uniq=$4}
+        /^First sector:/          {first=$3}
+        /^Partition name:/        {sub(/^Partition name: /, ""); name=$0}
+        END {if (type != "" && first != "") print first, type, uniq, name}'
+}
+
+_partition_last_sector() {
+    sgdisk --info="$2" "$1" 2>/dev/null | awk '/^Last sector:/ {print $3}'
+}
+
+# Grow the selected partition to the end of the disk.
+#
+# The partition is resized in place (parted resizepart), never deleted and
+# recreated: until 4.0.2 the GPT path ran `sgdisk --delete --new N:0:0
+# --typecode N:0700`, which could move the start sector, replaced the unique
+# GUID (breaking PARTUUID= in fstab and boot entries) and turned any Linux,
+# LVM or LUKS partition into "Microsoft basic data". On GPT the identity of
+# the partition is read before and after, and any difference is an error.
 resize_partition_table() {
-    local resize_success=false
     local partition_table=""
     local parted_output=$(timeout 30 parted -s "$NBD_DEVICE" print 2>>"$LOG_FILE")
-    
+
     if echo "$parted_output" | grep -q "gpt"; then
         partition_table="gpt"
     elif echo "$parted_output" | grep -q "msdos"; then
         partition_table="msdos"
     fi
-    
-    if [ "$partition_table" = "gpt" ] && command -v sgdisk &> /dev/null; then
-        log "Using sgdisk for GPT"
-        echo 50
-        echo "# Resizing GPT partition..."
-        sgdisk --move-second-header "$NBD_DEVICE" 2>>"$LOG_FILE"
-        sgdisk --delete="$selected_partition" --new="$selected_partition":0:0 --typecode="$selected_partition":0700 "$NBD_DEVICE" 2>>"$LOG_FILE"
-        if [ $? -eq 0 ]; then
-            resize_success=true
+
+    local before="" last_before=""
+    if [ "$partition_table" = "gpt" ]; then
+        if ! command -v sgdisk &> /dev/null; then
+            log "sgdisk not found: cannot relocate the backup GPT header (install gdisk)"
+            return 1
+        fi
+        before=$(_gpt_partition_identity "$NBD_DEVICE" "$selected_partition")
+        last_before=$(_partition_last_sector "$NBD_DEVICE" "$selected_partition")
+        if [ -z "$before" ]; then
+            log "Cannot read GPT entry $selected_partition on $NBD_DEVICE: not resizing"
+            return 1
+        fi
+        log "GPT entry $selected_partition before: $before (last sector $last_before)"
+        echo 25
+        echo "# Moving backup GPT header to the end of the disk..."
+        # After the image has grown the backup header is in the middle of the
+        # disk: it has to move before any partition can use the new space
+        if ! sgdisk --move-second-header "$NBD_DEVICE" >>"$LOG_FILE" 2>&1; then
+            log "sgdisk --move-second-header failed"
+            return 1
         fi
     fi
-    
-    if [ "$resize_success" = false ]; then
-        log "Fallback to parted resizepart"
-        echo 50
-        echo "# Fallback to parted..."
-        parted --script "$NBD_DEVICE" resizepart "$selected_partition" 100% 2>>"$LOG_FILE"
-        if [ $? -eq 0 ]; then
-            resize_success=true
+
+    echo 50
+    echo "# Resizing partition $selected_partition..."
+    if ! parted --script "$NBD_DEVICE" resizepart "$selected_partition" 100% >>"$LOG_FILE" 2>&1; then
+        log "parted resizepart $selected_partition failed"
+        return 1
+    fi
+
+    if [ "$partition_table" = "gpt" ]; then
+        local after last_after
+        after=$(_gpt_partition_identity "$NBD_DEVICE" "$selected_partition")
+        last_after=$(_partition_last_sector "$NBD_DEVICE" "$selected_partition")
+        log "GPT entry $selected_partition after:  $after (last sector $last_after)"
+        if [ "$after" != "$before" ]; then
+            log "ERROR: partition $selected_partition changed identity during resize (before: $before | after: $after)"
+            return 1
+        fi
+        if [ -z "$last_after" ] || [ "$last_after" -lt "$last_before" ]; then
+            log "ERROR: partition $selected_partition shrank (last sector $last_before -> $last_after)"
+            return 1
         fi
     fi
-    
-    if [ "$resize_success" = true ]; then
-        echo 75
-        echo "# Updating partition table..."
-        partprobe "$NBD_DEVICE" 2>/dev/null
-        sleep 2
-        log "Partition resize success"
-        return 0
-    fi
-    
-    return 1
+
+    echo 75
+    echo "# Updating partition table..."
+    partprobe "$NBD_DEVICE" 2>/dev/null
+    sleep 2
+    log "Partition resize success"
+    return 0
 }
 
 # Resize filesystem sulla partizione

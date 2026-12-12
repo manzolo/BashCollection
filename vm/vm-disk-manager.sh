@@ -1,10 +1,10 @@
 #!/bin/bash
 # PKG_NAME: vm-disk-manager
-# PKG_VERSION: 4.0.2
+# PKG_VERSION: 4.0.3
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
-# PKG_DEPENDS: bash (>= 4.0), qemu-utils, whiptail
+# PKG_DEPENDS: bash (>= 4.0), qemu-utils, whiptail, gdisk, parted
 # PKG_RECOMMENDS: qemu-system-x86, gparted, libguestfs-tools
 # PKG_MAINTAINER: Manzolo <manzolo@libero.it>
 # PKG_DESCRIPTION: Comprehensive virtual disk management tool with TUI

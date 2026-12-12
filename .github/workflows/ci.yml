@@ -118,8 +118,15 @@ jobs:
 
       # Tools outside .manzolomap have no pkg matrix job: their safety tests
       # run here, on the sources, with every side effect replaced by a mock.
+      - name: Install dependencies
+        run: sudo apt-get install -y gdisk parted
+
       - name: vm-disk-manager cleanup only touches what it owns
         run: bash tests/vm-disk-manager/test.sh
+
+      # Real partition tables in plain image files: no root, no NBD
+      - name: vm-disk-manager resize keeps the partition identity
+        run: bash tests/vm-disk-manager/resize-test.sh
 
   ollama-backend-tests:
     name: Ollama tools backend
