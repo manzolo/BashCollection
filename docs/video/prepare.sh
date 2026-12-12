@@ -43,7 +43,7 @@ PARTITIONS=(
 CONF
 REMOTE
     ;;
-02-vm-disk-manager|03-manzolo-chroot)
+02-vm-disk-manager|03-manzolo-chroot|08-vm-disk-manager-tour)
     # The menus run as the VM's `demo` user (created by studio-install.sh): the tool prints the
     # invoking user and the home path in its dialogs.
     ssh "$TOUR_VM" 'bash -s' <<'REMOTE'
@@ -166,4 +166,9 @@ REMOTE
     ;;
 *)  echo "unknown clip: $clip" >&2; exit 2 ;;
 esac
+if [ "$clip" = 08-vm-disk-manager-tour ]; then
+    # the tour shows GParted Live being downloaded: no ISO left from the previous take.
+    # And a fresh UEFI NVRAM: the one kept from an older copy of the image does not find the disk
+    ssh "$TOUR_VM" "sudo pkill -f '^qemu-system-x86_64' ; sudo sh -c 'rm -f /root/.cache/manzolo_vm_disk_manager/gparted/*.iso /root/.local/share/vm-disk-manager/nvram/*.fd'; true"
+fi
 echo "ready: $clip"
