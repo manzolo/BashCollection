@@ -1,10 +1,10 @@
 #!/bin/bash
 # PKG_NAME: usb-inspector
-# PKG_VERSION: 5.0.3
+# PKG_VERSION: 5.0.4
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
-# PKG_DEPENDS: bash (>= 4.0), usbutils, util-linux
+# PKG_DEPENDS: bash (>= 5.1), usbutils, util-linux
 # PKG_RECOMMENDS: hdparm, smartmontools
 # PKG_MAINTAINER: Manzolo <manzolo@libero.it>
 # PKG_DESCRIPTION: Comprehensive USB device inspector with performance testing
@@ -21,7 +21,7 @@
 #  - SMART data reading for storage devices
 # PKG_HOMEPAGE: https://github.com/manzolo/BashCollection
 
-# USB Inspector v5.0.3
+# USB Inspector v5.0.4
 # Script to correctly identify USB disks and adapters with performance
 # Enhanced visual output with beautiful tables and colors
 # Now with HTML report generation capability
@@ -69,7 +69,7 @@ for arg in "$@"; do
             shift
             ;;
         --help|-h)
-            echo "USB Inspector v5.0.3"
+            echo "USB Inspector v5.0.4"
             echo "Usage: $0 [OPTIONS]"
             echo ""
             echo "Options:"
@@ -244,6 +244,27 @@ is_usb_device() {
     return 1
 }
 
+# Run a command with a deadline that holds even when the process is stuck in
+# an uninterruptible kernel wait (a USB bridge that stopped answering): there
+# no signal is delivered, so `timeout` would block along with it. On deadline
+# the process is abandoned (it dies on its own once the kernel gives up) and
+# 124 is returned.
+run_with_deadline() {
+    local seconds=$1
+    shift
+    "$@" >/dev/null 2>&1 &
+    local cmd_pid=$!
+    sleep "$seconds" &
+    local watchdog_pid=$!
+    wait -n "$cmd_pid" "$watchdog_pid" 2>/dev/null
+    if kill -0 "$cmd_pid" 2>/dev/null; then
+        kill -KILL "$cmd_pid" 2>/dev/null
+        return 124
+    fi
+    kill "$watchdog_pid" 2>/dev/null
+    wait "$cmd_pid" 2>/dev/null
+}
+
 # Enhanced performance test function
 test_performance() {
     local device=$1
@@ -271,9 +292,12 @@ test_performance() {
     local dd_cmd="dd"
     command -v gnudd >/dev/null 2>&1 && dd_cmd="gnudd"
     local dd_flags="iflag=direct"
-    if ! "$dd_cmd" if="$device" of=/dev/null bs=1M count=1 iflag=direct >/dev/null 2>&1; then
-        dd_flags=""
-    fi
+    run_with_deadline 8 "$dd_cmd" if="$device" of=/dev/null bs=1M count=1 iflag=direct
+    case $? in
+        0) ;;
+        124) echo -e "N/A|${RED}No response${NC}|0|No response"; return ;;
+        *) dd_flags="" ;;
+    esac
 
     # Large blocks and enough data: with small reads, process start-up and the
     # read-ahead ramp dominate and fast SSDs score well below their real speed.
@@ -288,7 +312,14 @@ test_performance() {
     for i in {1..3}; do
         [ -z "$dd_flags" ] && blockdev --flushbufs "$device" 2>/dev/null
         local start_ns=$(date +%s%N)
-        if timeout 20s "$dd_cmd" if="$device" of=/dev/null bs=${block_mb}M count=$((test_mb / block_mb)) $dd_flags >/dev/null 2>&1; then
+        run_with_deadline 20 "$dd_cmd" if="$device" of=/dev/null bs=${block_mb}M count=$((test_mb / block_mb)) $dd_flags
+        local dd_status=$?
+        if [ "$dd_status" -eq 124 ]; then
+            # The device stopped answering: further reads would hang as well.
+            echo -e "N/A|${RED}No response${NC}|0|No response"
+            return
+        fi
+        if [ "$dd_status" -eq 0 ]; then
             local elapsed_ns=$(( $(date +%s%N) - start_ns ))
             if [ "$elapsed_ns" -gt 0 ]; then
                 # MB/s (decimal) = bytes * 1000 / nanoseconds
@@ -403,7 +434,7 @@ START_TIME=$(date +%s)
 if [ $HTML_MODE -eq 0 ]; then
     clear
     echo ""
-    draw_header_box "USB INSPECTOR v5.0.3"
+    draw_header_box "USB INSPECTOR v5.0.4"
     echo ""
     
     if [ "$EUID" -ne 0 ]; then
