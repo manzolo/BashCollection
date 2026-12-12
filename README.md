@@ -4,6 +4,7 @@ A curated collection of Bash scripts for system administration, backups, cleanin
 
 ## Table of Contents
 
+- [See it in action](#see-it-in-action)
 - [Installation](#installation)
 - [Script Categories](#script-categories)
   - [vm/](vm/) - Virtual machines, emulation, chroot, Ventoy
@@ -16,6 +17,34 @@ A curated collection of Bash scripts for system administration, backups, cleanin
 - [Requirements](#requirements)
 - [Contributing](#contributing)
 - [License](#license)
+
+## See it in action
+
+Short clips, about a minute each, recorded in a virtual machine: every command you see is typed and
+run for real. Voice and subtitles in English or Italian; the long waits are fast-forwarded.
+
+<table>
+<tr>
+<td align="center" width="33%"><a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/09-install.en.mp4"><img src="docs/video/posters/09-install.jpg" alt="Installing the collection"></a><br><b>Installing the collection</b><br>35 s<br><a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/09-install.en.mp4">English</a> · <a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/09-install.it.mp4">Italiano</a></td>
+<td align="center" width="33%"><a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/01-vm-create-disk.en.mp4"><img src="docs/video/posters/01-vm-create-disk.jpg" alt="vm-create-disk"></a><br><b>vm-create-disk</b><br>a partitioned virtual disk from a config file<br><a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/01-vm-create-disk.en.mp4">English</a> · <a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/01-vm-create-disk.it.mp4">Italiano</a></td>
+<td align="center" width="33%"><a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/02-vm-disk-manager.en.mp4"><img src="docs/video/posters/02-vm-disk-manager.jpg" alt="vm-disk-manager"></a><br><b>vm-disk-manager</b><br>resize, mount and boot a disk image<br><a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/02-vm-disk-manager.en.mp4">English</a> · <a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/02-vm-disk-manager.it.mp4">Italiano</a></td>
+</tr>
+<tr>
+<td align="center" width="33%"><a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/08-vm-disk-manager-tour.en.mp4"><img src="docs/video/posters/08-vm-disk-manager-tour.jpg" alt="vm-disk-manager, the full tour"></a><br><b>vm-disk-manager, the full tour</b><br>NBD chroot, GParted Live, UEFI boot (2 min)<br><a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/08-vm-disk-manager-tour.en.mp4">English</a> · <a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/08-vm-disk-manager-tour.it.mp4">Italiano</a></td>
+<td align="center" width="33%"><a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/03-manzolo-chroot.en.mp4"><img src="docs/video/posters/03-manzolo-chroot.jpg" alt="manzolo-chroot"></a><br><b>manzolo-chroot</b><br>a root shell inside a disk or an image<br><a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/03-manzolo-chroot.en.mp4">English</a> · <a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/03-manzolo-chroot.it.mp4">Italiano</a></td>
+<td align="center" width="33%"><a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/04-ssh-manager.en.mp4"><img src="docs/video/posters/04-ssh-manager.jpg" alt="ssh-manager"></a><br><b>ssh-manager</b><br>saved SSH connections, SSHFS mounts<br><a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/04-ssh-manager.en.mp4">English</a> · <a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/04-ssh-manager.it.mp4">Italiano</a></td>
+</tr>
+<tr>
+<td align="center" width="33%"><a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/05-luks-manager.en.mp4"><img src="docs/video/posters/05-luks-manager.jpg" alt="luks-manager"></a><br><b>luks-manager</b><br>encrypted containers<br><a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/05-luks-manager.en.mp4">English</a> · <a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/05-luks-manager.it.mp4">Italiano</a></td>
+<td align="center" width="33%"><a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/06-manzolo-disk-clone.en.mp4"><img src="docs/video/posters/06-manzolo-disk-clone.jpg" alt="manzolo-disk-clone"></a><br><b>manzolo-disk-clone</b><br>clone a disk keeping its UUIDs<br><a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/06-manzolo-disk-clone.en.mp4">English</a> · <a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/06-manzolo-disk-clone.it.mp4">Italiano</a></td>
+<td align="center" width="33%"><a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/07-pi-emulate.en.mp4"><img src="docs/video/posters/07-pi-emulate.jpg" alt="pi-emulate"></a><br><b>pi-emulate</b><br>Raspberry Pi OS in QEMU<br><a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/07-pi-emulate.en.mp4">English</a> · <a href="https://github.com/manzolo/BashCollection/releases/download/videos-1/07-pi-emulate.it.mp4">Italiano</a></td>
+</tr>
+</table>
+
+*The clips are scripted and can be recorded again: see [docs/video/](docs/video/). Their voice is
+synthetic (XTTS-v2), under the [Coqui Public Model License](https://huggingface.co/coqui/XTTS-v2/blob/main/LICENSE.txt):
+non-commercial use only. The music is Erik Satie's Gymnopédie No. 1, a public-domain recording
+([credits](docs/video/MUSIC-CREDITS.md)).*
 
 ## Features
 - **Modular Structure**: Scripts organized by problem domain — `vm/`, `disk/`, `system/`, `network/`, `containers/`, `backup/`, `dev-tools/` (no catch-all `utils/` bucket).
@@ -130,3 +159,5 @@ Developer-facing notes (CI layout, functional test fixtures under `tests/<pkg>/`
 
 ## License
 MIT License - Free to use/modify/distribute. No warranty provided.
+
+The demo clips are not under MIT: their narration is non-commercial only (see [See it in action](#see-it-in-action)).
