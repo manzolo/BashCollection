@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: usb-inspector
-# PKG_VERSION: 5.0.1
+# PKG_VERSION: 5.0.2
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -21,7 +21,7 @@
 #  - SMART data reading for storage devices
 # PKG_HOMEPAGE: https://github.com/manzolo/BashCollection
 
-# USB Inspector v5.0.1
+# USB Inspector v5.0.2
 # Script to correctly identify USB disks and adapters with performance
 # Enhanced visual output with beautiful tables and colors
 # Now with HTML report generation capability
@@ -69,7 +69,7 @@ for arg in "$@"; do
             shift
             ;;
         --help|-h)
-            echo "USB Inspector v5.0.1"
+            echo "USB Inspector v5.0.2"
             echo "Usage: $0 [OPTIONS]"
             echo ""
             echo "Options:"
@@ -396,7 +396,7 @@ START_TIME=$(date +%s)
 if [ $HTML_MODE -eq 0 ]; then
     clear
     echo ""
-    draw_header_box "USB INSPECTOR v5.0.1"
+    draw_header_box "USB INSPECTOR v5.0.2"
     echo ""
     
     if [ "$EUID" -ne 0 ]; then
@@ -567,8 +567,9 @@ declare -A shown_devices
 ADAPTER_COUNT=0
 
 # Temporary file for adapter data (to avoid subshell issues)
-ADAPTER_TEMP_FILE="/tmp/usb_adapter_data_$$.tmp"
-> "$ADAPTER_TEMP_FILE"
+ADAPTER_TEMP_FILE=$(mktemp -t usb_adapter_data.XXXXXX)
+CONTROLLER_TEMP_FILE=$(mktemp -t usb_controller_data.XXXXXX)
+trap 'rm -f "$ADAPTER_TEMP_FILE" "$CONTROLLER_TEMP_FILE"' EXIT
 
 while IFS= read -r line; do
     bus=$(echo "$line" | cut -d' ' -f2)
@@ -675,8 +676,6 @@ fi
 
 # System USB Controllers
 CONTROLLER_COUNT=0
-CONTROLLER_TEMP_FILE="/tmp/usb_controller_data_$$.tmp"
-> "$CONTROLLER_TEMP_FILE"
 
 if [ $HTML_MODE -eq 0 ]; then
     echo -e "${BOLD}${LIGHT_CYAN}🎛️  SYSTEM USB CONTROLLERS${NC}"
