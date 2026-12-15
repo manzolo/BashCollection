@@ -102,7 +102,10 @@ jobs:
       # Tools that are not ci=pkg in catalog.tsv have no pkg matrix job: their safety
       # tests run here, on the sources, with every side effect replaced by a mock.
       - name: Install dependencies
-        run: sudo apt-get install -y gdisk parted dpkg-dev iproute2 whiptail util-linux file qemu-utils
+        # update first: the package index of the runner image can name versions the archive no longer has
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gdisk parted dpkg-dev iproute2 whiptail util-linux file qemu-utils
 
       - name: vm-disk-manager cleanup only touches what it owns
         run: bash tests/vm-disk-manager/test.sh
