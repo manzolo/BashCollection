@@ -130,7 +130,7 @@ every tool lives under one of these seven domains:
 - `docker-manager.sh`, `compose-stack-manager.sh`, `update-docker-compose.sh`
 
 **`backup/`** — Backups:
-- `backup-qemu-vms.sh` (QEMU VMs), `manzolo-backup-home.sh` (incremental rsync)
+- `manzolo-backup-home.sh` (incremental rsync)
 
 **`dev-tools/`** — Developer/user tooling not tied to system administration:
 - `email/` (dmarc-report, email-domain-check), `firefox/firefox-session-recover.sh`

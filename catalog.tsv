@@ -13,7 +13,6 @@
 # Checked by .github/scripts/check-catalog.sh.
 #
 # command	script	aliases	modules	ci
-backup-qemu-vms	backup/backup-qemu-vms.sh	-	-	lint
 mbackup	backup/manzolo-backup-home.sh	manzolo-backup-home	backup/manzolo-backup-home	pkg
 compose-stack-manager	containers/compose-stack-manager.sh	-	containers/compose-stack-manager	pkg
 docker-manager	containers/docker-manager.sh	-	-	lint

@@ -1,8 +1,10 @@
 > **Stato al 2026-12-15.** Questa revisione fotografa il checkout `21c9c31` e non viene aggiornata:
 > percorsi e numeri di riga sono quelli di allora. Del piano in 14 tappe sono fatte la 1, la 2, la 8
 > (catalogo unico, `catalog.tsv`), la 9 (contenuto dei pacchetti) e la 10 (build separata dalla
-> pubblicazione); in più, ShellCheck copre tutti gli strumenti. Restano aperte le tappe di sicurezza
-> 3–7 e le 11–14.
+> pubblicazione); in più, ShellCheck copre tutti gli strumenti.
+> **Al 2026-12-16** sono fatte anche la 3 (`ubuntu-usb-installer` si ferma al primo errore), la 4 (file
+> temporanei privati) e la 5 (`one2code` confinato); la 7 è chiusa togliendo `backup-qemu-vms` dalla
+> collezione. Restano aperte la 6 (`eval`) e le 11–14.
 
 **Il progetto non è da buttare. È una raccolta utile che viene distribuita come una suite, senza avere ancora confini, contratti e verifiche da suite.** Il problema più grave non è l’albero delle cartelle: sono alcune operazioni distruttive e la distanza fra ciò che viene installato e ciò che viene verificato.
 

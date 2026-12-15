@@ -1,43 +1,8 @@
 # Backup Scripts
 
-This directory contains backup utilities for system directories and QEMU virtual machines.
+This directory contains the backup utility for home and system directories.
 
 ## Available Scripts
-
-### backup-qemu-vms
-
-Backs up QEMU/KVM virtual machines including XML configurations and disk images.
-
-**Features:**
-- Gracefully shuts down running VMs before backup
-- Backs up VM XML configuration files
-- Copies VM disk images
-- MD5 checksum verification
-- Automated backup organization (xml/ and hd/ subdirectories)
-
-**Usage:**
-```bash
-sudo backup-qemu-vms <backup_directory>
-```
-
-**Example:**
-```bash
-sudo backup-qemu-vms /media/backup/qemu
-```
-
-**Requirements:**
-- Root privileges
-- libvirt/virsh installed
-- Sufficient disk space for VM images
-
-**Directory Structure:**
-```
-backup_directory/
-├── xml/          # VM configuration files
-└── hd/           # VM disk images
-```
-
----
 
 ### manzolo-backup-home (mbackup)
 

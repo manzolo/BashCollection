@@ -79,7 +79,7 @@ This method provides:
    ```bash
    sudo ./manage_scripts.sh install
    ```
-   - This makes all scripts available as commands (e.g., `backup-qemu-vms` instead of `./backup/backup-qemu-vms.sh`).
+   - This makes all scripts available as commands (e.g., `docker-manager` instead of `./containers/docker-manager.sh`).
    - You may need to restart your shell or run `source ~/.bashrc` for PATH changes to take effect.
 
 3. **Verify Installation**:
@@ -133,7 +133,6 @@ each tool lives under one of seven domain directories.
 - **compose-stack-manager**, **update-docker-compose**
 
 ### [backup/](backup/) — Backups
-- **backup-qemu-vms**: Backup QEMU/KVM virtual machines
 - **manzolo-backup-home (mbackup)**: rsync-based incremental backup solution
 
 ### [dev-tools/](dev-tools/) — Developer/user tooling
