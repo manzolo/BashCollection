@@ -1,3 +1,9 @@
+> **Stato al 2026-12-15.** Questa revisione fotografa il checkout `21c9c31` e non viene aggiornata:
+> percorsi e numeri di riga sono quelli di allora. Del piano in 14 tappe sono fatte la 1, la 2, la 8
+> (catalogo unico, `catalog.tsv`), la 9 (contenuto dei pacchetti) e la 10 (build separata dalla
+> pubblicazione); in più, ShellCheck copre tutti gli strumenti. Restano aperte le tappe di sicurezza
+> 3–7 e le 11–14.
+
 **Il progetto non è da buttare. È una raccolta utile che viene distribuita come una suite, senza avere ancora confini, contratti e verifiche da suite.** Il problema più grave non è l’albero delle cartelle: sono alcune operazioni distruttive e la distanza fra ciò che viene installato e ciò che viene verificato.
 
 Revisione del checkout `21c9c31`, in sola lettura. Ho letto prima `CLAUDE.md` e `README.md`; non ho eseguito script, test funzionali, installazioni o build. Ho eseguito soltanto analisi dei file, `bash -n` e ShellCheck 0.11.0. Nessuna modifica al repository.

@@ -38,9 +38,9 @@ Run:
 
 Wait for it to complete and report the outcome (success or error).
 
-### 4. Push
+### 3. Push
 If commit was created, push it to the remote repository
 
-### 5. Report
+### 4. Report
 
 Summarize what was done: which files were committed, the version published, and whether the remote deploy succeeded.

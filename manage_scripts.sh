@@ -1673,6 +1673,7 @@ show_help() {
     echo "                       - With SCRIPT: removes only that specific script"
     echo "  list                 Show the scripts of this checkout and which are installed"
     echo "  run [SCRIPT]         Run a specific script or show selection menu"
+    echo "  build SCRIPT         Build the .deb of one script into packages/ and print its path"
     echo "  publish [SCRIPT]     Build .deb packages and deploy to remote repository"
     echo "                       - Without SCRIPT: shows interactive menu"
     echo "                       - With SCRIPT: builds and auto-deploys to remote"

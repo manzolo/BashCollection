@@ -107,6 +107,7 @@ each tool lives under one of seven domain directories.
 ### [vm/](vm/) — Virtual machines & emulation
 - **vm-disk-manager**: Interactive VM disk operations (resize, partition, NBD mounting, QEMU testing)
 - **vm-create-disk**, **vm-clone**, **vm-iso-manager**, **compress-qemu-hd**
+- **vm-try**: QEMU VM launcher with a dialog interface; **vm-helper**: TUI helper for VM and disk image operations
 - **manzolo-chroot (mchroot)** [`vm/chroot/`]: Chroot into physical/virtual disks with NBD, LUKS, LVM
 - **usb-boot-test (ventoy-usb-test)** [`vm/ventoy/`]: Test USB/disks in QEMU with Windows/Generic profiles, integrated mouse, display controls and an interactive dashboard (UEFI/BIOS)
 
@@ -118,8 +119,8 @@ each tool lives under one of seven domain directories.
 
 ### [system/](system/) — Host administration
 - **manzolo-cleaner (mcleaner)**: System cleaning tool with TUI
-- **systemd-manager**, **server-monitor**, **mprocmon** (process monitoring)
-- **mfirewall** (UFW), **nvidia-manager**, **gnome-backup**
+- **systemd-manager**, **server-monitor**, **manzolo-process-monitor (mprocmon)**
+- **manzolo-firewall (mfirewall)** (UFW), **nvidia-manager**, **gnome-backup**
 - **manzolo-app**: Interactive catalog/launcher for all scripts
 
 ### [network/](network/) — Networking & services
@@ -139,7 +140,7 @@ each tool lives under one of seven domain directories.
 - **dmarc-report**, **email-domain-check** [`dev-tools/email/`]
 - **firefox-session-recover**: Restore Firefox sessions from sessionstore-backups
 - **ollama-claude / ollama-codex / openrouter-claude** [`dev-tools/ollama-tools/`]
-- **git-info**, **code2one/one2code** (merge/extract files), **pi-emulate** (Raspberry Pi)
+- **git-info**, **code2one/one2code** (merge/extract files), **pi-emulate** and **pi-boot** (Raspberry Pi images in QEMU)
 
 ## Requirements
 - Bash 4+
@@ -155,7 +156,7 @@ The tools are listed in [`catalog.tsv`](catalog.tsv), one row each: command, scr
 - have a row in `catalog.tsv` (and, when it is `pkg`, an entry in `.github/smoke-tests.yaml`),
 - support `-h` / `--help` and exit `0` — the CI smoke step invokes it.
 
-Developer-facing notes (CI layout, functional test fixtures under `tests/<pkg>/`, ShellCheck baseline, the `build` sub-command, etc.) live in [CLAUDE.md](CLAUDE.md).
+How a tool becomes a `.deb` and reaches the APT repository is in [docs/PACKAGING.md](docs/PACKAGING.md). Developer-facing notes (CI layout, functional test fixtures under `tests/<pkg>/`, ShellCheck baseline, the `build` sub-command, etc.) live in [CLAUDE.md](CLAUDE.md).
 
 ## License
 MIT License - Free to use/modify/distribute. No warranty provided.

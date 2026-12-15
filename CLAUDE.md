@@ -79,6 +79,8 @@ the file it printed and runs the import on the server (`.deploy-config`, see
 `.deploy-config.example`); it exits non-zero if the build, the connection, the upload or the import
 fails. `tests/publish/test.sh` covers both with stand-ins for ssh, scp and dpkg-deb.
 
+The `PKG_*` header, field by field, and the release steps are in `docs/PACKAGING.md`.
+
 ## Code Architecture
 
 ### Modular Structure Pattern
