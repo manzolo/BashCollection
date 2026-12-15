@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: ubuntu-usb-installer
-# PKG_VERSION: 2.0.1
+# PKG_VERSION: 2.0.2
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -46,6 +46,8 @@ DISTRO="ubuntu"  # ubuntu or debian
 RELEASE=""       # noble or trixie
 INSTALL_DESKTOP=false
 OPERATION_MODE=""  # full, test, chroot
+MOUNT_POINT="/mnt/usb-install"
+MOUNTED_BY_US=false  # cleanup unmounts only what this run mounted
 
 # Function to print colored output
 print_status() {
@@ -60,6 +62,12 @@ print_warning() {
 print_error() {
     echo -e "${RED}[ERROR]${NC} $1"
 }
+# A step that fails ends the run: the next one would act on a target that is not there
+die() {
+    print_error "$1"
+    exit 1
+}
+
 print_cyan() {
     echo -e "${CYAN}$1${NC}"
 }
@@ -319,17 +327,33 @@ partition_device() {
     
     # Unmount any mounted partitions
     sudo umount "${DEVICE}"* 2>/dev/null || true
-    
+
+    # A partition still mounted (or used as swap) keeps the old table alive in the kernel
+    local in_use
+    in_use=$(lsblk -nro MOUNTPOINT "$DEVICE" | grep -v '^[[:space:]]*$' | tr '\n' ' ')
+    [ -z "$in_use" ] || die "$DEVICE is still in use ($in_use): unmount it and run again"
+
     # Create GPT partition table
-    sudo sgdisk --zap-all "$DEVICE"
-    sudo sgdisk --new=1:0:+512M --typecode=1:ef00 --change-name=1:"EFI System" "$DEVICE"
-    sudo sgdisk --new=2:0:0 --typecode=2:8300 --change-name=2:"Linux filesystem" "$DEVICE"
-    
+    sudo sgdisk --zap-all "$DEVICE" \
+        || die "Could not erase the partition table of $DEVICE"
+    sudo sgdisk --new=1:0:+512M --typecode=1:ef00 --change-name=1:"EFI System" "$DEVICE" \
+        || die "Could not create the EFI partition on $DEVICE"
+    sudo sgdisk --new=2:0:0 --typecode=2:8300 --change-name=2:"Linux filesystem" "$DEVICE" \
+        || die "Could not create the root partition on $DEVICE"
+
     # Wait for kernel to recognize new partitions
     sleep 2
-    sudo partprobe "$DEVICE"
+    sudo partprobe "$DEVICE" || die "The kernel did not re-read the partition table of $DEVICE"
     sleep 2
-    
+
+    # mkfs must find the two partitions just made, on this device
+    local partitions
+    partitions=$(lsblk -nrpo NAME "$DEVICE")
+    grep -qxF "$EFI_PARTITION" <<< "$partitions" \
+        || die "$EFI_PARTITION did not appear on $DEVICE after partitioning"
+    grep -qxF "$ROOT_PARTITION" <<< "$partitions" \
+        || die "$ROOT_PARTITION did not appear on $DEVICE after partitioning"
+
     print_success "Partitions created"
 }
 
@@ -337,8 +361,8 @@ partition_device() {
 format_partitions() {
     print_status "Formatting partitions..."
     
-    sudo mkfs.fat -F32 -n "EFI" "$EFI_PARTITION"
-    sudo mkfs.ext4 -F -L "USB_ROOT" "$ROOT_PARTITION"
+    sudo mkfs.fat -F32 -n "EFI" "$EFI_PARTITION" || die "Could not format $EFI_PARTITION"
+    sudo mkfs.ext4 -F -L "USB_ROOT" "$ROOT_PARTITION" || die "Could not format $ROOT_PARTITION"
     
     print_success "Partitions formatted"
 }
@@ -347,12 +371,27 @@ format_partitions() {
 mount_partitions() {
     print_status "Mounting partitions..."
     
-    sudo mkdir -p /mnt/usb-install
-    sudo mount "$ROOT_PARTITION" /mnt/usb-install
-    sudo mkdir -p /mnt/usb-install/boot/efi
-    sudo mount "$EFI_PARTITION" /mnt/usb-install/boot/efi
-    
+    mount_root_partition
+    sudo mkdir -p "$MOUNT_POINT/boot/efi" || die "Could not create $MOUNT_POINT/boot/efi"
+    sudo mount "$EFI_PARTITION" "$MOUNT_POINT/boot/efi" || die "Could not mount $EFI_PARTITION"
+
     print_success "Partitions mounted"
+}
+
+# Mount the root partition, and make sure it is what sits on the mount point:
+# whatever is written there afterwards would otherwise land on the disk of this computer
+mount_root_partition() {
+    if findmnt --mountpoint "$MOUNT_POINT" > /dev/null 2>&1; then
+        die "$MOUNT_POINT is already a mount point: unmount it and run again"
+    fi
+    sudo mkdir -p "$MOUNT_POINT" || die "Could not create $MOUNT_POINT"
+    MOUNTED_BY_US=true
+    sudo mount "$ROOT_PARTITION" "$MOUNT_POINT" || die "Could not mount $ROOT_PARTITION on $MOUNT_POINT"
+
+    local mounted
+    mounted=$(findmnt -n -o SOURCE --mountpoint "$MOUNT_POINT")
+    [ "$mounted" = "$ROOT_PARTITION" ] \
+        || die "$MOUNT_POINT holds '${mounted:-nothing}', not $ROOT_PARTITION"
 }
 
 # Install base system
@@ -383,14 +422,14 @@ install_base_system() {
 setup_chroot() {
     print_status "Setting up chroot environment..."
     
-    sudo mount --bind /dev /mnt/usb-install/dev
-    sudo mount --bind /dev/pts /mnt/usb-install/dev/pts
-    sudo mount --bind /proc /mnt/usb-install/proc
-    sudo mount --bind /sys /mnt/usb-install/sys
-    sudo mount --bind /run /mnt/usb-install/run
-    
+    local dir
+    for dir in /dev /dev/pts /proc /sys /run; do
+        sudo mount --bind "$dir" "$MOUNT_POINT$dir" || die "Could not bind $dir into $MOUNT_POINT"
+    done
+
     # Copy resolv.conf for internet in chroot
-    sudo cp -L /etc/resolv.conf /mnt/usb-install/etc/resolv.conf
+    sudo cp -L /etc/resolv.conf "$MOUNT_POINT/etc/resolv.conf" \
+        || die "Could not copy resolv.conf into $MOUNT_POINT"
 }
 
 # Configure system
@@ -866,14 +905,15 @@ WRAPPER_SCRIPT
     chmod +x /tmp/chroot_wrapper.sh
     
     # Copy scripts to chroot
-    sudo cp /tmp/chroot_config.sh /mnt/usb-install/tmp/
-    sudo cp /tmp/chroot_wrapper.sh /mnt/usb-install/tmp/
+    sudo cp /tmp/chroot_config.sh /mnt/usb-install/tmp/ || die "Could not copy the configuration script"
+    sudo cp /tmp/chroot_wrapper.sh /mnt/usb-install/tmp/ || die "Could not copy the configuration script"
     
     # Execute configuration script with logging
-    sudo chroot /mnt/usb-install /tmp/chroot_wrapper.sh 2>&1 | tee /tmp/chroot_config.log || {
-        print_error "Chroot configuration failed. Check /tmp/chroot_config.log for details."
-        exit 1
-    }
+    # The status that counts is the one of chroot, not of tee
+    sudo chroot /mnt/usb-install /tmp/chroot_wrapper.sh 2>&1 | tee /tmp/chroot_config.log
+    if [ "${PIPESTATUS[0]}" -ne 0 ]; then
+        die "Chroot configuration failed. Check /tmp/chroot_config.log for details."
+    fi
     
     print_success "System configured"
 }
@@ -899,8 +939,8 @@ systemctl set-default graphical.target
 DESKTOP_SCRIPT
         
         chmod +x /tmp/install_desktop.sh
-        sudo cp /tmp/install_desktop.sh /mnt/usb-install/tmp/
-        sudo chroot /mnt/usb-install /tmp/install_desktop.sh
+        sudo cp /tmp/install_desktop.sh /mnt/usb-install/tmp/ || die "Could not copy the desktop script"
+        sudo chroot /mnt/usb-install /tmp/install_desktop.sh || die "Desktop installation failed"
         
         print_success "Desktop installed"
     else
@@ -913,22 +953,27 @@ set_passwords() {
     print_status "Setting user password for: $USERNAME"
     
     # Set user password
-    echo "$USERNAME:$USER_PASSWORD" | sudo chroot /mnt/usb-install chpasswd
+    echo "$USERNAME:$USER_PASSWORD" | sudo chroot /mnt/usb-install chpasswd \
+        || die "Could not set the password of $USERNAME"
     print_success "User password set"
     
     # Set or disable root password
     if [ "$SET_ROOT_PASSWORD" = true ]; then
         print_status "Setting root password..."
-        echo "root:$ROOT_PASSWORD" | sudo chroot /mnt/usb-install chpasswd
+        echo "root:$ROOT_PASSWORD" | sudo chroot /mnt/usb-install chpasswd \
+            || die "Could not set the root password"
         print_success "Root password set"
     else
-        sudo chroot /mnt/usb-install passwd -l root
+        sudo chroot /mnt/usb-install passwd -l root || die "Could not lock the root account"
         print_success "Root account disabled (use sudo)"
     fi
 }
 
 # Cleanup
 cleanup() {
+    # Nothing was mounted by this run: what is on the mount point belongs to someone else
+    [ "$MOUNTED_BY_US" = true ] || return 0
+
     print_status "Cleaning up..."
     
     # Remove temp files
@@ -944,7 +989,8 @@ cleanup() {
     sudo umount /mnt/usb-install 2>/dev/null || true
     
     sudo rmdir /mnt/usb-install 2>/dev/null || true
-    
+    MOUNTED_BY_US=false
+
     print_success "Cleanup completed"
 }
 
@@ -1010,11 +1056,10 @@ enter_chroot() {
     
     # Mount partitions
     print_status "Mounting partitions..."
-    sudo mkdir -p /mnt/usb-install
-    sudo mount "$ROOT_PARTITION" /mnt/usb-install
-    
+    mount_root_partition
+
     if [ -b "$EFI_PARTITION" ]; then
-        sudo mount "$EFI_PARTITION" /mnt/usb-install/boot/efi
+        sudo mount "$EFI_PARTITION" "$MOUNT_POINT/boot/efi" || die "Could not mount $EFI_PARTITION"
     fi
     
     # Setup chroot environment
@@ -1030,6 +1075,19 @@ enter_chroot() {
     # Cleanup after exiting chroot
     cleanup
     print_success "Exited chroot environment"
+}
+
+# Everything that is done to the device, in order. Each step ends the run when it fails
+install_to_device() {
+    partition_device
+    format_partitions
+    mount_partitions
+    install_base_system
+    setup_chroot
+    configure_system
+    install_desktop
+    set_passwords
+    cleanup
 }
 
 # Full installation process
@@ -1061,16 +1119,8 @@ full_installation() {
     print_status "🚀 Starting automated installation..."
     echo ""
     
-    partition_device
-    format_partitions
-    mount_partitions
-    install_base_system
-    setup_chroot
-    configure_system
-    install_desktop
-    set_passwords
-    cleanup
-    
+    install_to_device
+
     whiptail --title "✅ INSTALLATION COMPLETED!" \
         --msgbox "$([ "$DISTRO" = "ubuntu" ] && echo "Ubuntu Noble" || echo "Debian Trixie") has been successfully installed on $DEVICE!\n\nLogin: $USERNAME\n\nTo boot:\n1. Restart your computer\n2. Access boot menu (F12/F8/ESC)\n3. Select the USB device" \
         16 70
@@ -1121,7 +1171,9 @@ main() {
     print_success "🎉 Operation completed successfully!"
 }
 
-# Run main with error handling
-set +e
-trap cleanup EXIT INT TERM
-main "$@"
+# Run main with error handling (not when a test sources this file for its functions)
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    set +e
+    trap cleanup EXIT INT TERM
+    main "$@"
+fi
