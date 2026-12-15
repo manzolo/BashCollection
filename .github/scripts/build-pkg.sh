@@ -3,10 +3,9 @@
 #
 # Usage: bash .github/scripts/build-pkg.sh <pkg-name>
 #
-# Wraps `./manage_scripts.sh build <pkg>` and parses the
-# `✔ Built: /abs/path/foo.deb` line from its output, because the .deb
-# filename uses PKG_NAME (from the script header) which may differ from
-# the command name (e.g. `mcleaner` builds `manzolo-cleaner_*.deb`).
+# Wraps `./manage_scripts.sh build <pkg>`, whose stdout is one line, the path of
+# the .deb (its file name uses PKG_NAME, which may differ from the command:
+# `mcleaner` builds `manzolo-cleaner_*.deb`), and whose log goes to stderr.
 set -euo pipefail
 
 PKG="${1:-}"
@@ -18,26 +17,15 @@ fi
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT"
 
-log=$(mktemp)
-trap 'rm -f "$log"' EXIT
-
-# Send the build output to stderr (so it shows up in the CI log) and keep
-# stdout reserved for the .deb path the caller wants to capture.
-if ! ./manage_scripts.sh build "$PKG" >"$log" 2>&1; then
-  cat "$log" >&2
+# The build log goes on to stderr (so it shows up in the CI log); stdout is
+# the .deb path the caller wants to capture.
+if ! deb=$(./manage_scripts.sh build "$PKG"); then
   echo "::error title=Build failed::manage_scripts.sh build $PKG exited non-zero" >&2
   exit 1
 fi
-cat "$log" >&2
 
-# Strip ANSI codes so the regex matches even when colours are emitted.
-deb=$(sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g' "$log" \
-      | grep -oE '✔ Built: .+\.deb' \
-      | sed -E 's/^✔ Built: //' \
-      | tail -n 1)
-
-if [[ -z "$deb" || ! -f "$deb" ]]; then
-  echo "::error title=Build parse failed::could not extract .deb path from build output" >&2
+if [[ "$deb" == *$'\n'* || ! -f "$deb" ]]; then
+  echo "::error title=Build output::expected one line with the path of a .deb, got: $deb" >&2
   exit 1
 fi
 

@@ -123,6 +123,10 @@ jobs:
       - name: Installer on a made-up checkout
         run: bash tests/installer/test.sh
 
+      # ssh, scp and dpkg-deb are stand-ins: nothing leaves the runner
+      - name: build prints the path of the package, publish fails when a step fails
+        run: bash tests/publish/test.sh
+
       # Every package is built and unpacked, none is installed
       - name: Packages and installations hold the script and its modules, nothing else
         run: bash tests/packaging/test.sh

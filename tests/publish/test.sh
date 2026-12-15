@@ -1,0 +1,94 @@
+#!/bin/bash
+# "build" and "publish" of manage_scripts.sh, on a made-up checkout. No network: ssh and scp
+# are stand-ins that write down how they were called and fail when told to.
+# Looks for:
+#   build    stdout is the path of the .deb and nothing else, the log is on stderr; an unknown
+#            name or a failing dpkg-deb gives a non-zero status and an empty stdout
+#   publish  uploads the file that was just built (not a higher version lying in the staging
+#            area), then imports; a failed connection, upload, import or build gives a non-zero
+#            status, and a failed build reaches neither ssh nor scp
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+INSTALLER="${INSTALLER:-$ROOT/manage_scripts.sh}"
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+fail=0
+ok()   { echo "  ok   $1"; }
+bad()  { echo "  FAIL $1"; fail=1; }
+
+R="$TMP/repo"; PK="$TMP/packages"; MOCK="$TMP/mock"; CALLS="$TMP/calls"
+mkdir -p "$R/dom" "$PK" "$MOCK"
+printf '#!/bin/bash\n# PKG_NAME: alpha\n# PKG_VERSION: 1.0.0\n# PKG_DESCRIPTION: made up\necho alpha\n' > "$R/dom/alpha.sh"; chmod +x "$R/dom/alpha.sh"
+printf 'alpha\tdom/alpha.sh\t-\t-\t-\n' > "$R/catalog.tsv"
+cp "$INSTALLER" "$R/manage_scripts.sh"
+
+# The stand-ins. FAIL_SSH_CONNECT, FAIL_SCP, FAIL_IMPORT, FAIL_DPKG make one of them fail.
+cat > "$MOCK/ssh" <<'M'
+#!/bin/bash
+echo "ssh $*" >> "$CALLS"
+case "$*" in
+    *"echo 'Connected'"*) [ -n "${FAIL_SSH_CONNECT:-}" ] && exit 255 ;;
+    *"repo.sh import"*)   [ -n "${FAIL_IMPORT:-}" ] && { echo "repo.sh: index broken"; exit 1; } ;;
+esac
+exit 0
+M
+cat > "$MOCK/scp" <<'M'
+#!/bin/bash
+echo "scp $*" >> "$CALLS"
+[ -n "${FAIL_SCP:-}" ] && exit 1
+exit 0
+M
+REAL_DPKG_DEB=$(command -v dpkg-deb)
+cat > "$MOCK/dpkg-deb" <<M
+#!/bin/bash
+if [ -n "\${FAIL_DPKG:-}" ]; then echo "dpkg-deb: error: made-up failure" >&2; exit 2; fi
+exec "$REAL_DPKG_DEB" "\$@"
+M
+chmod +x "$MOCK"/*
+
+# run ARGS...: the manager with the stand-ins first in PATH; sets OUT (stdout), ERR, RC
+run() {
+    : > "$CALLS"
+    OUT=$(env -u SUDO_USER PATH="$MOCK:$PATH" CALLS="$CALLS" REMOTE_SERVER=repo@test.invalid REMOTE_REPO_PATH=/srv/repo \
+          BASHCOLLECTION_PACKAGES_DIR="$PK" bash "$R/manage_scripts.sh" "$@" 2>"$TMP/err"); RC=$?
+    ERR=$(sed 's/\x1b\[[0-9;]*m//g' "$TMP/err"); OUT=$(sed 's/\x1b\[[0-9;]*m//g' <<<"$OUT")
+}
+called() { grep -c "^$1" "$CALLS"; }
+
+# ---- build
+run build alpha
+[ "$RC" = 0 ] && [ "$OUT" = "$PK/alpha_1.0.0_all.deb" ] && [ -f "$OUT" ] \
+    && ok "build: stdout is the path of the package, one line, and the file is there" || bad "build: rc=$RC stdout=[$OUT]"
+grep -q "Building package" <<<"$ERR" && ok "build: the log is on stderr" || bad "build: stderr=[$ERR]"
+[ "$(called ssh)" = 0 ] && [ "$(called scp)" = 0 ] && ok "build: no ssh, no scp" || bad "build reached the network: $(cat "$CALLS")"
+run build nope
+[ "$RC" != 0 ] && [ -z "$OUT" ] && ok "build of an unknown name: fails, stdout empty" || bad "build nope: rc=$RC stdout=[$OUT]"
+rm -f "$PK"/*.deb
+FAIL_DPKG=1 run build alpha
+[ "$RC" != 0 ] && [ -z "$OUT" ] && [ -z "$(ls -A "$PK")" ] && grep -q "made-up failure" <<<"$ERR" \
+    && ok "build with a failing dpkg-deb: fails, stdout empty, no package left, the error is shown" || bad "failing dpkg-deb: rc=$RC stdout=[$OUT] left=[$(ls -A "$PK")]"
+run build alpha
+[ "$RC" = 0 ] && [ -f "$PK/alpha_1.0.0_all.deb" ] && ok "the same build with dpkg-deb working: passes" || bad "control build: rc=$RC"
+
+# ---- publish
+echo stale > "$PK/alpha_9.9.9_all.deb"      # a higher version from another day
+run publish alpha
+[ "$RC" = 0 ] && ok "publish: succeeds when connection, upload and import do" || bad "publish: rc=$RC [$OUT]"
+[ "$(grep '^scp' "$CALLS")" = "scp $PK/alpha_1.0.0_all.deb repo@test.invalid:/srv/repo/packages/" ] \
+    && ok "publish: uploads the package just built, not the higher version in the staging area" || bad "scp calls: $(grep '^scp' "$CALLS")"
+grep -q "^ssh repo@test.invalid cd '/srv/repo' && ./repo.sh import" "$CALLS" && ok "publish: then imports on the server" || bad "ssh calls: $(grep '^ssh' "$CALLS")"
+
+FAIL_SSH_CONNECT=1 run publish alpha
+[ "$RC" != 0 ] && [ "$(called scp)" = 0 ] && ok "publish, server unreachable: fails, nothing uploaded" || bad "unreachable: rc=$RC $(cat "$CALLS")"
+FAIL_SCP=1 run publish alpha
+[ "$RC" != 0 ] && ! grep -q "repo.sh import" "$CALLS" && ok "publish, upload fails: fails, no import" || bad "failed upload: rc=$RC $(cat "$CALLS")"
+FAIL_IMPORT=1 run publish alpha
+[ "$RC" != 0 ] && grep -q "index broken" <<<"$OUT" && ok "publish, import fails: fails and shows what the server said" || bad "failed import: rc=$RC [$OUT]"
+FAIL_DPKG=1 run publish alpha
+[ "$RC" != 0 ] && [ ! -s "$CALLS" ] && ok "publish, build fails: fails, neither ssh nor scp is reached" || bad "failed build: rc=$RC $(cat "$CALLS")"
+run publish alp
+[ "$RC" != 0 ] && [ ! -s "$CALLS" ] && ok "publish of a partial name: fails, nothing reached" || bad "partial name: rc=$RC $(cat "$CALLS")"
+run publish alpha
+[ "$RC" = 0 ] && ok "the same publish with nothing failing: passes" || bad "control publish: rc=$RC"
+
+[ "$fail" = 0 ] && echo "publish: PASS" || echo "publish: FAIL"
+exit "$fail"

@@ -66,11 +66,18 @@ sudo ./manage_scripts.sh update
 
 # Build .deb for one package without publishing/deploying (used by CI)
 # (written to packages/, or to $BASHCOLLECTION_PACKAGES_DIR)
-./manage_scripts.sh build <pkg-name>          # prints .deb path on stdout
+./manage_scripts.sh build <pkg-name>          # stdout: the .deb path, one line; log on stderr
 
 # Build + upload to remote APT repo
 ./manage_scripts.sh publish <pkg-name>
 ```
+
+`build` and `publish` are two steps. `build` knows nothing of the repository: its stdout is the
+path of the package and its exit status says whether that file exists, so a script can do
+`deb=$(./manage_scripts.sh build NAME)`. `publish NAME` calls that same build, then uploads exactly
+the file it printed and runs the import on the server (`.deploy-config`, see
+`.deploy-config.example`); it exits non-zero if the build, the connection, the upload or the import
+fails. `tests/publish/test.sh` covers both with stand-ins for ssh, scp and dpkg-deb.
 
 ## Code Architecture
 
@@ -221,7 +228,7 @@ Under `.github/scripts/`:
 
 - `check-catalog.sh` — checks `catalog.tsv` against the checkout; `--list pkg|lint|all` prints the rows a job works on
 - `discover-packages.sh` — emits the JSON matrix list; runnable locally for debug
-- `build-pkg.sh` — wraps `./manage_scripts.sh build <name>`; reserves stdout for the .deb path, log goes to stderr (the workflow captures stdout into `$GITHUB_OUTPUT`)
+- `build-pkg.sh` — wraps `./manage_scripts.sh build <name>` and checks that its stdout is one existing .deb (the workflow captures it into `$GITHUB_OUTPUT`)
 - `smoke-test-pkg.sh` — runs the YAML-configured smoke for a single package
 
 ### Common Dependencies

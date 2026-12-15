@@ -796,66 +796,24 @@ publish_specific_script() {
         return 1
     fi
 
-    echo -e "${CYAN}Searching for script: ${YELLOW}$script_name${NC}"
-    echo ""
-
-    # Carica gli script disponibili
-    load_catalog
-
-    if [ ${#INCLUDED_FILES[@]} -eq 0 ]; then
-        echo -e "${RED}The catalogue lists no tool.${NC}"
+    # Two separate steps: the build, which knows nothing of the repository, and the
+    # deployment of exactly the file the build produced.
+    local deb_file
+    if ! deb_file=$(build_specific_script "$script_name"); then
+        echo -e "${RED}✖ Nothing published: the build of '$script_name' failed${NC}"
+        echo -e "${YELLOW}Run './manage_scripts.sh list' to see the tools of the catalogue${NC}"
         return 1
     fi
-
-    # Exact match on command or alias: a partial match could publish another tool
-    find_script_by_name "$script_name"
-    local found_script="$FOUND_SCRIPT" found_name="$FOUND_NAME"
-
-    if [ -z "$found_script" ]; then
-        echo -e "${RED}✖ Script not found: $script_name${NC}"
-        echo -e "${YELLOW}Available scripts:${NC}"
-        for script_path in "${INCLUDED_FILES[@]}"; do
-            local cmd_name=$(get_command_name "$script_path")
-            echo -e "  - ${CYAN}$cmd_name${NC} (${script_path#$SCRIPT_DIR/})"
-        done
-        return 1
-    fi
-
-    echo -e "${GREEN}✔ Found: ${CYAN}$found_name${NC} ${BLUE}(${found_script#$SCRIPT_DIR/})${NC}"
+    echo -e "${GREEN}✔ Package built: ${BOLD}$deb_file${NC}"
     echo ""
 
-    # Build directory temporanea
-    local PACKAGE_BUILD_DIR=$(mktemp -d)
-    echo -e "Build directory: ${BLUE}$PACKAGE_BUILD_DIR${NC}"
-    echo ""
-
-    local success=0
-
-    echo -e "${CYAN}Building package for: ${YELLOW}$found_name${NC} ${BLUE}(${found_script#$SCRIPT_DIR/})${NC}"
-    if build_script_package "$found_script" "$found_name" "$PACKAGE_BUILD_DIR"; then
-        success=1
-        echo ""
-        echo -e "${GREEN}✔ Package built successfully!${NC}"
-    else
-        echo ""
-        echo -e "${RED}✖ Package build failed${NC}"
-    fi
-
-    # Publish to repository if successful
-    if [ $success -eq 1 ]; then
-        # Enable auto-deploy for non-interactive publish
-        AUTO_DEPLOY=true publish_to_repository "$PACKAGE_BUILD_DIR"
-    fi
-
-    # Cleanup
-    rm -rf "$PACKAGE_BUILD_DIR"
-
-    return $((1 - success))
+    deploy_packages_to_remote "$deb_file"
 }
 
-# Build a single package without publishing/deploying. Used by CI to verify
-# that dpkg-deb can produce a valid .deb. Copies the resulting file into
-# $SCRIPT_DIR/packages/ and prints its path.
+# Builds the package of one tool, and does nothing else with it.
+# stdout: one line, the path of the .deb (in packages/, or in $BASHCOLLECTION_PACKAGES_DIR).
+# stderr: everything a person wants to read. Exit status: 0 only if that file is there.
+# The CI and "publish" both take the path from here.
 build_specific_script() {
     local script_name="$1"
 
@@ -867,40 +825,30 @@ build_specific_script() {
 
     load_catalog
 
-    if [ ${#INCLUDED_FILES[@]} -eq 0 ]; then
-        echo -e "${RED}The catalogue lists no tool.${NC}" >&2
-        return 1
-    fi
-
-    find_script_by_name "$script_name"
-    local found_script="$FOUND_SCRIPT" found_name="$FOUND_NAME"
-
-    if [ -z "$found_script" ]; then
+    if ! find_script_by_name "$script_name"; then
         echo -e "${RED}✖ Script not found: $script_name${NC}" >&2
         return 1
     fi
+    local found_script="$FOUND_SCRIPT" found_name="$FOUND_NAME"
 
-    local PACKAGE_BUILD_DIR
-    PACKAGE_BUILD_DIR=$(mktemp -d)
-    # shellcheck disable=SC2064
-    trap "rm -rf '$PACKAGE_BUILD_DIR'" RETURN
+    local build_dir out_dir built_deb
+    build_dir=$(mktemp -d) || return 1
+    out_dir="${BASHCOLLECTION_PACKAGES_DIR:-$SCRIPT_DIR/packages}"
 
-    if ! build_script_package "$found_script" "$found_name" "$PACKAGE_BUILD_DIR"; then
+    if ! build_script_package "$found_script" "$found_name" "$build_dir" >&2; then
         echo -e "${RED}✖ Package build failed${NC}" >&2
+        rm -rf "$build_dir"
         return 1
     fi
-
-    local out_dir="${BASHCOLLECTION_PACKAGES_DIR:-$SCRIPT_DIR/packages}"
-    mkdir -p "$out_dir"
-    local built_deb
-    built_deb=$(find "$PACKAGE_BUILD_DIR" -name "*.deb" -print -quit)
-    if [ -z "$built_deb" ]; then
-        echo -e "${RED}✖ No .deb file produced${NC}" >&2
+    built_deb=$(find "$build_dir" -name "*.deb" -print -quit)
+    if [ -z "$built_deb" ] || ! mkdir -p "$out_dir" || ! cp "$built_deb" "$out_dir/"; then
+        echo -e "${RED}✖ No .deb file produced in $out_dir${NC}" >&2
+        rm -rf "$build_dir"
         return 1
     fi
-    cp "$built_deb" "$out_dir/"
-    echo -e "${GREEN}✔ Built: ${BOLD}$out_dir/$(basename "$built_deb")${NC}"
-    return 0
+    rm -rf "$build_dir"
+    echo -e "${GREEN}✔ Built${NC}" >&2
+    echo "$out_dir/$(basename "$built_deb")"
 }
 
 # Menu per la pubblicazione nel repository
@@ -911,9 +859,8 @@ publish_menu() {
     echo -e "${YELLOW}This will build .deb packages and publish them to your Ubuntu repository.${NC}"
     echo ""
 
-    # Note: Remote deployment is optional
-    # If deploy-to-repo.sh exists, packages will be deployed to remote repository
-    # Otherwise, packages will just be built and staged in packages/ directory
+    # "publish NAME" builds that package and deploys it; without a name, the packages are
+    # built and staged in packages/, and a menu asks whether to deploy them.
 
     # If a target script is specified, publish it directly
     if [ -n "$target_script" ]; then
@@ -1275,15 +1222,20 @@ EOF
 
     # === Build finale ===
     echo -e " ${CYAN}Building package with dpkg-deb...${NC}"
-    if dpkg-deb --build --root-owner-group "$pkg_dir" "$build_dir/$deb_file" 2>&1 | tee /tmp/dpkg-deb-error.log; then
+    # The status tested is dpkg-deb's own: through a pipe it would be the one of the last command
+    local dpkg_log
+    dpkg_log=$(mktemp)
+    if dpkg-deb --build --root-owner-group "$pkg_dir" "$build_dir/$deb_file" >"$dpkg_log" 2>&1; then
+        cat "$dpkg_log"; rm -f "$dpkg_log"
         echo -e " ${GREEN}Pacchetto creato: $deb_file${NC}"
         rm -rf "$pkg_dir"
         return 0
     else
         echo -e " ${RED}Errore durante dpkg-deb:${NC}"
-        cat /tmp/dpkg-deb-error.log
+        cat "$dpkg_log"; rm -f "$dpkg_log"
         echo -e " ${YELLOW}Control file contents:${NC}"
         cat "$pkg_dir/DEBIAN/control" 2>/dev/null || echo "Control file not found"
+        rm -f "$build_dir/$deb_file"
         return 1
     fi
 }
@@ -1300,10 +1252,12 @@ run_ssh_as_user() {
 }
 
 # Function to deploy packages to remote repository
+# Uploads the given .deb files to the remote repository and rebuilds its index.
+# Returns 0 only if every file was uploaded and the import succeeded.
 deploy_packages_to_remote() {
-    local packages=("$@")
+    local deb_files=("$@")
 
-    if [ ${#packages[@]} -eq 0 ]; then
+    if [ ${#deb_files[@]} -eq 0 ]; then
         echo -e "${RED}No packages specified for deployment${NC}"
         return 1
     fi
@@ -1311,13 +1265,13 @@ deploy_packages_to_remote() {
     # Load deploy configuration
     local REMOTE_SERVER="${REMOTE_SERVER:-root@home-server.lan}"
     local REMOTE_REPO_PATH="${REMOTE_REPO_PATH:-/root/ubuntu-repo}"
-    local REMOTE_PACKAGES_DIR="$REMOTE_REPO_PATH/packages"
-    local LOCAL_PACKAGES_DIR="$SCRIPT_DIR/packages"
+    local REMOTE_PACKAGES_DIR=""
 
     # Load custom config if exists
     if [ -f "$SCRIPT_DIR/.deploy-config" ]; then
         source "$SCRIPT_DIR/.deploy-config"
     fi
+    REMOTE_PACKAGES_DIR="${REMOTE_PACKAGES_DIR:-$REMOTE_REPO_PATH/packages}"
 
     echo -e "${CYAN}Deploying to remote repository...${NC}"
     echo -e "${CYAN}Server: ${YELLOW}$REMOTE_SERVER${NC}"
@@ -1337,48 +1291,46 @@ deploy_packages_to_remote() {
     echo -e "${GREEN}✔ Connection successful${NC}"
     echo ""
 
-    # Deploy each package
-    local deployed=0
-    local failed=0
+    local deployed=0 failed=0 deb_file import_output
+    for deb_file in "${deb_files[@]}"; do
+        echo -e "${BLUE}Deploying: ${YELLOW}$(basename "$deb_file")${NC}"
 
-    for pkg in "${packages[@]}"; do
-        echo -e "${BLUE}Deploying: ${YELLOW}$pkg${NC}"
-
-        # Find .deb file (select latest version)
-        local deb_file=$(find "$LOCAL_PACKAGES_DIR" -name "${pkg}_*.deb" -type f | sort -V | tail -1)
-
-        if [ -z "$deb_file" ]; then
-            echo -e "${RED}  ✖ Package file not found${NC}"
-            ((failed++))
+        if [ ! -f "$deb_file" ]; then
+            echo -e "${RED}  ✖ Package file not found: $deb_file${NC}"
+            failed=$((failed + 1))
             continue
         fi
 
         # Copy to remote (using original user's SSH keys)
         if run_ssh_as_user scp "$deb_file" "$REMOTE_SERVER:$REMOTE_PACKAGES_DIR/" &>/dev/null; then
             echo -e "${GREEN}  ✔ Uploaded to remote server${NC}"
-            ((deployed++))
+            deployed=$((deployed + 1))
         else
             echo -e "${RED}  ✖ Upload failed${NC}"
-            ((failed++))
+            failed=$((failed + 1))
         fi
     done
 
     echo ""
 
     # Import packages on remote (using original user's SSH keys)
-    if [ $deployed -gt 0 ]; then
+    if [ "$deployed" -gt 0 ]; then
         echo -e "${CYAN}Importing packages on remote repository...${NC}"
-        if run_ssh_as_user ssh "$REMOTE_SERVER" "cd '$REMOTE_REPO_PATH' && ./repo.sh import" &>/dev/null; then
+        if import_output=$(run_ssh_as_user ssh "$REMOTE_SERVER" "cd '$REMOTE_REPO_PATH' && ./repo.sh import" 2>&1); then
             echo -e "${GREEN}✔ Repository index updated${NC}"
         else
-            echo -e "${YELLOW}⚠ Import may have failed, check remote server${NC}"
+            echo -e "${RED}✖ The import on $REMOTE_SERVER failed: the uploaded packages are not in the index${NC}"
+            echo "$import_output"
+            failed=$((failed + 1))
         fi
     fi
 
     echo ""
-    echo -e "${GREEN}✔ Deployed $deployed package(s)${NC}"
-    [ $failed -gt 0 ] && echo -e "${YELLOW}⚠ Failed: $failed package(s)${NC}"
-
+    echo -e "${GREEN}✔ Uploaded $deployed package(s)${NC}"
+    if [ "$failed" -gt 0 ]; then
+        echo -e "${RED}✖ Failed steps: $failed${NC}"
+        return 1
+    fi
     return 0
 }
 
@@ -1451,19 +1403,18 @@ publish_to_repository() {
     echo ""
 
     # Always copy packages to local staging area
-    local local_packages_dir="$SCRIPT_DIR/packages"
+    local local_packages_dir="${BASHCOLLECTION_PACKAGES_DIR:-$SCRIPT_DIR/packages}"
     mkdir -p "$local_packages_dir"
     echo -e "${CYAN}Copying packages to staging area: ${BOLD}$local_packages_dir${NC}"
     find "$package_dir" -name "*.deb" -exec cp -v {} "$local_packages_dir/" \;
     echo ""
 
-    # Get list of packages
-    local packages=()
+    # The staged copies of the packages just built: these files, not whatever else
+    # the staging area holds under the same name
+    local packages=() deb_file
     while IFS= read -r deb_file; do
-        # Extract package name from filename (e.g., manzolo-chroot_3.0.0_all.deb -> manzolo-chroot)
-        local pkg_name=$(basename "$deb_file" | sed 's/_[0-9].*//')
-        packages+=("$pkg_name")
-    done < <(find "$package_dir" -name "*.deb")
+        packages+=("$local_packages_dir/$(basename "$deb_file")")
+    done < <(find "$package_dir" -name "*.deb" | sort)
 
     echo -e "${GREEN}✔ Package build complete!${NC}"
     echo -e "${CYAN}Packages available at: ${BOLD}$local_packages_dir${NC}"
@@ -1482,6 +1433,7 @@ publish_to_repository() {
         echo -e "${CYAN}Auto-deploying to remote repository...${NC}"
         echo ""
         deploy_packages_to_remote "${packages[@]}"
+        return $?
     else
         # Interactive deployment menu
         while true; do
