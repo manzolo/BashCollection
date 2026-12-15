@@ -9,7 +9,6 @@
 # PKG_PROVIDES: ventoy-usb-test
 # PKG_REPLACES: ventoy-usb-test
 # PKG_CONFLICTS: ventoy-usb-test
-# PKG_ALIASES: ventoy-usb-test
 # PKG_MAINTAINER: Manzolo <manzolo@libero.it>
 # PKG_DESCRIPTION: Test bootable USB drives and disk images in QEMU
 # PKG_LONG_DESCRIPTION: Boot any USB device or disk image (ISO, IMG, qcow2,

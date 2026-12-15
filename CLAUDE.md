@@ -39,6 +39,15 @@ The installer (`install`, `list`, `run`, `build`, `publish`), `manzolo-app` and 
 file. A script that is not in it is not installed, listed, built or linted, whatever its
 permissions. Names are matched exactly: `publish dmarc` finds nothing, it does not guess.
 
+**What gets installed and packaged** is the row and nothing more: the script and, next to it,
+its directory of modules (`copy_tool_files` in `manage_scripts.sh`). A README, a neighbour tool
+or an untracked file in the same directory is not part of a tool, so a tool must not read files
+outside its script and its modules. The modules must be next to the script, and a script finds
+them through `readlink -f` (the installer links it into `/usr/local/bin`). A .deb has one wrapper
+in `/usr/local/bin` for the command and one for each alias; `PKG_NAME` must be one of those names,
+and there is no `PKG_ALIASES` header. `tests/packaging/test.sh` builds and unpacks every package
+and compares its file list with the catalogue.
+
 `.github/scripts/check-catalog.sh` checks the catalogue against the checkout (scripts, headers,
 modules, duplicated names, a script with a `PKG_NAME` header and no row, smoke entries);
 `tests/catalog/test.sh` proves that it sees each of those defects.
@@ -56,6 +65,7 @@ sudo ./manage_scripts.sh uninstall
 sudo ./manage_scripts.sh update
 
 # Build .deb for one package without publishing/deploying (used by CI)
+# (written to packages/, or to $BASHCOLLECTION_PACKAGES_DIR)
 ./manage_scripts.sh build <pkg-name>          # prints .deb path on stdout
 
 # Build + upload to remote APT repo

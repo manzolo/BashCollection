@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # PKG_NAME: share-manager
-# PKG_VERSION: 1.0.11
+# PKG_VERSION: 1.0.12
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -11,8 +11,10 @@
 # PKG_DESCRIPTION: Manage CIFS/NFS/SSHFS shares with an interactive dialog TUI
 # PKG_HOMEPAGE: https://github.com/manzolo/BashCollection
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SCRIPT_VERSION="1.0.11"
+# readlink: the installer links this file into /usr/local/bin, and the modules live
+# next to the real file, not next to the link
+SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+SCRIPT_VERSION="1.0.12"
 
 # Colors — used by sourced modules in share-manager/*.sh
 # shellcheck disable=SC2034

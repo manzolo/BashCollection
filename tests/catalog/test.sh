@@ -47,6 +47,9 @@ defect "script that does not exist"        "no such script: dom/alpha.sh"       
 defect "script not executable"             "dom/alpha.sh is not executable"          chmod -x dom/alpha.sh
 defect "script without PKG_VERSION"        "dom2/beta.sh has no PKG_VERSION header"  sed -i '/PKG_VERSION/d' dom2/beta.sh
 defect "directory of modules missing"      "no such directory of modules: dom/alpha" rm -r dom/alpha
+defect "modules not next to the script"    "must be next to the script"             bash -c 'mkdir -p dom2/alpha && mv dom/alpha/mod.sh dom2/alpha/ && sed -i "s|\tdom/alpha\t|\tdom2/alpha\t|" catalog.tsv'
+defect "PKG_NAME that is not a name of the tool" "PKG_NAME 'other' is neither the command nor an alias" sed -i 's/^# PKG_NAME: beta/# PKG_NAME: other/' dom2/beta.sh
+defect "aliases written in the script"     "has a PKG_ALIASES header"               sed -i '2a # PKG_ALIASES: x' dom/alpha.sh
 defect "unknown ci value"                  "unknown ci value 'yes'"                  sed -i 's/\tlint$/\tyes/' catalog.tsv
 defect "a row with four columns"           "five columns expected"                   sed -i 's/\t-\tlint$/\tlint/' catalog.tsv
 defect "alias equal to another command"    "the name 'alpha' is already taken"       sed -i 's/beta,b2/beta,alpha/' catalog.tsv

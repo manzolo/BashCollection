@@ -113,6 +113,21 @@ get_alias_names() {
     done
 }
 
+# Copies what a tool is made of into TARGET_DIR: its entry point and, next to it, its
+# directory of modules. Nothing else from the directory the script lives in.
+copy_tool_files() {
+    local script_path="$1" target_dir="$2"
+    local modules="${CATALOG_MODULES[${script_path#$SCRIPT_DIR/}]}"
+    mkdir -p "$target_dir" || return 1
+    cp "$script_path" "$target_dir/" || return 1
+    chmod 755 "$target_dir/$(basename "$script_path")"
+    if [ -n "$modules" ]; then
+        rm -rf "${target_dir:?}/$(basename "$modules")"
+        cp -r "$SCRIPT_DIR/$modules" "$target_dir/" || return 1
+        chmod -R 755 "$target_dir/$(basename "$modules")"
+    fi
+}
+
 # Looks a tool up by command or alias, exact match only.
 # Sets FOUND_SCRIPT (absolute path) and FOUND_NAME (its command); returns 1 when there is none.
 find_script_by_name() {
@@ -458,16 +473,11 @@ install_single_script() {
     # Create directories if needed
     mkdir -p "$SCRIPT_BASE_DIR"
 
-    # Copy the script and its dependencies
-    local script_dir="$(dirname "$found_script")"
-    local relative_dir="${script_dir#$SCRIPT_DIR/}"
-
-    # Copy the entire directory structure for this script
-    mkdir -p "$SCRIPT_BASE_DIR/$relative_dir"
-    cp -r "$script_dir"/* "$SCRIPT_BASE_DIR/$relative_dir/"
-    chmod -R 755 "$SCRIPT_BASE_DIR/$relative_dir"
+    # Copy the script and its modules, and nothing else of the directory it lives in
+    local relative_dir="$(dirname "${found_script#$SCRIPT_DIR/}")"
+    copy_tool_files "$found_script" "$SCRIPT_BASE_DIR/$relative_dir" || return 1
     if [ "$debug_mode" = "true" ]; then
-        echo -e "  ${CYAN}Copied directory: $relative_dir${NC}"
+        echo -e "  ${CYAN}Copied into: $relative_dir${NC}"
     fi
 
     # One link for the command and one for each alias
@@ -518,6 +528,12 @@ uninstall_single_script() {
         fi
     done
 
+    # The installed copy of the script and of its modules
+    local relative_path="${found_script#$SCRIPT_DIR/}"
+    local modules="${CATALOG_MODULES[$relative_path]}"
+    rm -f "$SCRIPT_BASE_DIR/$relative_path"
+    [ -n "$modules" ] && rm -rf "${SCRIPT_BASE_DIR:?}/$modules"
+
     echo -e "\n${GREEN}Uninstallation complete!${NC} ${YELLOW}$script_name${NC} has been removed."
 }
 
@@ -561,22 +577,24 @@ install_scripts() {
         print_file_summary
     fi
     
-    # Copy the top-level directories that hold at least one tool, and nothing else: tests,
-    # docs, built packages and the git history are not part of an installation.
-    # Each one replaces its previous copy, so that a file removed upstream does not stay behind.
-    local relative_dir
+    # The top-level directories that hold a tool are emptied first, so that a file removed
+    # upstream does not stay behind; then each tool gets its script and its modules, and
+    # nothing else: tests, docs, built packages and the git history are not an installation.
+    local relative_dir script_path
     while IFS= read -r relative_dir; do
-        if [ "$debug_mode" = "true" ]; then
-            echo -e "${YELLOW}>> Copying directory: $relative_dir${NC}"
-        fi
         rm -rf "${SCRIPT_BASE_DIR:?}/$relative_dir"
-        cp -r "$SCRIPT_DIR/$relative_dir" "$SCRIPT_BASE_DIR/"
-        chmod -R 755 "$SCRIPT_BASE_DIR/$relative_dir"
     done < <(tool_directories)
+    for script_path in "${INCLUDED_FILES[@]}"; do
+        relative_dir="$(dirname "${script_path#$SCRIPT_DIR/}")"
+        if [ "$debug_mode" = "true" ]; then
+            echo -e "${YELLOW}>> Copying: ${script_path#$SCRIPT_DIR/}${NC}"
+        fi
+        copy_tool_files "$script_path" "$SCRIPT_BASE_DIR/$relative_dir" || return 1
+    done
     remove_stale_installation "$debug_mode"
     
     # One link for the command of each tool and one for each of its aliases
-    local script_path name target_path
+    local name target_path
     for script_path in "${INCLUDED_FILES[@]}"; do
         target_path="$SCRIPT_BASE_DIR/${script_path#$SCRIPT_DIR/}"
         for name in $(get_command_name "$script_path") $(get_alias_names "$script_path"); do
@@ -872,7 +890,7 @@ build_specific_script() {
         return 1
     fi
 
-    local out_dir="$SCRIPT_DIR/packages"
+    local out_dir="${BASHCOLLECTION_PACKAGES_DIR:-$SCRIPT_DIR/packages}"
     mkdir -p "$out_dir"
     local built_deb
     built_deb=$(find "$PACKAGE_BUILD_DIR" -name "*.deb" -print -quit)
@@ -1162,71 +1180,30 @@ build_script_package() {
         rm -f "$build_dir/$deb_file"
     fi
 
-    # === Trova directory base (con lib/, functions/, ecc.) ===
-    local script_dir="$(dirname "$script_path")"
-    local base_dir=""
-    if [ -d "$script_dir/lib" ] || [ -d "$script_dir/functions" ] || [ -d "$script_dir/../lib" ] || [ -d "$script_dir/../functions" ]; then
-        base_dir="$(cd "$script_dir" && pwd)"
-        while [ "$base_dir" != "/" ] && [ ! -d "$base_dir/lib" ] && [ ! -d "$base_dir/functions" ]; do
-            base_dir="$(dirname "$base_dir")"
-        done
-        [ "$base_dir" = "/" ] && base_dir="$script_dir"
-    else
-        base_dir="$script_dir"
-    fi
-
     # === Crea struttura ===
     mkdir -p "$pkg_dir/DEBIAN"
     mkdir -p "$pkg_dir/usr/local/bin"
     mkdir -p "$pkg_dir/usr/share/$package_name"
     mkdir -p "$pkg_dir/usr/share/doc/$package_name"
 
-    # === Copia tutto con rsync ===
-    echo -e " ${BLUE}Copia dipendenze da: $base_dir → /usr/share/$package_name/${NC}"
-    rsync -a --exclude='.git' --exclude='__pycache__' --exclude='*.deb' "$base_dir/" "$pkg_dir/usr/share/$package_name/"
+    # === Payload: the entry point and its modules, as the catalogue gives them ===
+    echo -e " ${BLUE}Payload: ${script_path#$SCRIPT_DIR/}${CATALOG_MODULES[${script_path#$SCRIPT_DIR/}]:+ + ${CATALOG_MODULES[${script_path#$SCRIPT_DIR/}]}/} → /usr/share/$package_name/${NC}"
+    if ! copy_tool_files "$script_path" "$pkg_dir/usr/share/$package_name"; then
+        echo -e " ${RED}Could not copy the files of $package_name${NC}"
+        return 1
+    fi
+    find "$pkg_dir/usr/share/$package_name" -name '__pycache__' -prune -exec rm -rf {} +
 
-    # === Wrapper eseguibile ===
-    # Create wrapper for the alias/mapped name
-    cat > "$pkg_dir/usr/local/bin/$script_name" << EOF
+    # === One wrapper for the command and one for each alias of the catalogue ===
+    local wrapper_name
+    for wrapper_name in "$script_name" $(get_alias_names "$script_path"); do
+        cat > "$pkg_dir/usr/local/bin/$wrapper_name" << EOF
 #!/bin/bash
 # BashCollection wrapper - v$version
 exec /usr/share/$package_name/$(basename "$script_path") "\$@"
 EOF
-    chmod 755 "$pkg_dir/usr/local/bin/$script_name"
-
-    # Also create wrapper for the original name (if different from alias)
-    local original_name=$(basename "$script_path" .sh)
-    if [ "$script_name" != "$original_name" ] && [ "$script_name" != "$package_name" ]; then
-        # The package_name is the canonical original name, use it
-        if [ "$script_name" != "$package_name" ]; then
-            cat > "$pkg_dir/usr/local/bin/$package_name" << EOF
-#!/bin/bash
-# BashCollection wrapper - v$version
-exec /usr/share/$package_name/$(basename "$script_path") "\$@"
-EOF
-            chmod 755 "$pkg_dir/usr/local/bin/$package_name"
-            echo -e " ${CYAN}Created both executables: ${YELLOW}$script_name${CYAN} and ${YELLOW}$package_name${NC}"
-        fi
-    fi
-
-    # === Create aliases for backward compatibility ===
-    if [ -n "${PKG_META[ALIASES]}" ]; then
-        IFS=',' read -ra aliases <<< "${PKG_META[ALIASES]}"
-        for alias_name in "${aliases[@]}"; do
-            # Trim whitespace
-            alias_name=$(echo "$alias_name" | xargs)
-            # Skip if it's the same as script_name or package_name
-            if [ "$alias_name" != "$script_name" ] && [ "$alias_name" != "$package_name" ]; then
-                cat > "$pkg_dir/usr/local/bin/$alias_name" << EOF
-#!/bin/bash
-# BashCollection wrapper - v$version (alias for backward compatibility)
-exec /usr/share/$package_name/$(basename "$script_path") "\$@"
-EOF
-                chmod 755 "$pkg_dir/usr/local/bin/$alias_name"
-                echo -e " ${CYAN}Created alias: ${YELLOW}$alias_name${CYAN} → ${YELLOW}$script_name${NC}"
-            fi
-        done
-    fi
+        chmod 755 "$pkg_dir/usr/local/bin/$wrapper_name"
+    done
 
     # === Control file with metadata ===
     local description="${PKG_META[DESCRIPTION]}"

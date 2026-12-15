@@ -102,7 +102,7 @@ jobs:
       # Tools that are not ci=pkg in catalog.tsv have no pkg matrix job: their safety
       # tests run here, on the sources, with every side effect replaced by a mock.
       - name: Install dependencies
-        run: sudo apt-get install -y gdisk parted
+        run: sudo apt-get install -y gdisk parted dpkg-dev iproute2 whiptail util-linux
 
       - name: vm-disk-manager cleanup only touches what it owns
         run: bash tests/vm-disk-manager/test.sh
@@ -122,6 +122,10 @@ jobs:
 
       - name: Installer on a made-up checkout
         run: bash tests/installer/test.sh
+
+      # Every package is built and unpacked, none is installed
+      - name: Packages and installations hold the script and its modules, nothing else
+        run: bash tests/packaging/test.sh
 
   ollama-backend-tests:
     name: Ollama tools backend

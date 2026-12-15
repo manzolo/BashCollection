@@ -8,7 +8,10 @@
 #   - every row has five columns and a known ci value (pkg, lint, -)
 #   - the script exists, is executable, is not in the root, and carries PKG_NAME,
 #     PKG_VERSION and PKG_DESCRIPTION
-#   - the directory of modules, when given, exists
+#   - the directory of modules, when given, exists and is next to the script (packages and
+#     installations copy it there)
+#   - PKG_NAME is the command or one of the aliases, and no script carries a PKG_ALIASES
+#     header: the names of a tool are written here and nowhere else
 #   - no command or alias is used twice, no script is listed twice
 #   - every script with a PKG_NAME header is in the catalogue (a tool cannot hide)
 #   - the ci=pkg rows and the entries of .github/smoke-tests.yaml are the same set
@@ -72,8 +75,20 @@ while read -r command script aliases modules ci rest || [ -n "${command:-}" ]; d
     for field in PKG_NAME PKG_VERSION PKG_DESCRIPTION; do
         grep -q "^# ${field}:" "$ROOT/$script" || problem "line $line_no ($command): $script has no $field header"
     done
-    if [ "$modules" != "-" ] && [ ! -d "$ROOT/$modules" ]; then
-        problem "line $line_no ($command): no such directory of modules: $modules"
+    if [ "$modules" != "-" ]; then
+        if [ ! -d "$ROOT/$modules" ]; then
+            problem "line $line_no ($command): no such directory of modules: $modules"
+        elif [ "$(dirname "$modules")" != "$(dirname "$script")" ]; then
+            problem "line $line_no ($command): the modules ($modules) must be next to the script"
+        fi
+    fi
+    pkg_name=$(grep -m1 '^# PKG_NAME:' "$ROOT/$script" | sed 's/^# PKG_NAME:[[:space:]]*//; s/[[:space:]]*$//')
+    case " $names " in
+        *" $pkg_name "*) ;;
+        *) [ -n "$pkg_name" ] && problem "line $line_no ($command): PKG_NAME '$pkg_name' is neither the command nor an alias" ;;
+    esac
+    if grep -q '^# PKG_ALIASES:' "$ROOT/$script"; then
+        problem "line $line_no ($command): $script has a PKG_ALIASES header; aliases go in the catalogue"
     fi
 done < "$CATALOG"
 
