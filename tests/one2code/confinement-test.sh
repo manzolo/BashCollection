@@ -64,6 +64,12 @@ else
     bad "project/src/main.sh is missing or differs"
 fi
 
+echo "the output file is not packed into itself"
+mkdir -p "$TMP/self/work"; printf 'echo hello\n' > "$TMP/self/work/main.sh"
+( cd "$TMP/self/work" && bash "$CODE2ONE" -o merged.txt . && bash "$CODE2ONE" -o merged.txt . ) > /dev/null 2>&1
+names=$(grep '^=== File: ' "$TMP/self/work/merged.txt" 2>/dev/null)
+[ "$names" = "=== File: ./main.sh ===" ] && ok "packing the current directory twice gives main.sh only" || bad "packed: $(tr '\n' '|' <<< "$names")"
+
 echo "an input that tries to leave the restore directory"
 mkdir -p "$TMP/evil/work"
 cat > "$TMP/evil/input.txt" <<'INPUT'

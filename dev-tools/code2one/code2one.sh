@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: code2one
-# PKG_VERSION: 1.1.0
+# PKG_VERSION: 1.1.1
 # PKG_SECTION: devel
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -132,6 +132,10 @@ for directory in "$@"; do
     done
     
     while read -r file; do
+        # The output file is in the directory being packed when that is the current one:
+        # it is not part of what is packed
+        [ "$file" -ef "$output_file" ] && continue
+
         ((total_files++))
         
         # Check binary
