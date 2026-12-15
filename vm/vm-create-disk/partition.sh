@@ -127,17 +127,17 @@ format_single_partition() {
     
     log_info "Formatting $part_dev as $part_fs..."
     
-    local cmd
+    local -a cmd
     case "$part_fs" in
-        "swap")  cmd="sudo mkswap '$part_dev'" ;;
-        "ext4")  cmd="sudo mkfs.ext4 -F '$part_dev'" ;;
-        "ext3")  cmd="sudo mkfs.ext3 -F '$part_dev'" ;;
-        "ext2")  cmd="sudo mkfs.ext2 -F '$part_dev'" ;;
-        "xfs")   cmd="sudo mkfs.xfs -f '$part_dev'" ;;
-        "btrfs") cmd="sudo mkfs.btrfs -f '$part_dev'" ;;
-        "fat32"|"vfat") cmd="sudo mkfs.vfat -F 32 '$part_dev'" ;;
-        "fat16") cmd="sudo mkfs.vfat -F 16 '$part_dev'" ;;
-        "ntfs")  cmd="sudo mkfs.ntfs -f '$part_dev'" ;;
+        "swap")  cmd=(sudo mkswap "$part_dev") ;;
+        "ext4")  cmd=(sudo mkfs.ext4 -F "$part_dev") ;;
+        "ext3")  cmd=(sudo mkfs.ext3 -F "$part_dev") ;;
+        "ext2")  cmd=(sudo mkfs.ext2 -F "$part_dev") ;;
+        "xfs")   cmd=(sudo mkfs.xfs -f "$part_dev") ;;
+        "btrfs") cmd=(sudo mkfs.btrfs -f "$part_dev") ;;
+        "fat32"|"vfat") cmd=(sudo mkfs.vfat -F 32 "$part_dev") ;;
+        "fat16") cmd=(sudo mkfs.vfat -F 16 "$part_dev") ;;
+        "ntfs")  cmd=(sudo mkfs.ntfs -f "$part_dev") ;;
         *)
             log_error "Unknown filesystem type: $part_fs"
             return 1
@@ -149,9 +149,9 @@ format_single_partition() {
         log_debug "Format attempt $attempt/$max_retries for $part_dev"
         
         if [ "$VERBOSE" -eq 1 ]; then
-            eval "$cmd"
+            "${cmd[@]}"
         else
-            eval "$cmd" >/dev/null 2>&1
+            "${cmd[@]}" >/dev/null 2>&1
         fi
         
         if [ $? -eq 0 ]; then

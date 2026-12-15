@@ -60,9 +60,11 @@ log_progress() {
 }
 
 # For command execution with optional verbose output
+# log_exec DESCRIPTION COMMAND [ARGUMENT...]
 log_exec() {
-    local cmd="$1"
-    local description="$2"
+    local description="$1"
+    shift
+    local cmd="$*"
     
     if [ -n "$description" ]; then
         log_progress "$description"
@@ -71,9 +73,9 @@ log_exec() {
     log_debug "Executing: $cmd"
     
     if [ "$VERBOSE" -eq 1 ]; then
-        eval "$cmd"
+        "$@"
     else
-        eval "$cmd" >/dev/null 2>&1
+        "$@" >/dev/null 2>&1
     fi
     
     local exit_code=$?
@@ -165,8 +167,8 @@ demo_logging() {
     
     echo
     echo "=== Command Execution Demo ==="
-    log_exec "echo 'Hello World'" "Testing echo command"
-    log_exec "false" "Testing failed command"
+    log_exec "Testing echo command" echo 'Hello World'
+    log_exec "Testing failed command" false
     
     echo
     echo "=== Partition Table Demo ==="

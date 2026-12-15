@@ -43,18 +43,19 @@ create_and_format_disk() {
     
     local disk_bytes=$(size_to_bytes "$DISK_SIZE")
     log_debug "Disk size in bytes: $disk_bytes" >&2
-    local create_cmd="qemu-img create -f ${DISK_FORMAT}"
+    # One argument per element: the name of the disk is never split or run
+    local -a create_cmd=(qemu-img create -f "${DISK_FORMAT}")
     
     if [ "$PREALLOCATION" = "full" ]; then
         case "$DISK_FORMAT" in
             "raw")
-                create_cmd+=" -o preallocation=full"
+                create_cmd+=(-o preallocation=full)
                 ;;
             "qcow2")
-                create_cmd+=" -o preallocation=metadata"
+                create_cmd+=(-o preallocation=metadata)
                 ;;
             "vpc")
-                create_cmd+=" -o subformat=fixed"
+                create_cmd+=(-o subformat=fixed)
                 ;;
         esac
     else
@@ -62,20 +63,22 @@ create_and_format_disk() {
             "vpc")
                 #TODO: fix it
                 #create_cmd+=" -o subformat=dynamic"
-                create_cmd+=" -o subformat=fixed"
+                create_cmd+=(-o subformat=fixed)
                 ;;
         esac
     fi
     
-    create_cmd+=" ${DISK_NAME} ${disk_bytes}"
+    create_cmd+=("${DISK_NAME}" "${disk_bytes}")
     
     if [ "$VERBOSE" -eq 1 ]; then
-        if ! eval $create_cmd 2>&1 | tee -a /dev/stderr; then
+        "${create_cmd[@]}" 2>&1 | tee -a /dev/stderr
+        # the status that counts is the one of qemu-img, not of tee
+        if [ "${PIPESTATUS[0]}" -ne 0 ]; then
             error "Failed to create virtual disk." >&2
             exit 1
         fi
     else
-        if ! eval $create_cmd >/dev/null 2>&1; then
+        if ! "${create_cmd[@]}" >/dev/null 2>&1; then
             error "Failed to create virtual disk." >&2
             exit 1
         fi

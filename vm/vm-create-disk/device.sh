@@ -55,11 +55,11 @@ setup_qcow2_device() {
     
     log_debug "Connecting ${DISK_NAME} to ${DEVICE} via qemu-nbd..."
     
-    local cmd="sudo qemu-nbd --connect='$DEVICE' '$DISK_NAME'"
+    # The name of the disk is an argument, never shell code
     if [ "$VERBOSE" -eq 1 ]; then
-        eval "$cmd"
+        sudo qemu-nbd --connect="$DEVICE" "$DISK_NAME"
     else
-        eval "$cmd" >/dev/null 2>&1
+        sudo qemu-nbd --connect="$DEVICE" "$DISK_NAME" >/dev/null 2>&1
     fi
     
     if [ $? -ne 0 ]; then

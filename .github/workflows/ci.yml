@@ -102,7 +102,7 @@ jobs:
       # Tools that are not ci=pkg in catalog.tsv have no pkg matrix job: their safety
       # tests run here, on the sources, with every side effect replaced by a mock.
       - name: Install dependencies
-        run: sudo apt-get install -y gdisk parted dpkg-dev iproute2 whiptail util-linux file
+        run: sudo apt-get install -y gdisk parted dpkg-dev iproute2 whiptail util-linux file qemu-utils
 
       - name: vm-disk-manager cleanup only touches what it owns
         run: bash tests/vm-disk-manager/test.sh
@@ -128,6 +128,9 @@ jobs:
 
       - name: names with blanks and shell code in them reach the commands as arguments
         run: bash tests/argument-safety/test.sh
+
+      - name: vm-create-disk gives qemu-img the name of the disk as it is
+        run: bash tests/vm-create-disk/name-test.sh
 
       - name: pi-emulate boots every kernel with its device tree and disk
         run: bash tests/pi-emulate/boot-args-test.sh
