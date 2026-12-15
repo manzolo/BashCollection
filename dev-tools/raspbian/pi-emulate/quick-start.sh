@@ -138,33 +138,32 @@ quick_start() {
     sleep 3
     
     # Comando QEMU semplificato e robusto
-    local qemu_cmd="qemu-system-arm"
-    qemu_cmd+=" -kernel \"$kernel_file\""
-    qemu_cmd+=" -cpu arm1176"
-    qemu_cmd+=" -m 256"
-    qemu_cmd+=" -M versatilepb"
-    local boot_args
-    if ! boot_args=$(qemu_boot_args "$kernel_file" "$best_image"); then
+    local -a qemu_cmd=(qemu-system-arm)
+    qemu_cmd+=(-kernel "$kernel_file")
+    qemu_cmd+=(-cpu arm1176)
+    qemu_cmd+=(-m 256)
+    qemu_cmd+=(-M versatilepb)
+    if ! qemu_boot_args "$kernel_file" "$best_image"; then
         dialog --msgbox "The device tree for $(basename "$kernel_file") is missing and could not be downloaded." 8 60
         return
     fi
-    qemu_cmd+="$boot_args"
-    qemu_cmd+=" -nic user,hostfwd=tcp::${DEFAULT_SSH_PORT}-:22"
+    qemu_cmd+=("${QEMU_BOOT_ARGS[@]}")
+    qemu_cmd+=(-nic "user,hostfwd=tcp::${DEFAULT_SSH_PORT}-:22")
 
     # Audio con sintassi corretta e test
     if [ "$audio_enabled" = "yes" ]; then
         case $audio_backend in
             pa)
-                qemu_cmd+=" -audiodev pa,id=audio0"
-                qemu_cmd+=" -device AC97,audiodev=audio0"
+                qemu_cmd+=(-audiodev "pa,id=audio0")
+                qemu_cmd+=(-device "AC97,audiodev=audio0")
                 ;;
             alsa)
-                qemu_cmd+=" -audiodev alsa,id=audio0"
-                qemu_cmd+=" -device AC97,audiodev=audio0"
+                qemu_cmd+=(-audiodev "alsa,id=audio0")
+                qemu_cmd+=(-device "AC97,audiodev=audio0")
                 ;;
             sdl)
-                qemu_cmd+=" -audiodev sdl,id=audio0"
-                qemu_cmd+=" -device AC97,audiodev=audio0"
+                qemu_cmd+=(-audiodev "sdl,id=audio0")
+                qemu_cmd+=(-device "AC97,audiodev=audio0")
                 ;;
         esac
         log INFO "Audio enabled with $audio_backend backend"
@@ -172,30 +171,30 @@ quick_start() {
         log INFO "Audio disabled - no functional backends"
     fi
 
-    qemu_cmd+=" -serial stdio"
-    qemu_cmd+=" -no-reboot"
+    qemu_cmd+=(-serial stdio)
+    qemu_cmd+=(-no-reboot)
 
     # Log del comando per debug
-    log INFO "QEMU command: $qemu_cmd"
+    log INFO "QEMU command: ${qemu_cmd[*]}"
 
-    if ! eval $qemu_cmd; then
+    if ! "${qemu_cmd[@]}"; then
         log ERROR "Quick start failed, trying without audio"
         
         # Retry senza audio
-        qemu_cmd="qemu-system-arm"
-        qemu_cmd+=" -kernel \"$kernel_file\""
-        qemu_cmd+=" -cpu arm1176"
-        qemu_cmd+=" -m 256"
-        qemu_cmd+=" -M versatilepb"
-        qemu_cmd+="$boot_args"
-        qemu_cmd+=" -nic user,hostfwd=tcp::${DEFAULT_SSH_PORT}-:22"
-        qemu_cmd+=" -serial stdio"
-        qemu_cmd+=" -no-reboot"
+        qemu_cmd=(qemu-system-arm)
+        qemu_cmd+=(-kernel "$kernel_file")
+        qemu_cmd+=(-cpu arm1176)
+        qemu_cmd+=(-m 256)
+        qemu_cmd+=(-M versatilepb)
+        qemu_cmd+=("${QEMU_BOOT_ARGS[@]}")
+        qemu_cmd+=(-nic "user,hostfwd=tcp::${DEFAULT_SSH_PORT}-:22")
+        qemu_cmd+=(-serial stdio)
+        qemu_cmd+=(-no-reboot)
         
         echo "Retrying without audio..."
         sleep 2
         
-        if ! eval $qemu_cmd; then
+        if ! "${qemu_cmd[@]}"; then
             # Ultimo tentativo con kernel di fallback
             log ERROR "Quick start failed, trying fallback kernel"
             kernel_file="${KERNELS_DIR}/$FALLBACK_KERNEL"
@@ -204,13 +203,13 @@ quick_start() {
             fi
             
             if [ -f "$kernel_file" ]; then
-                qemu_cmd="qemu-system-arm -kernel \"$kernel_file\" -cpu arm1176 -m 256 -M versatilepb"
-                qemu_cmd+=" -append \"root=/dev/sda2 rootfstype=ext4 rw console=ttyAMA0\""
-                qemu_cmd+=" -drive format=raw,file=\"$best_image\""
-                qemu_cmd+=" -nic user,hostfwd=tcp::${DEFAULT_SSH_PORT}-:22 -serial stdio -no-reboot"
+                qemu_cmd=(qemu-system-arm -kernel "$kernel_file" -cpu arm1176 -m 256 -M versatilepb)
+                qemu_cmd+=(-append "root=/dev/sda2 rootfstype=ext4 rw console=ttyAMA0")
+                qemu_cmd+=(-drive "format=raw,file=$best_image")
+                qemu_cmd+=(-nic "user,hostfwd=tcp::${DEFAULT_SSH_PORT}-:22" -serial stdio -no-reboot)
                 
                 echo "Final attempt with fallback kernel..."
-                eval $qemu_cmd || dialog --msgbox "All attempts failed! Check system compatibility." 8 50
+                "${qemu_cmd[@]}" || dialog --msgbox "All attempts failed! Check system compatibility." 8 50
             fi
         fi
     fi

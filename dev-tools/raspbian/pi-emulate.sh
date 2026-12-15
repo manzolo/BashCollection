@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: pi-emulate
-# PKG_VERSION: 4.3.3
+# PKG_VERSION: 4.3.4
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all

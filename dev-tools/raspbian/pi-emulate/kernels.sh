@@ -165,21 +165,22 @@ ensure_dtb() {
 # panic; with it the panic reboots after a second and QEMU's -no-reboot turns that into an exit.
 qemu_boot_args() {
     local kernel_file="$1" image="$2" extra="${3:-}"
-    local dtb_file args=""
+    local dtb_file
 
+    # The result: one QEMU argument per element, so that a path is never split or run
+    QEMU_BOOT_ARGS=()
     dtb_file=$(ensure_dtb "$(basename "$kernel_file")") || return 1
-    [ -n "$dtb_file" ] && args+=" -dtb \"$dtb_file\""
+    [ -n "$dtb_file" ] && QEMU_BOOT_ARGS+=(-dtb "$dtb_file")
 
     case "$(basename "$kernel_file")" in
         *5.4.51*|*5.10.63*)
-            args+=" -append \"root=/dev/vda2 rootfstype=ext4 rw console=ttyAMA0 panic=1${extra}\""
-            args+=" -drive if=none,index=0,media=disk,format=raw,id=disk0,file=\"$image\""
-            args+=" -device virtio-blk-pci,drive=disk0,disable-modern=on,disable-legacy=off"
+            QEMU_BOOT_ARGS+=(-append "root=/dev/vda2 rootfstype=ext4 rw console=ttyAMA0 panic=1${extra}")
+            QEMU_BOOT_ARGS+=(-drive "if=none,index=0,media=disk,format=raw,id=disk0,file=$image")
+            QEMU_BOOT_ARGS+=(-device "virtio-blk-pci,drive=disk0,disable-modern=on,disable-legacy=off")
             ;;
         *)
-            args+=" -append \"root=/dev/sda2 rootfstype=ext4 rw console=ttyAMA0 panic=1${extra}\""
-            args+=" -drive format=raw,file=\"$image\""
+            QEMU_BOOT_ARGS+=(-append "root=/dev/sda2 rootfstype=ext4 rw console=ttyAMA0 panic=1${extra}")
+            QEMU_BOOT_ARGS+=(-drive "format=raw,file=$image")
             ;;
     esac
-    echo "$args"
 }

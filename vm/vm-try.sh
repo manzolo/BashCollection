@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: vm-try
-# PKG_VERSION: 2.0.1
+# PKG_VERSION: 2.0.2
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -479,40 +479,41 @@ launch_vm() {
     fi
     
     # Assemble QEMU command
-    local QEMU_CMD="qemu-system-x86_64"
-    QEMU_CMD+=" -m $VM_RAM"
-    QEMU_CMD+=" -smp $VM_CPUS"
-    QEMU_CMD+=" $QEMU_ACCEL_OPTS"
-    QEMU_CMD+=" -machine q35"
-    QEMU_CMD+=" -cpu host"
-    QEMU_CMD+=" -vga virtio"
-    QEMU_CMD+=" -display gtk,show-cursor=on"
-    QEMU_CMD+=" -monitor vc"
-    QEMU_CMD+=" -serial file:/tmp/qemu-serial.log"
-    QEMU_CMD+=" -usb"
-    QEMU_CMD+=" -device usb-tablet"
+    local -a QEMU_CMD=(qemu-system-x86_64)
+    QEMU_CMD+=(-m "$VM_RAM")
+    QEMU_CMD+=(-smp "$VM_CPUS")
+    # shellcheck disable=SC2206  # a list of options: the splitting is wanted
+    QEMU_CMD+=($QEMU_ACCEL_OPTS)
+    QEMU_CMD+=(-machine q35)
+    QEMU_CMD+=(-cpu host)
+    QEMU_CMD+=(-vga virtio)
+    QEMU_CMD+=(-display "gtk,show-cursor=on")
+    QEMU_CMD+=(-monitor vc)
+    QEMU_CMD+=(-serial file:/tmp/qemu-serial.log)
+    QEMU_CMD+=(-usb)
+    QEMU_CMD+=(-device usb-tablet)
     
     # Add UEFI firmware if needed
     if [ "$BOOT_MODE" = "uefi" ]; then
-        QEMU_CMD+=" -drive if=pflash,format=raw,unit=0,file=$OVMF_CODE,readonly=on"
-        QEMU_CMD+=" -drive if=pflash,format=raw,unit=1,file=$OVMF_VARS"
+        QEMU_CMD+=(-drive "if=pflash,format=raw,unit=0,file=$OVMF_CODE,readonly=on")
+        QEMU_CMD+=(-drive "if=pflash,format=raw,unit=1,file=$OVMF_VARS")
     fi
     
     # Add disk
-    QEMU_CMD+=" -drive file=$DISK,format=$disk_format,if=virtio,cache=writeback"
+    QEMU_CMD+=(-drive "file=$DISK,format=$disk_format,if=virtio,cache=writeback")
     
     # Add ISO if present
     if [ -n "$ISO" ]; then
-        QEMU_CMD+=" -drive file=$ISO,format=raw,media=cdrom,readonly=on"
+        QEMU_CMD+=(-drive "file=$ISO,format=raw,media=cdrom,readonly=on")
     fi
     
     # Configure boot priority
     if [ "$effective_priority" = "iso" ] && [ -n "$ISO" ]; then
-        QEMU_CMD+=" -boot once=d,menu=on,splash-time=5000,strict=on"
+        QEMU_CMD+=(-boot "once=d,menu=on,splash-time=5000,strict=on")
     elif [ "$effective_priority" = "hd" ] && [ -n "$ISO" ]; then
-        QEMU_CMD+=" -boot once=c,menu=on,splash-time=5000,strict=on"
+        QEMU_CMD+=(-boot "once=c,menu=on,splash-time=5000,strict=on")
     else
-        QEMU_CMD+=" -boot order=c,menu=on"
+        QEMU_CMD+=(-boot "order=c,menu=on")
     fi
     
     # Clear dialog screen
@@ -537,11 +538,11 @@ launch_vm() {
     
     # Debug: Show the actual command being run
     echo -e "${BLUE}Debug - QEMU Command:${NC}"
-    echo "$QEMU_CMD"
+    printf '%q ' "${QEMU_CMD[@]}"; echo
     echo ""
     
     # Launch QEMU
-    eval $QEMU_CMD
+    "${QEMU_CMD[@]}"
     
     if [ $? -ne 0 ]; then
         echo ""

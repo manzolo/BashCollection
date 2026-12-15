@@ -957,7 +957,8 @@ main() {
         log_info "Starting QEMU..."
         echo
         
-        # Execute QEMU command
+        # Execute QEMU command. The text comes from build_qemu_command, which prints an array
+        # with printf %q: every argument is quoted for the shell, so eval gives back the array
         if eval "$qemu_command"; then
             log_success "QEMU session ended normally"
         else

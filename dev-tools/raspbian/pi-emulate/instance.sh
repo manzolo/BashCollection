@@ -187,8 +187,8 @@ launch_instance() {
                 # Check if PulseAudio is actually running
                 if command -v pactl &> /dev/null && pactl info &> /dev/null 2>&1; then
                     # Modern QEMU audio syntax
-                    qemu_cmd+=" -audiodev pa,id=audio0,server=unix:/run/user/$(id -u)/pulse/native"
-                    qemu_cmd+=" -device AC97,audiodev=audio0"
+                    qemu_cmd+=(-audiodev "pa,id=audio0,server=unix:/run/user/$(id -u)/pulse/native")
+                    qemu_cmd+=(-device "AC97,audiodev=audio0")
                     log INFO "PulseAudio audio enabled"
                 else
                     log WARNING "PulseAudio not available, disabling audio"
@@ -200,8 +200,8 @@ launch_instance() {
                 if [ -d /proc/asound ] && [ -e /dev/snd/controlC0 ] && command -v aplay &> /dev/null; then
                     # Try to find default ALSA device
                     local alsa_device=$(aplay -l 2>/dev/null | grep "card 0" | head -1 | grep -o "device [0-9]*" | grep -o "[0-9]*" || echo "0")
-                    qemu_cmd+=" -audiodev alsa,id=audio0,dev=hw:0,${alsa_device}"
-                    qemu_cmd+=" -device AC97,audiodev=audio0"
+                    qemu_cmd+=(-audiodev "alsa,id=audio0,dev=hw:0,${alsa_device}")
+                    qemu_cmd+=(-device "AC97,audiodev=audio0")
                     log INFO "ALSA audio enabled with device hw:0,${alsa_device}"
                 else
                     log WARNING "ALSA not available, disabling audio"
@@ -210,8 +210,8 @@ launch_instance() {
                 ;;
             oss)
                 if [ -e /dev/dsp ] || [ -e /dev/audio ]; then
-                    qemu_cmd+=" -audiodev oss,id=audio0"
-                    qemu_cmd+=" -device AC97,audiodev=audio0"
+                    qemu_cmd+=(-audiodev "oss,id=audio0")
+                    qemu_cmd+=(-device "AC97,audiodev=audio0")
                     log INFO "OSS audio enabled"
                 else
                     log WARNING "OSS not available, disabling audio"
@@ -220,8 +220,8 @@ launch_instance() {
                 ;;
             sdl)
                 # SDL audio as fallback
-                qemu_cmd+=" -audiodev sdl,id=audio0"
-                qemu_cmd+=" -device AC97,audiodev=audio0"
+                qemu_cmd+=(-audiodev "sdl,id=audio0")
+                qemu_cmd+=(-device "AC97,audiodev=audio0")
                 log INFO "SDL audio enabled"
                 ;;
             *)
@@ -254,22 +254,21 @@ launch_instance() {
     echo ""
     
     # Costruzione comando QEMU con rete fissa
-    local qemu_cmd="qemu-system-arm"
-    qemu_cmd+=" -kernel \"$kernel_file\""
-    qemu_cmd+=" -cpu arm1176"
-    qemu_cmd+=" -m $memory"
-    qemu_cmd+=" -M versatilepb"
+    local -a qemu_cmd=(qemu-system-arm)
+    qemu_cmd+=(-kernel "$kernel_file")
+    qemu_cmd+=(-cpu arm1176)
+    qemu_cmd+=(-m "$memory")
+    qemu_cmd+=(-M versatilepb)
     
     # Device tree, root device and disk depend on the kernel
-    local boot_args
-    if ! boot_args=$(qemu_boot_args "$kernel_file" "$image" " earlyprintk"); then
+    if ! qemu_boot_args "$kernel_file" "$image" " earlyprintk"; then
         dialog --msgbox "The device tree for $(basename "$kernel_file") is missing and could not be downloaded.\n\nThis kernel cannot boot without it." 10 60
         return 1
     fi
-    qemu_cmd+="$boot_args"
+    qemu_cmd+=("${QEMU_BOOT_ARGS[@]}")
     
     # RETE: Usa sempre -nic user come richiesto
-    qemu_cmd+=" -nic user,hostfwd=tcp::${ssh_port}-:22"
+    qemu_cmd+=(-nic "user,hostfwd=tcp::${ssh_port}-:22")
     
     # Audio solo se abilitato e disponibile
     if [ "$enable_audio" = "yes" ] && [ "$audio_backend" != "none" ]; then
@@ -277,7 +276,7 @@ launch_instance() {
             pa)
                 if command -v pactl &> /dev/null && pactl info &> /dev/null 2>&1; then
                     export QEMU_AUDIO_DRV=pa
-                    qemu_cmd+=" -audiodev pa,id=audio0 -device AC97,audiodev=audio0"
+                    qemu_cmd+=(-audiodev "pa,id=audio0" -device "AC97,audiodev=audio0")
                 else
                     log WARNING "PulseAudio not available, disabling audio"
                     enable_audio="no"
@@ -286,7 +285,7 @@ launch_instance() {
             alsa)
                 if [ -d /proc/asound ] && [ -e /dev/snd/controlC0 ]; then
                     export QEMU_AUDIO_DRV=alsa
-                    qemu_cmd+=" -audiodev alsa,id=audio0 -device AC97,audiodev=audio0"
+                    qemu_cmd+=(-audiodev "alsa,id=audio0" -device "AC97,audiodev=audio0")
                 else
                     log WARNING "ALSA not available, disabling audio"
                     enable_audio="no"
@@ -295,7 +294,7 @@ launch_instance() {
             oss)
                 if [ -e /dev/dsp ] || [ -e /dev/audio ]; then
                     export QEMU_AUDIO_DRV=oss
-                    qemu_cmd+=" -audiodev oss,id=audio0 -device AC97,audiodev=audio0"
+                    qemu_cmd+=(-audiodev "oss,id=audio0" -device "AC97,audiodev=audio0")
                 else
                     log WARNING "OSS not available, disabling audio"
                     enable_audio="no"
@@ -303,27 +302,27 @@ launch_instance() {
                 ;;
             sdl)
                 export QEMU_AUDIO_DRV=sdl
-                qemu_cmd+=" -audiodev sdl,id=audio0 -device AC97,audiodev=audio0"
+                qemu_cmd+=(-audiodev "sdl,id=audio0" -device "AC97,audiodev=audio0")
                 ;;
         esac
     fi
     
     # Display configuration
     if [ "$vnc_port" != "0" ]; then
-        qemu_cmd+=" -vnc :$((vnc_port - 5900))"
-        qemu_cmd+=" -serial stdio"
+        qemu_cmd+=(-vnc ":$((vnc_port - 5900))")
+        qemu_cmd+=(-serial stdio)
     else
-        qemu_cmd+=" -serial stdio"
-        qemu_cmd+=" -display gtk,grab-on-hover=on"
+        qemu_cmd+=(-serial stdio)
+        qemu_cmd+=(-display "gtk,grab-on-hover=on")
     fi
     
-    qemu_cmd+=" -no-reboot"
+    qemu_cmd+=(-no-reboot)
     
     echo "Starting QEMU with configuration..."
-    log INFO "Launching: $qemu_cmd"
+    log INFO "Launching: ${qemu_cmd[*]}"
     sleep 2
     
-    if ! eval $qemu_cmd; then
+    if ! "${qemu_cmd[@]}"; then
         log ERROR "QEMU failed with kernel $kernel_name"
         dialog --msgbox "QEMU failed to start!\nTrying fallback configuration..." 8 50
         
@@ -339,22 +338,22 @@ launch_instance() {
         fi
         
         # Comando fallback semplificato
-        qemu_cmd="qemu-system-arm"
-        qemu_cmd+=" -kernel \"$kernel_file\""
-        qemu_cmd+=" -cpu arm1176"
-        qemu_cmd+=" -m 256"
-        qemu_cmd+=" -M versatilepb"
-        qemu_cmd+=" -append \"root=/dev/sda2 rootfstype=ext4 rw console=ttyAMA0\""
-        qemu_cmd+=" -drive format=raw,file=\"$image\""
-        qemu_cmd+=" -nic user,hostfwd=tcp::${ssh_port}-:22"
-        qemu_cmd+=" -serial stdio"
-        qemu_cmd+=" -no-reboot"
+        qemu_cmd=(qemu-system-arm)
+        qemu_cmd+=(-kernel "$kernel_file")
+        qemu_cmd+=(-cpu arm1176)
+        qemu_cmd+=(-m 256)
+        qemu_cmd+=(-M versatilepb)
+        qemu_cmd+=(-append "root=/dev/sda2 rootfstype=ext4 rw console=ttyAMA0")
+        qemu_cmd+=(-drive "format=raw,file=$image")
+        qemu_cmd+=(-nic "user,hostfwd=tcp::${ssh_port}-:22")
+        qemu_cmd+=(-serial stdio)
+        qemu_cmd+=(-no-reboot)
         
         echo "Retrying with simplified fallback configuration..."
-        log INFO "Fallback command: $qemu_cmd"
+        log INFO "Fallback command: ${qemu_cmd[*]}"
         sleep 2
         
-        if ! eval $qemu_cmd; then
+        if ! "${qemu_cmd[@]}"; then
             log ERROR "Even fallback configuration failed"
             dialog --msgbox "QEMU failed with fallback configuration!\nCheck system compatibility." 8 50
             return 1
