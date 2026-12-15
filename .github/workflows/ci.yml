@@ -102,7 +102,7 @@ jobs:
       # Tools that are not ci=pkg in catalog.tsv have no pkg matrix job: their safety
       # tests run here, on the sources, with every side effect replaced by a mock.
       - name: Install dependencies
-        run: sudo apt-get install -y gdisk parted dpkg-dev iproute2 whiptail util-linux
+        run: sudo apt-get install -y gdisk parted dpkg-dev iproute2 whiptail util-linux file
 
       - name: vm-disk-manager cleanup only touches what it owns
         run: bash tests/vm-disk-manager/test.sh
@@ -122,6 +122,9 @@ jobs:
 
       - name: manzolo-cleaner keeps its command file out of reach
         run: bash tests/manzolo-cleaner/temp-files-test.sh
+
+      - name: one2code writes nothing outside its restore directory
+        run: bash tests/one2code/confinement-test.sh
 
       - name: pi-emulate boots every kernel with its device tree and disk
         run: bash tests/pi-emulate/boot-args-test.sh
