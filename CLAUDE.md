@@ -21,14 +21,27 @@ sudo ./manage_scripts.sh install --debug
 sudo ./manage_scripts.sh
 ```
 
-### Script Selection System
+### The catalogue
 
-The installer uses two configuration files in the repository root:
+`catalog.tsv`, in the repository root, is the only definition of what a tool is. One row per tool:
 
-- **.manzoloignore**: Excludes scripts from installation (similar to .gitignore syntax)
-- **.manzolomap**: Maps script filenames to custom command names using `path#name` format
+```
+# command   script                        aliases          modules                    ci
+mchroot     vm/chroot/manzolo-chroot.sh   manzolo-chroot   vm/chroot/manzolo-chroot   pkg
+```
 
-Example mapping: `vm/chroot/manzolo-chroot.sh#mchroot` creates both `mchroot` and `manzolo-chroot` commands.
+- **command**: the name it is installed under; **aliases**: its other names (comma separated, `-` for none)
+- **script**: the entry point; **modules**: the directory of the files it sources (`-` for none)
+- **ci**: `pkg` (ShellCheck, then .deb built, installed and smoke-tested), `lint` (ShellCheck only),
+  `-` (syntax and `PKG_*` header only: the script is not yet clean for `shellcheck -S warning`)
+
+The installer (`install`, `list`, `run`, `build`, `publish`), `manzolo-app` and the CI all read this
+file. A script that is not in it is not installed, listed, built or linted, whatever its
+permissions. Names are matched exactly: `publish dmarc` finds nothing, it does not guess.
+
+`.github/scripts/check-catalog.sh` checks the catalogue against the checkout (scripts, headers,
+modules, duplicated names, a script with a `PKG_NAME` header and no row, smoke entries);
+`tests/catalog/test.sh` proves that it sees each of those defects.
 
 ### Other Management Commands
 
@@ -48,12 +61,6 @@ sudo ./manage_scripts.sh update
 # Build + upload to remote APT repo
 ./manage_scripts.sh publish <pkg-name>
 ```
-
-**Heads-up on `publish`**: its lookup includes a substring fallback
-(`*$name*`), so any directory whose path contains the package name can be
-matched accidentally (e.g. `tests/dmarc-report/test.sh` would shadow
-`dev-tools/email/dmarc-report.sh`). When adding directories that mirror a
-package name, list them in `.manzoloignore`.
 
 ## Code Architecture
 
@@ -133,13 +140,13 @@ qemu-nbd --disconnect /dev/nbd0
 ### Adding a New Script
 
 1. Create the script under the matching domain directory — `vm/`, `disk/`, `system/`, `network/`, `containers/`, `backup/`, or `dev-tools/` (e.g., `system/mynewscript/mynewscript.sh`). There is no `utils/` bucket; pick the domain the tool belongs to.
-2. Add the standard `PKG_NAME` / `PKG_VERSION` / `PKG_DESCRIPTION` / `PKG_DEPENDS` header (required — CI's `pkg-headers` job rejects mapped scripts without them)
+2. Add the standard `PKG_NAME` / `PKG_VERSION` / `PKG_DESCRIPTION` / `PKG_DEPENDS` header (required — CI's `catalog` job rejects a tool without them)
 3. Make it executable: `chmod +x system/mynewscript/mynewscript.sh`
 4. If it has helper modules, create a subdirectory: `system/mynewscript/mynewscript/`
 5. Ensure the script supports `-h` / `--help` and exits 0 (CI smoke matrix invokes `--help` on every installed wrapper — see "Continuous Integration" below)
-6. Optionally add to `.manzoloignore` to exclude or `.manzolomap` to rename
-7. Add the package entry to `.github/smoke-tests.yaml` (default `cmd: ["--help"]` is fine for most scripts; use `skip: "<reason>"` only for things that genuinely can't be smoke-tested)
-8. Test with `sudo ./manage_scripts.sh install --debug`
+6. Add its row to `catalog.tsv` (command, script, aliases, modules, ci). Aim for `ci` = `pkg`; use `lint` when a `--help` smoke run is not possible yet
+7. For `ci` = `pkg`, add the entry to `.github/smoke-tests.yaml` (default `cmd: ["--help"]` is fine for most scripts; use `skip: "<reason>"` only for things that genuinely can't be smoke-tested)
+8. Run `bash .github/scripts/check-catalog.sh`, then test with `sudo ./manage_scripts.sh install --debug`
 
 ### Testing Scripts Without Installation
 
@@ -153,14 +160,14 @@ sudo ./path/to/script.sh
 
 ## Continuous Integration
 
-CI lives in `.github/workflows/ci.yml`. Seven job classes run on every push to `main` and every PR:
+CI lives in `.github/workflows/ci.yml`. These job classes run on every push to `main` and every PR:
 
 - **`bash-syntax`** — `bash -n` on every `*.sh`
-- **`shellcheck`** — `-S warning` on every script in `.manzolomap` (failing floor; all currently warning-clean)
-- **`pkg-headers`** — validates required `PKG_*` fields
-- **`discover`** — emits the matrix list from `.manzolomap` as JSON
-- **`pkg` (matrix, `fail-fast: false`)** — one job per mapped command. Each runs: build .deb → `sudo apt install ./<deb>` (resolves deps) → smoke test (cmd from `.github/smoke-tests.yaml`) → optional functional test
-- **`unit-tests`** — safety tests for tools outside `.manzolomap`, run on the sources with every side effect mocked (`tests/vm-disk-manager/test.sh`: cleanup detaches only the NBD device and temp NVRAM this run owns; `resize-test.sh`: growing a partition keeps start, type, GUID and name, on real GPT/MBR tables in image files, and a failed step reaches the caller). These tests run **without** `pipefail`, like the tool: with it a `( work ) | whiptail --gauge; $?` bug is invisible
+- **`catalog`** — `check-catalog.sh` on the repository (which includes the required `PKG_*` fields of every tool), then `tests/catalog/test.sh`
+- **`shellcheck`** — `-S warning` on every tool whose `ci` is `pkg` or `lint` (failing floor; all currently warning-clean). Moving a tool from `-` to `lint` is how the floor grows
+- **`discover`** — emits the `ci` = `pkg` commands of the catalogue as JSON
+- **`pkg` (matrix, `fail-fast: false`)** — one job per `ci` = `pkg` command. Each runs: build .deb → `sudo apt install ./<deb>` (resolves deps) → smoke test (cmd from `.github/smoke-tests.yaml`) → optional functional test
+- **`unit-tests`** — safety tests for tools that are not `ci` = `pkg`, run on the sources with every side effect mocked (`tests/vm-disk-manager/test.sh`: cleanup detaches only the NBD device and temp NVRAM this run owns; `resize-test.sh`: growing a partition keeps start, type, GUID and name, on real GPT/MBR tables in image files, and a failed step reaches the caller). These tests run **without** `pipefail`, like the tool: with it a `( work ) | whiptail --gauge; $?` bug is invisible
 - **`ollama-backend-tests`** — Docker-based mock backend for the ollama-tools trio
 
 Failures surface as discrete GitHub checks (`pkg (git-info)`, `pkg (mfirewall)`, ...) so you can see at a glance which package broke.
@@ -196,12 +203,13 @@ tests/
     fixtures/            # synthetic inputs (XML samples, fake dirs, etc.)
 ```
 
-The test script is invoked by `.github/scripts/smoke-test-pkg.sh` after the basic `cmd` succeeds. It receives `$PKG_BIN` pointing at the installed wrapper (usually `/usr/local/bin/<pkg>`) and must exit 0 on success. **`tests/*` is intentionally in `.manzoloignore`** — these are CI fixtures, not publishable scripts.
+The test script is invoked by `.github/scripts/smoke-test-pkg.sh` after the basic `cmd` succeeds. It receives `$PKG_BIN` pointing at the installed wrapper (usually `/usr/local/bin/<pkg>`) and must exit 0 on success. Nothing under `tests/` is in the catalogue — these are CI fixtures, not tools. `tests/vm-create-disk/matrix-test.sh` is the exception to "run by CI": it creates real images through NBD with sudo, so it is run by hand.
 
 ### CI helper scripts
 
 Under `.github/scripts/`:
 
+- `check-catalog.sh` — checks `catalog.tsv` against the checkout; `--list pkg|lint|all` prints the rows a job works on
 - `discover-packages.sh` — emits the JSON matrix list; runnable locally for debug
 - `build-pkg.sh` — wraps `./manage_scripts.sh build <name>`; reserves stdout for the .deb path, log goes to stderr (the workflow captures stdout into `$GITHUB_OUTPUT`)
 - `smoke-test-pkg.sh` — runs the YAML-configured smoke for a single package

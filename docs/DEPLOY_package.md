@@ -225,5 +225,4 @@ sudo ./chroot/manzolo-chroot.sh
 
 - `./manage_scripts.sh --help` - Package manager help
 - `CLAUDE.md` - Repository documentation
-- `.manzolomap` - Command name mappings
-- `.manzoloignore` - Package exclusions
+- `catalog.tsv` - The tools: command, script, aliases, modules, CI level

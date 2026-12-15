@@ -19,8 +19,21 @@ jobs:
             bash -n "$file"
           done < <(find . -type f -name '*.sh' -print0 | sort -z)
 
+  catalog:
+    name: Catalogue
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Scripts, PKG_* headers, names, modules, smoke entries: see the header of the script
+      - name: catalog.tsv describes the checkout
+        run: bash .github/scripts/check-catalog.sh
+
+      - name: The checker sees each defect, and the installer refuses a broken catalogue
+        run: bash tests/catalog/test.sh
+
   shellcheck:
-    name: ShellCheck (mapped scripts)
+    name: ShellCheck (ci=pkg and ci=lint tools)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -28,48 +41,18 @@ jobs:
       - name: Install ShellCheck
         run: sudo apt-get install -y shellcheck
 
-      - name: Run ShellCheck on every mapped script (-S warning)
+      - name: Run ShellCheck on every tool the catalogue marks pkg or lint (-S warning)
         run: |
           failed=0
-          while IFS= read -r line; do
-            [[ -z "$line" || "$line" == \#* ]] && continue
-            script_path="${line%%#*}"
-            command_name="${line#*#}"
+          while IFS=$'\t' read -r command_name script_path; do
             echo "::group::shellcheck ${command_name} (${script_path})"
             if ! shellcheck -S warning -x "$script_path"; then
               failed=1
               echo "::error file=${script_path}::shellcheck warnings/errors above"
             fi
             echo "::endgroup::"
-          done < .manzolomap
+          done < <(bash .github/scripts/check-catalog.sh --list lint)
           exit "$failed"
-
-  pkg-headers:
-    name: PKG headers
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Validate mapped scripts and required PKG_* fields
-        run: |
-          error=0
-          while IFS= read -r line; do
-            [[ -z "$line" || "$line" == \#* ]] && continue
-            script_path="${line%%#*}"
-            command_name="${line#*#}"
-            if [[ ! -f "$script_path" ]]; then
-              echo "MISSING mapped script: $script_path ($command_name)"
-              error=1
-              continue
-            fi
-            for field in PKG_NAME PKG_VERSION PKG_DESCRIPTION; do
-              if ! grep -q "^# ${field}:" "$script_path"; then
-                echo "MISSING $field in $script_path"
-                error=1
-              fi
-            done
-          done < .manzolomap
-          exit $error
 
   discover:
     name: Discover packages
@@ -116,8 +99,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Tools outside .manzolomap have no pkg matrix job: their safety tests
-      # run here, on the sources, with every side effect replaced by a mock.
+      # Tools that are not ci=pkg in catalog.tsv have no pkg matrix job: their safety
+      # tests run here, on the sources, with every side effect replaced by a mock.
       - name: Install dependencies
         run: sudo apt-get install -y gdisk parted
 

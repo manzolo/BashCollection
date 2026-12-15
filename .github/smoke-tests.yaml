@@ -1,6 +1,7 @@
 # Per-package smoke test configuration.
 #
-# One entry per command in .manzolomap. Keys:
+# One entry per command that catalog.tsv marks ci=pkg (check-catalog.sh compares
+# the two lists). Keys:
 #   cmd:       array of arguments passed to the installed command.
 #              Default if omitted: ["--help"]
 #   apt_deps:  extra apt packages to install before running the smoke

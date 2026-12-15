@@ -23,9 +23,8 @@ else
     SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
 fi
 
-# File di ignore e mapping nella root
-IGNORE_FILE="$SCRIPT_DIR/.manzoloignore"
-MAP_FILE="$SCRIPT_DIR/.manzolomap"
+# The catalogue of the tools, in the root of the checkout
+CATALOG_FILE="$SCRIPT_DIR/catalog.tsv"
 SCRIPT_NAME="manage_scripts"
 
 # Check if the script is run with root permissions (only for install/uninstall)
@@ -37,173 +36,98 @@ check_root_permissions() {
     fi
 }
 
-# Array globali per pattern di esclusione, mapping e file trovati
-declare -a IGNORE_PATTERNS
-declare -A NAME_MAPPINGS
-declare -a INCLUDED_FILES
-declare -a EXCLUDED_FILES
+# The catalogue: one row per tool (command, script, aliases, modules, ci). It is the only
+# definition of what a tool is: a script that is not in it is not installed, listed or built.
+declare -a INCLUDED_FILES      # entry points, absolute paths, in catalogue order
+declare -A CATALOG_COMMAND     # script (relative path) -> the command it is installed as
+declare -A CATALOG_ALIASES     # script -> its other names, space separated
+declare -A CATALOG_MODULES     # script -> directory of the files it sources (relative), or empty
+declare -A CATALOG_CI          # script -> pkg | lint | -
 
-# Funzione per caricare i pattern di esclusione dal file .manzoloignore
-load_ignore_patterns() {
+load_catalog() {
     local debug_mode="${1:-false}"
-    IGNORE_PATTERNS=()
-    
-    if [ "$debug_mode" = "true" ]; then
-        echo -e "${YELLOW}>> Loading ignore patterns from: $IGNORE_FILE${NC}"
+    local command script aliases modules ci rest name line_no=0 errors=0
+    local -A seen_name=() seen_script=()
+    INCLUDED_FILES=(); CATALOG_COMMAND=(); CATALOG_ALIASES=(); CATALOG_MODULES=(); CATALOG_CI=()
+
+    if [ ! -f "$CATALOG_FILE" ]; then
+        echo -e "${RED}✖ Catalogue not found: $CATALOG_FILE${NC}" >&2
+        exit 1
     fi
-    
-    if [ -f "$IGNORE_FILE" ]; then
-        while IFS= read -r line; do
-            # Ignora righe vuote e commenti
-            line=$(echo "$line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-            if [ -n "$line" ] && [[ ! "$line" =~ ^# ]]; then
-                IGNORE_PATTERNS+=("$line")
-                if [ "$debug_mode" = "true" ]; then
-                    echo -e "   ${CYAN}→ Pattern: $line${NC}"
-                fi
+    while read -r command script aliases modules ci rest || [ -n "$command" ]; do
+        line_no=$((line_no + 1))
+        [ -z "$command" ] && continue
+        [[ "$command" == \#* ]] && continue
+        if [ -z "$ci" ] || [ -n "$rest" ]; then
+            echo -e "${RED}✖ $CATALOG_FILE:$line_no: five columns expected (command script aliases modules ci)${NC}" >&2
+            errors=1; continue
+        fi
+        if [ ! -f "$SCRIPT_DIR/$script" ]; then
+            echo -e "${RED}✖ $CATALOG_FILE:$line_no: no such script: $script${NC}" >&2
+            errors=1; continue
+        fi
+        if [ -n "${seen_script[$script]:-}" ]; then
+            echo -e "${RED}✖ $CATALOG_FILE:$line_no: $script is listed twice${NC}" >&2
+            errors=1; continue
+        fi
+        seen_script[$script]=1
+        [ "$aliases" = "-" ] && aliases=""
+        [ "$modules" = "-" ] && modules=""
+        aliases="${aliases//,/ }"
+        for name in $command $aliases; do
+            if [ -n "${seen_name[$name]:-}" ]; then
+                echo -e "${RED}✖ $CATALOG_FILE:$line_no: the name '$name' is already taken by ${seen_name[$name]}${NC}" >&2
+                errors=1
             fi
-        done < "$IGNORE_FILE"
-        
+            seen_name[$name]="$script"
+        done
+        INCLUDED_FILES+=("$SCRIPT_DIR/$script")
+        CATALOG_COMMAND[$script]="$command"
+        CATALOG_ALIASES[$script]="$aliases"
+        CATALOG_MODULES[$script]="$modules"
+        CATALOG_CI[$script]="$ci"
         if [ "$debug_mode" = "true" ]; then
-            echo -e "${YELLOW}>> Total ignore patterns loaded: ${#IGNORE_PATTERNS[@]}${NC}"
+            echo -e "   ${GREEN}✔${NC} ${YELLOW}$command${NC}${aliases:+ (also: $aliases)} ${BLUE}$script${NC}  ci=$ci"
         fi
-    else
-        if [ "$debug_mode" = "true" ]; then
-            echo -e "${YELLOW}>> No .manzoloignore file found, no exclusions applied${NC}"
-        fi
+    done < "$CATALOG_FILE"
+    if [ "$errors" -ne 0 ]; then
+        echo -e "${RED}✖ The catalogue has errors: nothing done.${NC}" >&2
+        exit 1
+    fi
+    if [ "$debug_mode" = "true" ]; then
+        echo -e "${YELLOW}>> ${#INCLUDED_FILES[@]} tools in the catalogue${NC}"
     fi
 }
 
-# Funzione per caricare le mappature dei nomi dal file .manzolomap
-load_name_mappings() {
-    local debug_mode="${1:-false}"
-    NAME_MAPPINGS=()
-    
-    if [ "$debug_mode" = "true" ]; then
-        echo -e "${YELLOW}>> Loading name mappings from: $MAP_FILE${NC}"
-    fi
-    
-    if [ -f "$MAP_FILE" ]; then
-        while IFS= read -r line; do
-            # Ignora righe vuote e commenti
-            line=$(echo "$line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-            if [ -n "$line" ] && [[ ! "$line" =~ ^# ]]; then
-                # Nuovo formato: file_path#new_name
-                if [[ "$line" =~ ^([^#]+)#(.+)$ ]]; then
-                    local file_path="${BASH_REMATCH[1]}"
-                    local new_name="${BASH_REMATCH[2]}"
-                    NAME_MAPPINGS["$file_path"]="$new_name"
-                    if [ "$debug_mode" = "true" ]; then
-                        echo -e "   ${CYAN}→ Mapping: $file_path -> $new_name${NC}"
-                    fi
-                # Mantieni compatibilità con il vecchio formato: file_path new_name
-                elif [[ "$line" =~ ^([^[:space:]]+)[[:space:]]+(.+)$ ]]; then
-                    local file_path="${BASH_REMATCH[1]}"
-                    local new_name="${BASH_REMATCH[2]}"
-                    NAME_MAPPINGS["$file_path"]="$new_name"
-                    if [ "$debug_mode" = "true" ]; then
-                        echo -e "   ${CYAN}→ Mapping (old format): $file_path -> $new_name${NC}"
-                    fi
-                fi
-            fi
-        done < "$MAP_FILE"
-        
-        if [ "$debug_mode" = "true" ]; then
-            echo -e "${YELLOW}>> Total name mappings loaded: ${#NAME_MAPPINGS[@]}${NC}"
-        fi
-    else
-        if [ "$debug_mode" = "true" ]; then
-            echo -e "${YELLOW}>> No .manzolomap file found, using default names${NC}"
-        fi
-    fi
-}
-
-# Funzione per ottenere il nome del comando per un file
+# The command a script is installed as
 get_command_name() {
     local script_path="$1"
-    local relative_path="${script_path#$SCRIPT_DIR/}"
-    
-    # Controlla se esiste una mappatura personalizzata
-    if [ -n "${NAME_MAPPINGS[$relative_path]}" ]; then
-        echo "${NAME_MAPPINGS[$relative_path]}"
-    else
-        # Usa il nome del file senza estensione
-        basename "$script_path" .sh
-    fi
+    echo "${CATALOG_COMMAND[${script_path#$SCRIPT_DIR/}]}"
 }
 
-# Funzione per ottenere il nome di default (senza mappatura)
-get_default_command_name() {
-    local script_path="$1"
-    basename "$script_path" .sh
-}
-
-is_file_excluded() {
-    local file_path="$1"
-    local relative_path="${file_path#$SCRIPT_DIR/}"
-    
-    # Se non ci sono pattern, il file non è escluso
-    if [ ${#IGNORE_PATTERNS[@]} -eq 0 ]; then
-        return 1
-    fi
-    
-    for pattern in "${IGNORE_PATTERNS[@]}"; do
-        # Controlla se il pattern corrisponde
-        if [[ "$relative_path" == $pattern ]]; then
-            return 0 # È escluso
-        fi
-        
-        # Se il pattern termina con /* controlla se il file è nella directory
-        if [[ "$pattern" == */ ]] && [[ "$relative_path" == $pattern* ]]; then
-            return 0 # È escluso
-        fi
-        
-        # Se il pattern termina con /* controlla se il file è nella directory
-        if [[ "$pattern" == */* ]] && [[ "$relative_path" == $pattern ]]; then
-            return 0 # È escluso
-        fi
+# Its other names, one per line
+get_alias_names() {
+    local script_path="$1" name
+    for name in ${CATALOG_ALIASES[${script_path#$SCRIPT_DIR/}]}; do
+        echo "$name"
     done
-    
-    return 1 # Non è escluso
 }
 
-# Funzione per trovare tutti i file .sh eseguibili
-find_executable_scripts() {
-    local debug_mode="${1:-false}"
-    INCLUDED_FILES=()
-    EXCLUDED_FILES=()
-    
-    if [ "$debug_mode" = "true" ]; then
-        echo -e "${YELLOW}>> Scanning for executable .sh files...${NC}"
-    fi
-    
-    # Trova tutti i file .sh nelle sottocartelle (esclusa la root)
-    while IFS= read -r script_path; do
-        # Controlla se il file è eseguibile
-        if [ -x "$script_path" ]; then
-            if is_file_excluded "$script_path"; then
-                EXCLUDED_FILES+=("$script_path")
-                if [ "$debug_mode" = "true" ]; then
-                    echo -e "   ${RED}✖ EXCLUDED: ${script_path#$SCRIPT_DIR/}${NC}"
-                fi
-            else
-                INCLUDED_FILES+=("$script_path")
-                if [ "$debug_mode" = "true" ]; then
-                    echo -e "   ${GREEN}✔ INCLUDED: ${script_path#$SCRIPT_DIR/}${NC}"
-                fi
+# Looks a tool up by command or alias, exact match only.
+# Sets FOUND_SCRIPT (absolute path) and FOUND_NAME (its command); returns 1 when there is none.
+find_script_by_name() {
+    local wanted="$1" script_path name
+    FOUND_SCRIPT=""; FOUND_NAME=""
+    for script_path in "${INCLUDED_FILES[@]}"; do
+        for name in $(get_command_name "$script_path") $(get_alias_names "$script_path"); do
+            if [ "$name" = "$wanted" ]; then
+                FOUND_SCRIPT="$script_path"
+                FOUND_NAME=$(get_command_name "$script_path")
+                return 0
             fi
-        else
-            # File .sh senza permessi di esecuzione
-            EXCLUDED_FILES+=("$script_path")
-            if [ "$debug_mode" = "true" ]; then
-                echo -e "   ${YELLOW}⚠ NOT EXECUTABLE: ${script_path#$SCRIPT_DIR/}${NC}"
-            fi
-        fi
-    done < <(find "$SCRIPT_DIR" -mindepth 2 -type f -name "*.sh")
-    
-    if [ "$debug_mode" = "true" ]; then
-        echo -e "${YELLOW}>> Found ${#INCLUDED_FILES[@]} executable scripts and ${#EXCLUDED_FILES[@]} excluded/non-executable files${NC}"
-    fi
+        done
+    done
+    return 1
 }
 
 # Nuova funzione per il menu interattivo
@@ -290,7 +214,7 @@ show_interactive_menu() {
 # Menu per l'installazione
 install_menu() {
     echo -e "${BLUE}🔧 Install Scripts${NC}"
-    echo -e "${YELLOW}This will install all executable scripts to your system PATH.${NC}"
+    echo -e "${YELLOW}This will install all the tools of the catalogue to your system PATH.${NC}"
     echo ""
     
     read -p "$(echo -e "Do you want ${CYAN}debug output${NC}? [y/N]: ")" debug_choice
@@ -347,12 +271,10 @@ run_script_menu() {
     echo ""
     
     # Carica i dati degli script
-    load_ignore_patterns
-    load_name_mappings
-    find_executable_scripts
+    load_catalog
     
     if [ ${#INCLUDED_FILES[@]} -eq 0 ]; then
-        echo -e "${RED}No executable scripts found.${NC}"
+        echo -e "${RED}The catalogue lists no tool.${NC}"
         return
     fi
     
@@ -485,9 +407,9 @@ install_state() {
         echo missing; return
     fi
     # the script and, when it has one, the directory of modules next to it
-    local modules="${script_path%.sh}"
+    local modules="${CATALOG_MODULES[${script_path#$SCRIPT_DIR/}]}"
     if ! cmp -s "$script_path" "$target" ||
-       { [ -d "$modules" ] && ! diff -rq "$modules" "${target%.sh}" >/dev/null 2>&1; }; then
+       { [ -n "$modules" ] && ! diff -rq "$SCRIPT_DIR/$modules" "$SCRIPT_BASE_DIR/$modules" >/dev/null 2>&1; }; then
         echo outdated; return
     fi
     echo installed
@@ -522,30 +444,14 @@ install_single_script() {
 
     echo -e "${BLUE}>>> Installing single script: ${YELLOW}$script_name${NC}"
 
-    # Load patterns and find the script
-    load_ignore_patterns "$debug_mode"
-    load_name_mappings "$debug_mode"
-    find_executable_scripts "$debug_mode"
+    load_catalog "$debug_mode"
 
-    # Find the matching script
-    local found_script=""
-    local found_name=""
-    for script_path in "${INCLUDED_FILES[@]}"; do
-        local cmd_name=$(get_command_name "$script_path")
-        local default_name=$(get_default_command_name "$script_path")
-
-        if [ "$cmd_name" = "$script_name" ] || [ "$default_name" = "$script_name" ]; then
-            found_script="$script_path"
-            found_name="$cmd_name"
-            break
-        fi
-    done
-
-    if [ -z "$found_script" ]; then
+    if ! find_script_by_name "$script_name"; then
         echo -e "${RED}✖ Script not found: $script_name${NC}"
         echo -e "${YELLOW}Run './manage_scripts.sh list' to see available scripts${NC}"
         return 1
     fi
+    local found_script="$FOUND_SCRIPT" found_name="$FOUND_NAME"
 
     echo -e "${GREEN}✔ Found: ${CYAN}$found_name${NC} ${BLUE}(${found_script#$SCRIPT_DIR/})${NC}"
 
@@ -557,41 +463,24 @@ install_single_script() {
     local relative_dir="${script_dir#$SCRIPT_DIR/}"
 
     # Copy the entire directory structure for this script
-    if [ "$relative_dir" != "." ]; then
-        mkdir -p "$SCRIPT_BASE_DIR/$relative_dir"
-        cp -r "$script_dir"/* "$SCRIPT_BASE_DIR/$relative_dir/"
-        chmod -R 755 "$SCRIPT_BASE_DIR/$relative_dir"
-        if [ "$debug_mode" = "true" ]; then
-            echo -e "  ${CYAN}Copied directory: $relative_dir${NC}"
-        fi
-    else
-        cp "$found_script" "$SCRIPT_BASE_DIR/"
-        chmod 755 "$SCRIPT_BASE_DIR/$(basename "$found_script")"
+    mkdir -p "$SCRIPT_BASE_DIR/$relative_dir"
+    cp -r "$script_dir"/* "$SCRIPT_BASE_DIR/$relative_dir/"
+    chmod -R 755 "$SCRIPT_BASE_DIR/$relative_dir"
+    if [ "$debug_mode" = "true" ]; then
+        echo -e "  ${CYAN}Copied directory: $relative_dir${NC}"
     fi
 
-    # Create symlinks
+    # One link for the command and one for each alias
     local target_path="$SCRIPT_BASE_DIR/${found_script#$SCRIPT_DIR/}"
-    local default_name=$(get_default_command_name "$found_script")
-    local relative_path="${found_script#$SCRIPT_DIR/}"
-    local has_mapping="${NAME_MAPPINGS[$relative_path]:+1}"
-
-    # Create main symlink (mapped or default)
-    if command -v "$found_name" >/dev/null 2>&1 && [ ! -L "$INSTALL_DIR/$found_name" ]; then
-        echo -e "  ${RED}⚠ Warning: '$found_name' conflicts with system command. Skipping.${NC}"
-    else
-        ln -sf "$target_path" "$INSTALL_DIR/$found_name"
-        echo -e "  ${GREEN}✔ Symlink created:${NC} ${YELLOW}$found_name${NC}"
-    fi
-
-    # Create original name symlink if different
-    if [ -n "$has_mapping" ] && [ "$found_name" != "$default_name" ]; then
-        if command -v "$default_name" >/dev/null 2>&1 && [ ! -L "$INSTALL_DIR/$default_name" ]; then
-            echo -e "  ${RED}⚠ Warning: '$default_name' conflicts with system command. Skipping.${NC}"
+    local name
+    for name in "$found_name" $(get_alias_names "$found_script"); do
+        if command -v "$name" >/dev/null 2>&1 && [ ! -L "$INSTALL_DIR/$name" ]; then
+            echo -e "  ${RED}⚠ Warning: '$name' conflicts with system command. Skipping.${NC}"
         else
-            ln -sf "$target_path" "$INSTALL_DIR/$default_name"
-            echo -e "  ${GREEN}✔ Symlink created:${NC} ${YELLOW}$default_name${NC} ${CYAN}(original)${NC}"
+            ln -sf "$target_path" "$INSTALL_DIR/$name"
+            echo -e "  ${GREEN}✔ Symlink created:${NC} ${YELLOW}$name${NC}"
         fi
-    fi
+    done
 
     echo -e "\n${GREEN}Installation complete!${NC} ${YELLOW}$script_name${NC} is now available in your PATH."
     echo -e "Run '${BOLD}$found_name --help${NC}' to get started."
@@ -608,53 +497,26 @@ uninstall_single_script() {
 
     echo -e "${BLUE}>>> Uninstalling single script: ${YELLOW}$script_name${NC}"
 
-    # Load patterns and find the script
-    load_ignore_patterns "$debug_mode"
-    load_name_mappings "$debug_mode"
-    find_executable_scripts "$debug_mode"
+    load_catalog "$debug_mode"
 
-    # Find the matching script
-    local found_script=""
-    local found_name=""
-    for script_path in "${INCLUDED_FILES[@]}"; do
-        local cmd_name=$(get_command_name "$script_path")
-        local default_name=$(get_default_command_name "$script_path")
-
-        if [ "$cmd_name" = "$script_name" ] || [ "$default_name" = "$script_name" ]; then
-            found_script="$script_path"
-            found_name="$cmd_name"
-            break
-        fi
-    done
-
-    if [ -z "$found_script" ]; then
+    if ! find_script_by_name "$script_name"; then
         echo -e "${RED}✖ Script not found: $script_name${NC}"
         return 1
     fi
+    local found_script="$FOUND_SCRIPT" found_name="$FOUND_NAME"
 
     echo -e "${GREEN}✔ Found: ${CYAN}$found_name${NC} ${BLUE}(${found_script#$SCRIPT_DIR/})${NC}"
 
-    local default_name=$(get_default_command_name "$found_script")
-    local relative_path="${found_script#$SCRIPT_DIR/}"
-    local has_mapping="${NAME_MAPPINGS[$relative_path]:+1}"
-
-    # Remove main symlink
-    if [ -L "$INSTALL_DIR/$found_name" ]; then
-        rm "$INSTALL_DIR/$found_name"
-        echo -e "  ${RED}✖ Symlink removed:${NC} ${YELLOW}$found_name${NC}"
-    else
-        echo -e "  ${YELLOW}→ Symlink not found:${NC} ${YELLOW}$found_name${NC}"
-    fi
-
-    # Remove original name symlink if different
-    if [ -n "$has_mapping" ] && [ "$found_name" != "$default_name" ]; then
-        if [ -L "$INSTALL_DIR/$default_name" ]; then
-            rm "$INSTALL_DIR/$default_name"
-            echo -e "  ${RED}✖ Symlink removed:${NC} ${YELLOW}$default_name${NC} ${CYAN}(original)${NC}"
+    # The link of the command and the one of each alias
+    local name
+    for name in "$found_name" $(get_alias_names "$found_script"); do
+        if [ -L "$INSTALL_DIR/$name" ]; then
+            rm "$INSTALL_DIR/$name"
+            echo -e "  ${RED}✖ Symlink removed:${NC} ${YELLOW}$name${NC}"
         else
-            echo -e "  ${YELLOW}→ Symlink not found:${NC} ${YELLOW}$default_name${NC}"
+            echo -e "  ${YELLOW}→ Symlink not found:${NC} ${YELLOW}$name${NC}"
         fi
-    fi
+    done
 
     echo -e "\n${GREEN}Uninstallation complete!${NC} ${YELLOW}$script_name${NC} has been removed."
 }
@@ -687,15 +549,13 @@ install_scripts() {
     if [ "$debug_mode" = "true" ]; then
         echo -e "${BLUE}>>> Installing scripts with debug output${NC}"
     else
-        echo -e "${BLUE}>>> Installing executable scripts into: $SCRIPT_BASE_DIR and $INSTALL_DIR${NC}"
+        echo -e "${BLUE}>>> Installing the tools of the catalogue into: $SCRIPT_BASE_DIR and $INSTALL_DIR${NC}"
     fi
     
     mkdir -p "$SCRIPT_BASE_DIR"
 
     # Carica i pattern di esclusione, mappature e trova i file
-    load_ignore_patterns "$debug_mode"
-    load_name_mappings "$debug_mode"
-    find_executable_scripts "$debug_mode"
+    load_catalog "$debug_mode"
     
     if [ "$debug_mode" = "true" ]; then
         print_file_summary
@@ -715,44 +575,23 @@ install_scripts() {
     done < <(tool_directories)
     remove_stale_installation "$debug_mode"
     
-    # Crea i symlink per i file inclusi
+    # One link for the command of each tool and one for each of its aliases
+    local script_path name target_path
     for script_path in "${INCLUDED_FILES[@]}"; do
-        local script_name=$(get_command_name "$script_path")
-        local default_name=$(get_default_command_name "$script_path")
-        local target_path="$SCRIPT_BASE_DIR/${script_path#$SCRIPT_DIR/}"
-        local relative_path="${script_path#$SCRIPT_DIR/}"
-        local has_mapping="${NAME_MAPPINGS[$relative_path]:+1}"
-        
-        # Crea il symlink principale (mappato o di default)
-        # Controlla se esiste già un comando di sistema con lo stesso nome
-        if command -v "$script_name" >/dev/null 2>&1 && [ ! -L "$INSTALL_DIR/$script_name" ]; then
-            echo -e "  ${RED}⚠ Warning: '$script_name' conflicts with system command. Skipping.${NC}"
-        else
-            ln -sf "$target_path" "$INSTALL_DIR/$script_name"
-            if [ "$debug_mode" = "true" ]; then
-                if [ -n "$has_mapping" ]; then
-                    echo -e "  ${GREEN}✔ Symlink created:${NC} ${YELLOW}$script_name${NC} ${CYAN}(mapped)${NC} -> ${BLUE}$relative_path${NC}"
-                else
-                    echo -e "  ${GREEN}✔ Symlink created:${NC} ${YELLOW}$script_name${NC} -> ${BLUE}$relative_path${NC}"
-                fi
-            fi
-        fi
-        
-        # Se esiste una mappatura, crea anche il symlink con il nome originale (se diverso)
-        if [ -n "$has_mapping" ] && [ "$script_name" != "$default_name" ]; then
-            if command -v "$default_name" >/dev/null 2>&1 && [ ! -L "$INSTALL_DIR/$default_name" ]; then
-                if [ "$debug_mode" = "true" ]; then
-                    echo -e "  ${RED}⚠ Warning: '$default_name' conflicts with system command. Skipping original name.${NC}"
-                fi
+        target_path="$SCRIPT_BASE_DIR/${script_path#$SCRIPT_DIR/}"
+        for name in $(get_command_name "$script_path") $(get_alias_names "$script_path"); do
+            # A command of the system with the same name is left alone
+            if command -v "$name" >/dev/null 2>&1 && [ ! -L "$INSTALL_DIR/$name" ]; then
+                echo -e "  ${RED}⚠ Warning: '$name' conflicts with system command. Skipping.${NC}"
             else
-                ln -sf "$target_path" "$INSTALL_DIR/$default_name"
+                ln -sf "$target_path" "$INSTALL_DIR/$name"
                 if [ "$debug_mode" = "true" ]; then
-                    echo -e "  ${GREEN}✔ Symlink created:${NC} ${YELLOW}$default_name${NC} ${CYAN}(original)${NC} -> ${BLUE}$relative_path${NC}"
+                    echo -e "  ${GREEN}✔ Symlink created:${NC} ${YELLOW}$name${NC} -> ${BLUE}${script_path#$SCRIPT_DIR/}${NC}"
                 fi
             fi
-        fi
+        done
     done
-    
+
     # Auto-installa il manager script stesso
     install_self
     
@@ -795,48 +634,27 @@ uninstall_scripts() {
     fi
     
     # Carica i pattern di esclusione, mappature e trova i file
-    load_ignore_patterns "$debug_mode"
-    load_name_mappings "$debug_mode"
-    find_executable_scripts "$debug_mode"
+    load_catalog "$debug_mode"
     
     if [ "$debug_mode" = "true" ]; then
         print_file_summary
     fi
     
-    # Rimuovi i symlink per i file inclusi
+    # The link of the command of each tool and the one of each of its aliases
+    local script_path name
     for script_path in "${INCLUDED_FILES[@]}"; do
-        local script_name=$(get_command_name "$script_path")
-        local default_name=$(get_default_command_name "$script_path")
-        local relative_path="${script_path#$SCRIPT_DIR/}"
-        local has_mapping="${NAME_MAPPINGS[$relative_path]:+1}"
-        
-        # Rimuovi il symlink principale
-        if [ -L "$INSTALL_DIR/$script_name" ]; then
-            rm "$INSTALL_DIR/$script_name"
-            if [ "$debug_mode" = "true" ]; then
-                echo -e "  ${RED}✖ Symlink removed:${NC} ${YELLOW}$script_name${NC}"
-            fi
-        else
-            if [ "$debug_mode" = "true" ]; then
-                echo -e "  ${YELLOW}→ Symlink not found:${NC} ${YELLOW}$script_name${NC}. Skipping."
-            fi
-        fi
-        
-        # Rimuovi anche il symlink con nome originale se diverso
-        if [ -n "$has_mapping" ] && [ "$script_name" != "$default_name" ]; then
-            if [ -L "$INSTALL_DIR/$default_name" ]; then
-                rm "$INSTALL_DIR/$default_name"
+        for name in $(get_command_name "$script_path") $(get_alias_names "$script_path"); do
+            if [ -L "$INSTALL_DIR/$name" ]; then
+                rm "$INSTALL_DIR/$name"
                 if [ "$debug_mode" = "true" ]; then
-                    echo -e "  ${RED}✖ Symlink removed:${NC} ${YELLOW}$default_name${NC} ${CYAN}(original)${NC}"
+                    echo -e "  ${RED}✖ Symlink removed:${NC} ${YELLOW}$name${NC}"
                 fi
-            else
-                if [ "$debug_mode" = "true" ]; then
-                    echo -e "  ${YELLOW}→ Symlink not found:${NC} ${YELLOW}$default_name${NC} ${CYAN}(original)${NC}. Skipping."
-                fi
+            elif [ "$debug_mode" = "true" ]; then
+                echo -e "  ${YELLOW}→ Symlink not found:${NC} ${YELLOW}$name${NC}. Skipping."
             fi
-        fi
+        done
     done
-    
+
     # Rimuovi il symlink del manager script
     if [ -L "$INSTALL_DIR/$SCRIPT_NAME" ]; then
         rm "$INSTALL_DIR/$SCRIPT_NAME"
@@ -863,9 +681,7 @@ list_scripts() {
     fi
     
     # Carica i pattern di esclusione, mappature e trova i file
-    load_ignore_patterns "$debug_mode"
-    load_name_mappings "$debug_mode"
-    find_executable_scripts "$debug_mode"
+    load_catalog "$debug_mode"
     
     if [ "$debug_mode" = "true" ]; then
         print_file_summary
@@ -874,7 +690,7 @@ list_scripts() {
     echo -e "${BLUE}>>> Commands of this checkout, and whether they are installed:${NC}"
 
     if [ ${#INCLUDED_FILES[@]} -eq 0 ]; then
-        echo -e "  ${YELLOW}No executable scripts found.${NC}"
+        echo -e "  ${YELLOW}The catalogue lists no tool.${NC}"
         return
     fi
 
@@ -882,14 +698,13 @@ list_scripts() {
     local script_path script_name default_name relative_path state mark names
     while IFS= read -r script_path; do
         script_name=$(get_command_name "$script_path")
-        default_name=$(get_default_command_name "$script_path")
         relative_path="${script_path#$SCRIPT_DIR/}"
         names="$script_name"
         total_commands=$((total_commands + 1))
-        if [ "$script_name" != "$default_name" ]; then
-            names="$script_name, $default_name"
+        for default_name in $(get_alias_names "$script_path"); do
+            names="$names, $default_name"
             total_commands=$((total_commands + 1))
-        fi
+        done
         state=$(install_state "$script_path" "$script_name")
         case "$state" in
             installed) mark="${GREEN}✔ installed${NC}";      n_installed=$((n_installed + 1)) ;;
@@ -906,71 +721,28 @@ list_scripts() {
 
 # Funzione per stampare il riepilogo dei file in modalità debug
 print_file_summary() {
-    echo -e "\n${CYAN}=== FILE SUMMARY ===${NC}"
-    
-    echo -e "${GREEN}>>> INCLUDED FILES (${#INCLUDED_FILES[@]}):${NC}"
-    if [ ${#INCLUDED_FILES[@]} -eq 0 ]; then
-        echo -e "  ${YELLOW}No files included${NC}"
-    else
-        for file in "${INCLUDED_FILES[@]}"; do
-            echo -e "  ${GREEN}✔${NC} ${file#$SCRIPT_DIR/}"
-        done
-    fi
-    
-    echo -e "\n${RED}>>> EXCLUDED FILES (${#EXCLUDED_FILES[@]}):${NC}"
-    if [ ${#EXCLUDED_FILES[@]} -eq 0 ]; then
-        echo -e "  ${YELLOW}No files excluded${NC}"
-    else
-        for file in "${EXCLUDED_FILES[@]}"; do
-            if [ ! -x "$file" ]; then
-                echo -e "  ${YELLOW}⚠${NC} ${file#$SCRIPT_DIR/} ${YELLOW}(not executable)${NC}"
-            else
-                echo -e "  ${RED}✖${NC} ${file#$SCRIPT_DIR/} ${RED}(ignored pattern)${NC}"
-            fi
-        done
-    fi
+    echo -e "\n${CYAN}=== TOOLS OF THE CATALOGUE (${#INCLUDED_FILES[@]}) ===${NC}"
+    local file
+    for file in "${INCLUDED_FILES[@]}"; do
+        echo -e "  ${GREEN}✔${NC} ${file#$SCRIPT_DIR/}"
+    done
     echo -e "${CYAN}=====================${NC}\n"
 }
 
 # Funzione per debug completo
 debug_exclusions() {
-    echo -e "${BLUE}>>> Debug: Complete analysis${NC}"
-    load_ignore_patterns "true"
-    load_name_mappings "true"
-    find_executable_scripts "true"
-    print_file_summary
-    
-    if [ ${#NAME_MAPPINGS[@]} -gt 0 ]; then
-        echo -e "${CYAN}>>> NAME MAPPINGS:${NC}"
-        for file_path in "${!NAME_MAPPINGS[@]}"; do
-            echo -e "  ${BLUE}$file_path${NC} -> ${YELLOW}${NAME_MAPPINGS[$file_path]}${NC}"
-        done
-        echo ""
-    fi
-    
-    echo -e "${CYAN}>>> Pattern Testing Examples:${NC}"
-    test_patterns=(
-        "vm_my_script/*"
-        "vm_my_script/my_script.sh"
-        "*/test.sh"
-        "chroot/old_scripts/*"
-    )
-    
-    for pattern in "${test_patterns[@]}"; do
-        echo -e "${BLUE}Pattern: $pattern${NC}"
-        echo -e "  Would match files like:"
-        case "$pattern" in
-            *"/*")
-                echo -e "    ${YELLOW}→ All files in directory: ${pattern%/*}/${NC}"
-                ;;
-            *"/")
-                echo -e "    ${YELLOW}→ All files in directory: $pattern${NC}"
-                ;;
-            *)
-                echo -e "    ${YELLOW}→ Exact file: $pattern${NC}"
-                ;;
-        esac
-    done
+    echo -e "${BLUE}>>> Debug: the catalogue as it is read ($CATALOG_FILE)${NC}"
+    load_catalog "true"
+    echo ""
+    echo -e "${CYAN}>>> Scripts with a PKG_NAME header that the catalogue does not list:${NC}"
+    local script_path orphans=0
+    while IFS= read -r script_path; do
+        if [ -z "${CATALOG_COMMAND[${script_path#$SCRIPT_DIR/}]:-}" ]; then
+            echo -e "  ${YELLOW}⚠${NC} ${script_path#$SCRIPT_DIR/}"
+            orphans=$((orphans + 1))
+        fi
+    done < <(grep -rlE --include='*.sh' --exclude-dir=.git --exclude-dir=packages '^# PKG_NAME:' "$SCRIPT_DIR" | sort)
+    [ "$orphans" -eq 0 ] && echo -e "  ${GREEN}none${NC}"
 }
 
 update_scripts() {
@@ -1010,33 +782,16 @@ publish_specific_script() {
     echo ""
 
     # Carica gli script disponibili
-    load_ignore_patterns
-    load_name_mappings
-    find_executable_scripts
+    load_catalog
 
     if [ ${#INCLUDED_FILES[@]} -eq 0 ]; then
-        echo -e "${RED}No executable scripts found.${NC}"
+        echo -e "${RED}The catalogue lists no tool.${NC}"
         return 1
     fi
 
-    # Cerca lo script che corrisponde al nome
-    local found_script=""
-    local found_name=""
-
-    for script_path in "${INCLUDED_FILES[@]}"; do
-        local cmd_name=$(get_command_name "$script_path")
-        local base_name=$(basename "$script_path" .sh)
-
-        # Cerca corrispondenza esatta o parziale
-        if [ "$cmd_name" = "$script_name" ] || \
-           [ "$base_name" = "$script_name" ] || \
-           [ "$base_name" = "${script_name}.sh" ] || \
-           [[ "$script_path" == *"$script_name"* ]]; then
-            found_script="$script_path"
-            found_name="$cmd_name"
-            break
-        fi
-    done
+    # Exact match on command or alias: a partial match could publish another tool
+    find_script_by_name "$script_name"
+    local found_script="$FOUND_SCRIPT" found_name="$FOUND_NAME"
 
     if [ -z "$found_script" ]; then
         echo -e "${RED}✖ Script not found: $script_name${NC}"
@@ -1092,28 +847,15 @@ build_specific_script() {
         return 1
     fi
 
-    load_ignore_patterns
-    load_name_mappings
-    find_executable_scripts
+    load_catalog
 
     if [ ${#INCLUDED_FILES[@]} -eq 0 ]; then
-        echo -e "${RED}No executable scripts found.${NC}" >&2
+        echo -e "${RED}The catalogue lists no tool.${NC}" >&2
         return 1
     fi
 
-    local found_script=""
-    local found_name=""
-    for script_path in "${INCLUDED_FILES[@]}"; do
-        local cmd_name=$(get_command_name "$script_path")
-        local base_name=$(basename "$script_path" .sh)
-        if [ "$cmd_name" = "$script_name" ] || \
-           [ "$base_name" = "$script_name" ] || \
-           [ "$base_name" = "${script_name}.sh" ]; then
-            found_script="$script_path"
-            found_name="$cmd_name"
-            break
-        fi
-    done
+    find_script_by_name "$script_name"
+    local found_script="$FOUND_SCRIPT" found_name="$FOUND_NAME"
 
     if [ -z "$found_script" ]; then
         echo -e "${RED}✖ Script not found: $script_name${NC}" >&2
@@ -1192,12 +934,10 @@ publish_all_scripts() {
     echo ""
 
     # Carica gli script disponibili
-    load_ignore_patterns
-    load_name_mappings
-    find_executable_scripts
+    load_catalog
 
     if [ ${#INCLUDED_FILES[@]} -eq 0 ]; then
-        echo -e "${RED}No executable scripts found.${NC}"
+        echo -e "${RED}The catalogue lists no tool.${NC}"
         return 1
     fi
 
@@ -1242,12 +982,10 @@ publish_selected_scripts() {
     echo ""
 
     # Carica gli script disponibili
-    load_ignore_patterns
-    load_name_mappings
-    find_executable_scripts
+    load_catalog
 
     if [ ${#INCLUDED_FILES[@]} -eq 0 ]; then
-        echo -e "${RED}No executable scripts found.${NC}"
+        echo -e "${RED}The catalogue lists no tool.${NC}"
         return 1
     fi
 
@@ -1948,26 +1686,15 @@ run_script_direct() {
     local args="$@"
     
     # Carica i dati degli script
-    load_ignore_patterns
-    load_name_mappings
-    find_executable_scripts
+    load_catalog
     
     if [ ${#INCLUDED_FILES[@]} -eq 0 ]; then
-        echo -e "${RED}No executable scripts found.${NC}"
+        echo -e "${RED}The catalogue lists no tool.${NC}"
         return 1
     fi
     
-    # Cerca lo script per nome
-    local found_script=""
-    for script_path in "${INCLUDED_FILES[@]}"; do
-        local script_name=$(get_command_name "$script_path")
-        local default_name=$(get_default_command_name "$script_path")
-        
-        if [ "$script_name" = "$target_name" ] || [ "$default_name" = "$target_name" ]; then
-            found_script="$script_path"
-            break
-        fi
-    done
+    find_script_by_name "$target_name"
+    local found_script="$FOUND_SCRIPT"
     
     if [ -n "$found_script" ]; then
         echo -e "${GREEN}Running: ${BOLD}$target_name${NC}"
@@ -2048,21 +1775,12 @@ show_help() {
     echo "  $SCRIPT_NAME unpublish vm-iso-manager  # Auto-remove vm-iso-manager from remote"
     echo "  $SCRIPT_NAME unpublish pkg1 pkg2   # Auto-remove multiple packages"
     echo ""
-    echo -e "${CYAN}FILE SELECTION RULES:${NC}"
-    echo "  • Only executable .sh files in subdirectories are included"
-    echo "  • Exclusions are defined in .manzoloignore in the script root"
-    echo "  • Custom names are defined in .manzolomap in the script root"
-    echo "  • When a mapping exists, BOTH the mapped name AND original name are created"
-    echo ""
-    echo -e "${CYAN}PATTERN EXAMPLES (.manzoloignore):${NC}"
-    echo "    - 'vm_my_script/*' excludes all files in vm_my_script/"
-    echo "    - 'vm_my_script/my_script.sh' excludes specific file"
-    echo "    - Lines starting with # are comments"
-    echo ""
-    echo -e "${CYAN}MAPPING EXAMPLES (.manzolomap):${NC}"
-    echo "    - 'vm_my_script/myscript.sh#manzolo_script' maps to 'manzolo_script'"
-    echo "    - 'utils/backup.sh#backup_tool' maps to 'backup_tool'"
-    echo "    - Creates both 'manzolo_script' AND 'myscript' symlinks"
+    echo -e "${CYAN}WHICH SCRIPTS ARE TOOLS:${NC}"
+    echo "  • catalog.tsv, in the root of the checkout, has one row per tool:"
+    echo "      command  script  aliases  modules  ci"
+    echo "  • A script that is not in the catalogue is not installed, listed or built"
+    echo "  • The command and each alias get a link in $INSTALL_DIR"
+    echo "  • SCRIPT arguments match a command or an alias exactly"
 }
 
 # Esegui la funzione principale con tutti gli argomenti

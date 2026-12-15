@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Emit the list of mapped commands from .manzolomap as a JSON array.
+# Emit the commands that catalog.tsv marks ci=pkg, as a JSON array.
 #
 # Used by the CI `discover` job to build the matrix of per-package smoke
 # jobs. Also runnable locally for debugging:
@@ -11,18 +11,15 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-MAP="$REPO_ROOT/.manzolomap"
+names=()
+while IFS=$'\t' read -r command _; do
+  names+=("$command")
+done < <(bash "$REPO_ROOT/.github/scripts/check-catalog.sh" --list pkg)
 
-if [[ ! -f "$MAP" ]]; then
-  echo "Error: .manzolomap not found at $MAP" >&2
+if [[ ${#names[@]} -eq 0 ]]; then
+  echo "Error: catalog.tsv has no ci=pkg row" >&2
   exit 1
 fi
-
-names=()
-while IFS= read -r line; do
-  [[ -z "$line" || "$line" == \#* ]] && continue
-  names+=("${line#*#}")
-done < "$MAP"
 
 # Compose JSON array without external deps
 json="["

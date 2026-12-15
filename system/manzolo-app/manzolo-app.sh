@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: manzolo-app
-# PKG_VERSION: 1.0.0
+# PKG_VERSION: 1.1.0
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -20,7 +20,7 @@
 
 set -u
 
-VERSION="1.0.0"
+VERSION="1.1.0"
 INSTALL_DIR="/usr/local/bin"
 
 # ---- colors -------------------------------------------------------------
@@ -69,7 +69,7 @@ EOF
 
 # ---- repository discovery ----------------------------------------------
 is_repo_root() {
-    [ -f "$1/manage_scripts.sh" ] && [ -f "$1/.manzolomap" ]
+    [ -f "$1/manage_scripts.sh" ] && [ -f "$1/catalog.tsv" ]
 }
 
 find_repo_upwards() {
@@ -175,45 +175,8 @@ REPO="$(detect_repo)" || {
     exit 1
 }
 
-IGNORE_FILE="$REPO/.manzoloignore"
-MAP_FILE="$REPO/.manzolomap"
-
-# ---- load .manzoloignore patterns --------------------------------------
-IGNORE_PATTERNS=()
-if [ -f "$IGNORE_FILE" ]; then
-    while IFS= read -r line; do
-        line="${line#"${line%%[![:space:]]*}"}"
-        line="${line%"${line##*[![:space:]]}"}"
-        [ -n "$line" ] || continue
-        case "$line" in \#*) continue ;; esac
-        IGNORE_PATTERNS+=("$line")
-    done < "$IGNORE_FILE"
-fi
-
-is_excluded() {
-    local rel="$1" pat
-    for pat in "${IGNORE_PATTERNS[@]}"; do
-        # shellcheck disable=SC2053
-        [[ "$rel" == $pat ]] && return 0
-    done
-    return 1
-}
-
-# ---- load .manzolomap mappings -----------------------------------------
-declare -A NAME_MAP=()
-if [ -f "$MAP_FILE" ]; then
-    while IFS= read -r line; do
-        line="${line#"${line%%[![:space:]]*}"}"
-        line="${line%"${line##*[![:space:]]}"}"
-        [ -n "$line" ] || continue
-        case "$line" in \#*) continue ;; esac
-        if [[ "$line" == *#* ]]; then
-            NAME_MAP["${line%%#*}"]="${line#*#}"
-        fi
-    done < "$MAP_FILE"
-fi
-
-# ---- scan scripts -------------------------------------------------------
+# ---- read the catalogue: one row per tool -------------------------------
+# (command, script, aliases, modules, ci: the same file manage_scripts.sh installs from)
 ROWS=()
 TOTAL=0 N_INSTALLED=0 N_MISSING=0 N_SHOWN=0
 MAX_NAME=10
@@ -221,15 +184,15 @@ MAX_NAME=10
 search_lc=""
 [ -n "$SEARCH" ] && search_lc="${SEARCH,,}"
 
-while IFS= read -r file; do
-    rel="${file#"$REPO"/}"
-    [[ "$rel" == */* ]] || continue          # skip repo-root files
-    [ -x "$file" ] || continue               # match installer: executable only
-    is_excluded "$rel" && continue
+while read -r name rel aliases _modules _ci _rest; do
+    [ -n "$name" ] || continue
+    case "$name" in \#*) continue ;; esac
+    file="$REPO/$rel"
+    [ -f "$file" ] || continue
 
     category="${rel%%/*}"
-    base="$(basename "$file" .sh)"
-    name="${NAME_MAP[$rel]:-$base}"
+    [ "$aliases" = "-" ] && aliases=""
+    aliases="${aliases//,/ }"
 
     repo_ver="$(pkg_field "$file" VERSION)"
     desc="$(pkg_field "$file" DESCRIPTION)"
@@ -237,7 +200,7 @@ while IFS= read -r file; do
 
     # install status
     inst_bin=""
-    for cand in "$name" "$base"; do
+    for cand in "$name" $aliases; do
         if [ -e "$INSTALL_DIR/$cand" ] || [ -L "$INSTALL_DIR/$cand" ]; then
             inst_bin="$INSTALL_DIR/$cand"
             break
@@ -276,8 +239,8 @@ while IFS= read -r file; do
     N_SHOWN=$((N_SHOWN + 1))
     # Placeholders for possibly-empty fields: IFS=tab read collapses adjacent
     # tabs, so no inner field may be empty. desc (last) is always non-empty.
-    ROWS+=("${category}"$'\t'"${name}"$'\t'"${state}"$'\t'"${repo_ver:-?}"$'\t'"${base}"$'\t'"${inst_ver:--}"$'\t'"${desc}")
-done < <(find "$REPO" -type d -name .git -prune -o -type f -name '*.sh' -print)
+    ROWS+=("${category}"$'\t'"${name}"$'\t'"${state}"$'\t'"${repo_ver:-?}"$'\t'"${aliases:--}"$'\t'"${inst_ver:--}"$'\t'"${desc}")
+done < "$REPO/catalog.tsv"
 
 # ---- render -------------------------------------------------------------
 echo
@@ -307,7 +270,7 @@ while IFS=$'\t' read -r category name state repo_ver base inst_ver desc; do
     esac
 
     note=""
-    [ "$name" != "$base" ] && note=" ${C_DIM}(alias: ${base})${C_NC}"
+    [ "$base" != "-" ] && note=" ${C_DIM}(alias: ${base})${C_NC}"
     [ "$state" = "outdated" ] && note="${note} ${C_YELLOW}[installed ${inst_ver}]${C_NC}"
 
     ver_disp="${repo_ver:-?}"

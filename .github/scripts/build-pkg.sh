@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Build the .deb for a single mapped package and print its path.
+# Build the .deb for one command of catalog.tsv and print its path.
 #
 # Usage: bash .github/scripts/build-pkg.sh <pkg-name>
 #
 # Wraps `./manage_scripts.sh build <pkg>` and parses the
 # `✔ Built: /abs/path/foo.deb` line from its output, because the .deb
 # filename uses PKG_NAME (from the script header) which may differ from
-# the mapped command name (e.g. `mcleaner` builds `manzolo-cleaner_*.deb`).
+# the command name (e.g. `mcleaner` builds `manzolo-cleaner_*.deb`).
 set -euo pipefail
 
 PKG="${1:-}"

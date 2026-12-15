@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the smoke test for a single mapped package.
+# Run the smoke test for a single ci=pkg command of catalog.tsv.
 #
 # Usage: bash .github/scripts/smoke-test-pkg.sh <pkg-name>
 #

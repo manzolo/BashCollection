@@ -1,0 +1,59 @@
+# BashCollection catalogue: one row per tool. Read by manage_scripts.sh (install, list,
+# run, build, publish), by manzolo-app and by the CI. A script that is not here is not a tool.
+#
+# command   the name the tool is installed under
+# script    its entry point, from the root of the repository
+# aliases   other names it is installed under, comma separated; - for none
+# modules   the directory of the files it sources, from the root; - for none
+# ci        pkg   ShellCheck, then .deb built, installed and smoke-tested (.github/smoke-tests.yaml)
+#           lint  ShellCheck only
+#           -     syntax and PKG_* header only: not yet clean for ShellCheck -S warning
+#
+# Columns are separated by tabs or spaces; no value contains a space.
+# Checked by .github/scripts/check-catalog.sh.
+#
+# command	script	aliases	modules	ci
+backup-qemu-vms	backup/backup-qemu-vms.sh	-	-	lint
+mbackup	backup/manzolo-backup-home.sh	manzolo-backup-home	backup/manzolo-backup-home	pkg
+compose-stack-manager	containers/compose-stack-manager.sh	-	containers/compose-stack-manager	pkg
+docker-manager	containers/docker-manager.sh	-	-	-
+update-docker-compose	containers/update-docker-compose.sh	-	-	-
+code2one	dev-tools/code2one/code2one.sh	-	-	-
+one2code	dev-tools/code2one/one2code.sh	-	-	lint
+dmarc-report	dev-tools/email/dmarc-report.sh	-	-	pkg
+email-domain-check	dev-tools/email/email-domain-check.sh	-	-	pkg
+firefox-session-recover	dev-tools/firefox/firefox-session-recover.sh	-	-	pkg
+git-info	dev-tools/git-info/git-info.sh	-	-	-
+ollama-claude	dev-tools/ollama-tools/ollama-claude.sh	-	-	pkg
+ollama-codex	dev-tools/ollama-tools/ollama-codex.sh	-	-	pkg
+openrouter-claude	dev-tools/ollama-tools/openrouter-claude.sh	-	-	pkg
+pi-boot	dev-tools/raspbian/pi-boot.sh	-	-	-
+pi-emulate	dev-tools/raspbian/pi-emulate.sh	-	dev-tools/raspbian/pi-emulate	-
+check-disks	disk/check-disk/check-disks.sh	-	-	lint
+luks-manager	disk/crypt/luks-manager.sh	-	-	-
+manzolo-disk-clone	disk/disk-cloner/manzolo-disk-clone.sh	-	disk/disk-cloner/manzolo-disk-clone	-
+disk-usage	disk/disk-usage/disk-usage.sh	-	disk/disk-usage/disk-usage	pkg
+ubuntu-usb-installer	disk/ubuntu-usb-installer/ubuntu-usb-installer.sh	-	-	-
+usb-inspector	disk/usb/usb-inspector.sh	-	disk/usb/usb-inspector	-
+dns-info	network/dns/dns-info.sh	-	-	-
+network-viewer	network/network-viewer.sh	-	network/network-viewer	pkg
+share-manager	network/share-manager/share-manager.sh	-	network/share-manager/share-manager	pkg
+ssh-manager	network/ssh-manager/ssh-manager.sh	-	network/ssh-manager/ssh-manager	pkg
+wp-management	network/wordpress/wp-management.sh	-	-	-
+mcleaner	system/cleaner/manzolo-cleaner.sh	manzolo-cleaner	system/cleaner/manzolo-cleaner	pkg
+gnome-backup	system/gnome/gnome-backup.sh	-	-	-
+manzolo-app	system/manzolo-app/manzolo-app.sh	-	-	pkg
+nvidia-manager	system/nvidia/nvidia-manager.sh	-	system/nvidia/nvidia-manager	pkg
+server-monitor	system/server-monitor/server-monitor.sh	-	-	-
+systemd-manager	system/systemd/systemd-manager.sh	-	-	lint
+manzolo-process-monitor	system/system-tools/mprocmon.sh	mprocmon	system/system-tools/mprocmon	pkg
+manzolo-firewall	system/ufw/mfirewall.sh	mfirewall	system/ufw/mfirewall	pkg
+mchroot	vm/chroot/manzolo-chroot.sh	manzolo-chroot	vm/chroot/manzolo-chroot	pkg
+compress-qemu-hd	vm/compress-qemu-hd.sh	-	-	-
+usb-boot-test	vm/ventoy/ventoy-usb-test.sh	ventoy-usb-test	vm/ventoy/usb-boot-test	pkg
+vm-clone	vm/vm-clone.sh	-	-	-
+vm-create-disk	vm/vm-create-disk.sh	-	vm/vm-create-disk	-
+vm-disk-manager	vm/vm-disk-manager.sh	-	vm/vm-disk-manager	-
+vm-helper	vm/vm-helper.sh	-	-	-
+vm-iso-manager	vm/vm-iso-manager.sh	-	vm/vm-iso-manager	-
+vm-try	vm/vm-try.sh	-	-	-

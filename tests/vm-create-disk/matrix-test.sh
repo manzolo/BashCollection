@@ -1,18 +1,7 @@
 #!/bin/bash
-# PKG_NAME: vm-create-disk-test
-# PKG_VERSION: 1.0.0
-# PKG_SECTION: utils
-# PKG_PRIORITY: optional
-# PKG_ARCHITECTURE: all
-# PKG_DEPENDS: bash (>= 4.0), qemu-utils, sudo
-# PKG_MAINTAINER: Manzolo <manzolo@libero.it>
-# PKG_DESCRIPTION: Test suite for vm-create-disk
-# PKG_LONG_DESCRIPTION: Generates multiple disk configurations, runs
-#  vm-create-disk, and validates image creation and inspection workflows.
-# PKG_HOMEPAGE: https://github.com/manzolo/BashCollection
-
-# Test script for vm_create_disk
-# Generates a matrix of disk configurations, creates disks, verifies with --info, and logs file size
+# vm-create-disk: a matrix of disk configurations, each one created, read back with --info
+# and --reverse, and measured. Needs the installed command (or VM_CREATE_DISK=/path/to/it),
+# qemu-utils and sudo: it creates real images through NBD, so it is run by hand, not by the CI.
 # All output is logged to vm_create_disk_test.log in the current directory
 
 # --- Configuration ---
@@ -22,8 +11,8 @@ DEBUG=${DEBUG:-false}
 # Directory to store config files and disks
 TEST_DIR="test_disks"
 
-# Path to the main script (installed in system PATH)
-SCRIPT_PATH="vm_create_disk"
+# The command under test: the installed one, or the path given in VM_CREATE_DISK
+SCRIPT_PATH="${VM_CREATE_DISK:-vm-create-disk}"
 
 # Log file in the current working directory
 LOG_FILE="$(pwd)/vm_create_disk_test.log"

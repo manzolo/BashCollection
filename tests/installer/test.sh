@@ -27,8 +27,7 @@ printf '#!/bin/bash\necho a test\n' > "$R/tests/t.sh"
 printf '#!/bin/bash\necho a helper\n' > "$R/docs/video/helper.sh"
 echo deb > "$R/packages/x_1.0_all.deb"; echo history > "$R/.git/config"
 chmod +x "$R/toolsA/alpha.sh" "$R/toolsB/beta.sh" "$R/tests/t.sh" "$R/docs/video/helper.sh"
-printf 'tests/*\ndocs/*\n' > "$R/.manzoloignore"
-echo 'toolsB/beta.sh#b-tool' > "$R/.manzolomap"
+printf 'alpha\ttoolsA/alpha.sh\t-\ttoolsA/alpha\t-\nb-tool\ttoolsB/beta.sh\tbeta\t-\t-\n' > "$R/catalog.tsv"
 
 run() { BASHCOLLECTION_BIN_DIR="$BIN" BASHCOLLECTION_SHARE_DIR="$SHARE" bash "$R/$1" "${@:2}" 2>&1 | sed 's/\x1b\[[0-9;]*m//g'; }
 
@@ -40,14 +39,14 @@ ln -s /bin/true "$BIN/foreign-link"; echo mine > "$BIN/foreign-file"
 out=$(run manage_scripts.sh install)
 check "installs the two directories of the tools and nothing else" '[ "$(ls -A "$SHARE" | sort | tr "\n" " ")" = "toolsA toolsB " ]'
 check "the command runs from the installed copy, with its module" '[ "$("$BIN/alpha")" = "alpha says one" ] && [ "$(readlink "$BIN/alpha")" = "$SHARE/toolsA/alpha.sh" ]'
-check "mapped and original name both linked" '[ "$("$BIN/b-tool")" = beta ] && [ "$("$BIN/beta")" = beta ]'
-check "no command for the ignored scripts" '[ ! -e "$BIN/t" ] && [ ! -e "$BIN/helper" ] && [ ! -L "$BIN/helper" ]'
+check "command and alias both linked" '[ "$("$BIN/b-tool")" = beta ] && [ "$("$BIN/beta")" = beta ]'
+check "no command for the scripts outside the catalogue" '[ ! -e "$BIN/t" ] && [ ! -e "$BIN/helper" ] && [ ! -L "$BIN/helper" ]'
 check "foreign link and file left alone" '[ "$(readlink "$BIN/foreign-link")" = /bin/true ] && [ "$(cat "$BIN/foreign-file")" = mine ]'
 check "the manager installs itself under its real name" '[ "$(readlink "$BIN/manage_scripts")" = "$R/manage_scripts.sh" ]'
 
 out=$(run manage_scripts.sh list)
 check "list: everything installed" 'grep -q "2 installed, 0 installed but different from this checkout, 0 not installed" <<<"$out"'
-check "list: the ignored scripts are not commands" '! grep -q "helper\|tests/t.sh" <<<"$out"'
+check "list: the scripts outside the catalogue are not commands" '! grep -q "helper\|tests/t.sh" <<<"$out"'
 
 echo 'word() { echo two; }' > "$R/toolsA/alpha/mod.sh"; rm "$R/toolsA/alpha/old.sh"
 out=$(run manage_scripts.sh list)
@@ -55,7 +54,7 @@ check "list: a changed module makes its tool 'differs'" 'grep "alpha " <<<"$out"
 run menage_scripts.sh install >/dev/null
 check "reinstall (old file name of the manager): new content, removed file gone" '[ "$("$BIN/alpha")" = "alpha says two" ] && [ ! -e "$SHARE/toolsA/alpha/old.sh" ]'
 
-rm -rf "$R/toolsB"
+rm -rf "$R/toolsB"; sed -i '/^b-tool/d' "$R/catalog.tsv"
 out=$(run manage_scripts.sh install)
 check "a tool removed upstream: its directory and both its commands go" '[ ! -e "$SHARE/toolsB" ] && [ ! -L "$BIN/b-tool" ] && [ ! -L "$BIN/beta" ] && [ -L "$BIN/alpha" ]'
 out=$(run manage_scripts.sh list)
