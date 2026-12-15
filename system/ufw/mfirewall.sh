@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: mfirewall
-# PKG_VERSION: 1.3.0
+# PKG_VERSION: 1.3.1
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -31,7 +31,7 @@ LANG=C
 LC_ALL=C
 
 # =================== CONFIGURATION ===================
-readonly SCRIPT_VERSION="1.3.0"
+readonly SCRIPT_VERSION="1.3.1"
 # shellcheck disable=SC2034
 readonly SCRIPT_NAME="Manzolo UFW Manager"
 # shellcheck disable=SC2034  # consumed by sourced modules

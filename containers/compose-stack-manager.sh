@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: compose-stack-manager
-# PKG_VERSION: 1.1.0
+# PKG_VERSION: 1.1.1
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -12,7 +12,7 @@
 set -uo pipefail
 
 # shellcheck disable=SC2034  # consumed by sourced modules
-readonly VERSION="1.1.0"
+readonly VERSION="1.1.1"
 SCRIPT_NAME="$(basename "$0")"
 # shellcheck disable=SC2034  # consumed by sourced modules
 readonly SCRIPT_NAME

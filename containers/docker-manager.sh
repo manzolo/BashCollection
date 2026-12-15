@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: docker-manager
-# PKG_VERSION: 2.5.1
+# PKG_VERSION: 2.5.2
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -1370,7 +1370,7 @@ show_banner() {
     echo "╔══════════════════════════════════════════════════════════════════════════════╗"
     echo "║                               DOCKER MANAGER                                 ║"
     echo "║                            Docker Management Script                          ║"
-    echo "║                                   v2.5.1                                     ║"
+    echo "║                                   v2.5.2                                     ║"
     echo "╚══════════════════════════════════════════════════════════════════════════════╝"
     echo -e "${NC}"
     echo

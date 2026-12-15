@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: ollama-claude
-# PKG_VERSION: 1.2.0
+# PKG_VERSION: 1.2.1
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -27,7 +27,7 @@ set -euo pipefail
 # ollama-claude — wrapper for Claude CLI that uses an Ollama server backend
 # ---------------------------------------------------------------------------
 
-readonly VERSION="1.2.0"
+readonly VERSION="1.2.1"
 
 # --- Config file -----------------------------------------------------------
 CONFIG_DIR="$HOME/.config/manzolo/ollama-claude"

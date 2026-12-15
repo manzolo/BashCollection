@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: vm-clone
-# PKG_VERSION: 1.5.0
+# PKG_VERSION: 1.5.1
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all

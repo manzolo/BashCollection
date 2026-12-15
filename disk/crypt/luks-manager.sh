@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PKG_NAME: luks-manager
-# PKG_VERSION: 2.0.0
+# PKG_VERSION: 2.0.1
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all

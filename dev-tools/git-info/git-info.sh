@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PKG_NAME: git-info
-# PKG_VERSION: 2.4.0
+# PKG_VERSION: 2.4.1
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all

@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: ollama-codex
-# PKG_VERSION: 1.0.1
+# PKG_VERSION: 1.0.2
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -25,7 +25,7 @@ set -euo pipefail
 # ollama-codex — wrapper for Codex CLI that uses an Ollama server backend
 # ---------------------------------------------------------------------------
 
-readonly VERSION="1.0.1"
+readonly VERSION="1.0.2"
 
 # --- Config file -----------------------------------------------------------
 CONFIG_DIR="$HOME/.config/manzolo/ollama-codex"

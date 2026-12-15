@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: one2code
-# PKG_VERSION: 1.0.0
+# PKG_VERSION: 1.0.1
 # PKG_SECTION: devel
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all

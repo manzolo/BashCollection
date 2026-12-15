@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PKG_NAME: pi-boot
-# PKG_VERSION: 1.6.0
+# PKG_VERSION: 1.6.1
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all

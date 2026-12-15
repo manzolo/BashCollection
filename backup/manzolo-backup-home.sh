@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: manzolo-backup-home
-# PKG_VERSION: 2.2.0
+# PKG_VERSION: 2.2.1
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -60,7 +60,7 @@ SCRIPT_NAME="$(basename "$0")"
 # shellcheck disable=SC2034  # consumed by sourced modules
 declare -r SCRIPT_NAME
 # shellcheck disable=SC2034  # consumed by sourced modules
-declare -r SCRIPT_VERSION="2.2.0"
+declare -r SCRIPT_VERSION="2.2.1"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 declare -r SCRIPT_DIR
 # shellcheck disable=SC2034  # consumed by sourced modules

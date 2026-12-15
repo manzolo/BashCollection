@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: mprocmon
-# PKG_VERSION: 2.1.0
+# PKG_VERSION: 2.1.1
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -33,7 +33,7 @@ set -euo pipefail  # Exit on error, undefined vars, pipe failures
 # Global configuration
 SCRIPT_NAME="$(basename "$0")"
 readonly SCRIPT_NAME
-readonly SCRIPT_VERSION="2.1.0"
+readonly SCRIPT_VERSION="2.1.1"
 readonly LOG_DIR="/tmp/${SCRIPT_NAME%.*}_logs"
 LOG_FILE="${LOG_DIR}/monitor_$(date +%Y%m%d_%H%M%S).log"
 # shellcheck disable=SC2034  # consumed by sourced modules

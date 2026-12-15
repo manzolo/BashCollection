@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: usb-inspector
-# PKG_VERSION: 5.0.4
+# PKG_VERSION: 5.0.5
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -21,7 +21,7 @@
 #  - SMART data reading for storage devices
 # PKG_HOMEPAGE: https://github.com/manzolo/BashCollection
 
-# USB Inspector v5.0.4
+# USB Inspector v5.0.5
 # Script to correctly identify USB disks and adapters with performance
 # Enhanced visual output with beautiful tables and colors
 # Now with HTML report generation capability
@@ -67,7 +67,7 @@ for arg in "$@"; do
             shift
             ;;
         --help|-h)
-            echo "USB Inspector v5.0.4"
+            echo "USB Inspector v5.0.5"
             echo "Usage: $0 [OPTIONS]"
             echo ""
             echo "Options:"
@@ -432,7 +432,7 @@ START_TIME=$(date +%s)
 if [ $HTML_MODE -eq 0 ]; then
     clear
     echo ""
-    draw_header_box "USB INSPECTOR v5.0.4"
+    draw_header_box "USB INSPECTOR v5.0.5"
     echo ""
     
     if [ "$EUID" -ne 0 ]; then

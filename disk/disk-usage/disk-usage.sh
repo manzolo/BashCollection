@@ -1,7 +1,7 @@
 #!/bin/bash
 # shellcheck disable=SC2034  # globals here are consumed by the sourced modules
 # PKG_NAME: disk-usage
-# PKG_VERSION: 2.5.0
+# PKG_VERSION: 2.5.1
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all

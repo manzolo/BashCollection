@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: update-docker-compose
-# PKG_VERSION: 1.0.1
+# PKG_VERSION: 1.0.2
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all

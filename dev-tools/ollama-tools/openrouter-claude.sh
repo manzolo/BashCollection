@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: openrouter-claude
-# PKG_VERSION: 1.0.2
+# PKG_VERSION: 1.0.3
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -26,7 +26,7 @@ set -euo pipefail
 # openrouter-claude — wrapper for Claude CLI that uses an OpenRouter backend
 # ---------------------------------------------------------------------------
 
-readonly VERSION="1.0.2"
+readonly VERSION="1.0.3"
 
 # OpenRouter API endpoints (not user-configurable)
 readonly OPENROUTER_BASE_URL="https://openrouter.ai/api"

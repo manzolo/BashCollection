@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: dmarc-report
-# PKG_VERSION: 1.0.5
+# PKG_VERSION: 1.0.6
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
