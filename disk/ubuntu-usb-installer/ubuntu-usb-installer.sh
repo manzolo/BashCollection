@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: ubuntu-usb-installer
-# PKG_VERSION: 2.0.2
+# PKG_VERSION: 2.0.3
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -48,6 +48,8 @@ INSTALL_DESKTOP=false
 OPERATION_MODE=""  # full, test, chroot
 MOUNT_POINT="/mnt/usb-install"
 MOUNTED_BY_US=false  # cleanup unmounts only what this run mounted
+WORK_DIR=""          # private directory of this run, for the scripts copied into the chroot
+CHROOT_LOG="${XDG_STATE_HOME:-$HOME/.local/state}/ubuntu-usb-installer/chroot_config.log"
 
 # Function to print colored output
 print_status() {
@@ -66,6 +68,14 @@ print_error() {
 die() {
     print_error "$1"
     exit 1
+}
+
+# The scripts that will run as root in the chroot are written in a directory only this user can
+# reach: a fixed name in /tmp can be prepared by anyone on the computer
+make_work_dir() {
+    [ -n "$WORK_DIR" ] && return 0
+    WORK_DIR=$(mktemp -d) || die "Could not create a temporary directory"
+    mkdir -p "$(dirname "$CHROOT_LOG")" || die "Could not create $(dirname "$CHROOT_LOG")"
 }
 
 print_cyan() {
@@ -457,7 +467,8 @@ configure_system() {
     LOCALE_BASE=$(echo "$HOST_LOCALE" | cut -d_ -f1)  # e.g., it_IT.UTF-8 -> it
     
     # Create configuration script
-    cat > /tmp/chroot_config.sh << 'CHROOT_SCRIPT'
+    make_work_dir
+    cat > "$WORK_DIR/chroot_config.sh" << 'CHROOT_SCRIPT'
 #!/bin/bash
 set -x  # Enable debug output
 export DEBIAN_FRONTEND=noninteractive
@@ -885,10 +896,10 @@ echo "System configuration completed"
 CHROOT_SCRIPT
 
     # Make the script executable and pass variables
-    chmod +x /tmp/chroot_config.sh
+    chmod +x "$WORK_DIR/chroot_config.sh"
     
     # Create a wrapper script that exports the variables
-    cat > /tmp/chroot_wrapper.sh << WRAPPER_SCRIPT
+    cat > "$WORK_DIR/chroot_wrapper.sh" << WRAPPER_SCRIPT
 #!/bin/bash
 export DISTRO="$DISTRO"
 export RELEASE="$RELEASE"
@@ -902,17 +913,17 @@ export LOCALE_BASE="$LOCALE_BASE"
 /tmp/chroot_config.sh
 WRAPPER_SCRIPT
     
-    chmod +x /tmp/chroot_wrapper.sh
+    chmod +x "$WORK_DIR/chroot_wrapper.sh"
     
     # Copy scripts to chroot
-    sudo cp /tmp/chroot_config.sh /mnt/usb-install/tmp/ || die "Could not copy the configuration script"
-    sudo cp /tmp/chroot_wrapper.sh /mnt/usb-install/tmp/ || die "Could not copy the configuration script"
+    sudo cp "$WORK_DIR/chroot_config.sh" /mnt/usb-install/tmp/ || die "Could not copy the configuration script"
+    sudo cp "$WORK_DIR/chroot_wrapper.sh" /mnt/usb-install/tmp/ || die "Could not copy the configuration script"
     
     # Execute configuration script with logging
     # The status that counts is the one of chroot, not of tee
-    sudo chroot /mnt/usb-install /tmp/chroot_wrapper.sh 2>&1 | tee /tmp/chroot_config.log
+    sudo chroot /mnt/usb-install /tmp/chroot_wrapper.sh 2>&1 | tee "$CHROOT_LOG"
     if [ "${PIPESTATUS[0]}" -ne 0 ]; then
-        die "Chroot configuration failed. Check /tmp/chroot_config.log for details."
+        die "Chroot configuration failed. Check $CHROOT_LOG for details."
     fi
     
     print_success "System configured"
@@ -923,7 +934,8 @@ install_desktop() {
     if [ "$INSTALL_DESKTOP" = true ]; then
         print_status "Installing Desktop Environment (this will take additional time)..."
         
-        cat > /tmp/install_desktop.sh << DESKTOP_SCRIPT
+        make_work_dir
+        cat > "$WORK_DIR/install_desktop.sh" << DESKTOP_SCRIPT
 #!/bin/bash
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
@@ -938,8 +950,8 @@ fi
 systemctl set-default graphical.target
 DESKTOP_SCRIPT
         
-        chmod +x /tmp/install_desktop.sh
-        sudo cp /tmp/install_desktop.sh /mnt/usb-install/tmp/ || die "Could not copy the desktop script"
+        chmod +x "$WORK_DIR/install_desktop.sh"
+        sudo cp "$WORK_DIR/install_desktop.sh" /mnt/usb-install/tmp/ || die "Could not copy the desktop script"
         sudo chroot /mnt/usb-install /tmp/install_desktop.sh || die "Desktop installation failed"
         
         print_success "Desktop installed"
@@ -971,6 +983,11 @@ set_passwords() {
 
 # Cleanup
 cleanup() {
+    if [ -n "$WORK_DIR" ]; then
+        rm -rf "$WORK_DIR"
+        WORK_DIR=""
+    fi
+
     # Nothing was mounted by this run: what is on the mount point belongs to someone else
     [ "$MOUNTED_BY_US" = true ] || return 0
 

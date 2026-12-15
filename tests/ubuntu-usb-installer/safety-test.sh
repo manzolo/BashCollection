@@ -53,17 +53,15 @@ chmod +x "$TMP/bin/"*
 
 run() {  # scenario name -> exit status; the calls are in $S/log
     S="$TMP/$1"; export S FAKES="$TMP/bin"
-    PATH="$TMP/bin:$PATH" bash -c '
+    # HOME and TMPDIR are of the scenario: the log and the temporary directory are looked at below
+    HOME="$S/home" TMPDIR="$S/tmp" XDG_STATE_HOME="" PATH="$TMP/bin:$PATH" bash -c '
         source "$1"
-        # these two write their scripts to /tmp: out of this test
-        configure_system() { echo "configure_system" >> "$S/log"; }
-        install_desktop() { :; }
         DEVICE=$2; EFI_PARTITION=${2}1; ROOT_PARTITION=${2}2
-        DISTRO=ubuntu; RELEASE=noble; USERNAME=tester; USER_PASSWORD=x
+        DISTRO=ubuntu; RELEASE=noble; USERNAME=tester; USER_PASSWORD=x; INSTALL_DESKTOP=true
         trap cleanup EXIT
         install_to_device' _ "$SCRIPT" "$DEV" > "$S/out" 2>&1
 }
-scenario() { S="$TMP/$1"; mkdir -p "$S"; : > "$S/log"; : > "$S/fail"; : > "$S/mounts"; }
+scenario() { S="$TMP/$1"; mkdir -p "$S/home" "$S/tmp"; : > "$S/log"; : > "$S/fail"; : > "$S/mounts"; }
 called() { grep -q -- "^$1" "$S/log"; }  # a call is named by how its line begins (a regex)
 
 # name, what goes wrong, calls that must be there, calls that must not
@@ -76,10 +74,25 @@ check() {
     while IFS= read -r c; do [ -z "$c" ] || ! called "$c" || problems+=" [ran: $c]"; done <<< "${must_not//|/$'\n'}"
     if [ -z "$problems" ]; then echo "  ok   $name"; else echo "  FAIL $name:$problems"; sed 's/^/         /' "$S/log"; fail=1; fi
 }
+CONFIGURE="chroot /mnt/usb-install /tmp/chroot_wrapper.sh"
+DESKTOP="chroot /mnt/usb-install /tmp/install_desktop.sh"
 AFTER_TABLE="mkfs.fat|mkfs.ext4|mount $DEV|debootstrap|chroot"
 
 scenario all-good
-check all-good ok "sgdisk --zap-all $DEV|mkfs.fat|mkfs.ext4 -F -L USB_ROOT ${DEV}2|mount ${DEV}2 /mnt/usb-install|debootstrap|configure_system|chroot /mnt/usb-install chpasswd|umount /mnt/usb-install$" ""
+check all-good ok "sgdisk --zap-all $DEV|mkfs.fat|mkfs.ext4 -F -L USB_ROOT ${DEV}2|mount ${DEV}2 /mnt/usb-install|debootstrap|$CONFIGURE|$DESKTOP|chroot /mnt/usb-install chpasswd|umount /mnt/usb-install$" ""
+
+# The scripts that run as root in the chroot come from a directory of this run, not from a name
+# in /tmp that anyone could have prepared; the directory is gone at the end, the log stays
+note() { echo "  FAIL all-good: $1"; fail=1; }
+for script in chroot_config.sh chroot_wrapper.sh install_desktop.sh; do
+    source_path=$(sed -n "s|^sudo-other cp \(.*/$script\) /mnt/usb-install/tmp/\$|\1|p" "$S/log")
+    case "$source_path" in
+        "$S/tmp/"?*/"$script") ;;
+        *) note "$script was copied from '${source_path:-nowhere}', not from a directory made for this run" ;;
+    esac
+done
+[ -z "$(ls -A "$S/tmp")" ] || note "the temporary directory was left behind: $(ls -A "$S/tmp")"
+[ -f "$S/home/.local/state/ubuntu-usb-installer/chroot_config.log" ] || note "no log of the chroot configuration in the state directory"
 
 scenario still-mounted; echo "/media/someone/data" > "$S/in-use"
 check still-mounted stop "" "sgdisk|$AFTER_TABLE"
@@ -127,12 +140,19 @@ scenario mount-efi-fails; echo "mount ${DEV}1" > "$S/fail"
 check mount-efi-fails stop "umount /mnt/usb-install$" "debootstrap|chroot"
 
 scenario debootstrap-fails; echo "debootstrap" > "$S/fail"
-check debootstrap-fails stop "umount /mnt/usb-install$" "mount --bind|configure_system|chroot"
+check debootstrap-fails stop "umount /mnt/usb-install$" "mount --bind|$CONFIGURE|chroot"
 
 scenario bind-fails; echo "mount --bind /proc" > "$S/fail"
-check bind-fails stop "umount /mnt/usb-install$" "mount --bind /sys|configure_system|chroot"
+check bind-fails stop "umount /mnt/usb-install$" "mount --bind /sys|$CONFIGURE|chroot"
+
+scenario chroot-configuration-fails; echo "$CONFIGURE" > "$S/fail"
+check chroot-configuration-fails stop "$CONFIGURE|umount /mnt/usb-install$" "$DESKTOP|chroot /mnt/usb-install chpasswd"
+[ -z "$(ls -A "$S/tmp")" ] || { echo "  FAIL chroot-configuration-fails: temporary directory left behind"; fail=1; }
+
+scenario desktop-fails; echo "$DESKTOP" > "$S/fail"
+check desktop-fails stop "$DESKTOP|umount /mnt/usb-install$" "chroot /mnt/usb-install chpasswd"
 
 scenario password-fails; echo "chpasswd" > "$S/fail"
-check password-fails stop "configure_system|umount /mnt/usb-install$" "chroot /mnt/usb-install passwd -l"
+check password-fails stop "$CONFIGURE|umount /mnt/usb-install$" "chroot /mnt/usb-install passwd -l"
 
 if [ $fail -eq 0 ]; then echo "ubuntu-usb-installer safety: PASS"; else echo "ubuntu-usb-installer safety: FAIL"; exit 1; fi

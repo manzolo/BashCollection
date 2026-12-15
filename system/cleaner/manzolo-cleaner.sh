@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: manzolo-cleaner
-# PKG_VERSION: 2.6.3
+# PKG_VERSION: 2.6.4
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -25,13 +25,13 @@
 # Configuration
 SCRIPT_NAME="ManzoloCleaner"
 # shellcheck disable=SC2034  # consumed by sourced modules
-LOG_FILE="/tmp/manzolo-cleaner.log"
+LOG_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/manzolo-cleaner/manzolo-cleaner.log"
 # shellcheck disable=SC2034  # reserved for future per-user config support
 CONFIG_FILE="$HOME/.manzolo-cleaner.conf"
 # shellcheck disable=SC2034  # consumed by sourced modules
-TEMP_OUTPUT="/tmp/manzolo-cleaner-output.txt"
+TEMP_OUTPUT=""   # set by init_script, inside the private directory of this run
 # shellcheck disable=SC2034  # consumed by sourced modules
-TEMP_COMMAND="/tmp/manzolo_temp_command.sh"  # New: Temp file for complex commands
+TEMP_COMMAND=""  # set by init_script: the commands it holds are run, so nobody else may write it
 
 # Colors for output
 # shellcheck disable=SC2034  # consumed by sourced modules
@@ -45,7 +45,7 @@ NC='\033[0m' # No Color
 # =================== MODULE LOADER ===================
 # Implementation lives in manzolo-cleaner/*.sh. Resolve symlinks so the loader
 # works from /usr/local/bin wrappers and direct invocation alike.
-SCRIPT_PATH="$(readlink -f "$0")"
+SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
 readonly SCRIPT_PATH
 SCRIPT_DIR="$(dirname "$SCRIPT_PATH")"
 readonly SCRIPT_DIR
@@ -102,5 +102,7 @@ EOF
     main_menu
 }
 
-# Run the script
-main "$@"
+# Run the script (not when a test sources this file for its functions)
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

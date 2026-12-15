@@ -57,7 +57,7 @@ sudo mcleaner
 Settings are saved in `~/.manzolo-cleaner.conf`
 
 **Logs:**
-Activity logs are written to `/tmp/manzolo-cleaner.log`
+Activity logs are written to `~/.local/state/manzolo-cleaner/manzolo-cleaner.log` (under `$XDG_STATE_HOME` when it is set)
 
 **Safety Features:**
 - Confirmation prompts before destructive operations

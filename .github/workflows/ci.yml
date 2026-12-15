@@ -120,6 +120,9 @@ jobs:
       - name: ubuntu-usb-installer stops at the first step that fails
         run: bash tests/ubuntu-usb-installer/safety-test.sh
 
+      - name: manzolo-cleaner keeps its command file out of reach
+        run: bash tests/manzolo-cleaner/temp-files-test.sh
+
       - name: pi-emulate boots every kernel with its device tree and disk
         run: bash tests/pi-emulate/boot-args-test.sh
 

@@ -1,16 +1,21 @@
 # manzolo-cleaner module: init and main menu
 # Sourced by manzolo-cleaner.sh — do not execute directly.
 init_script() {
-    # Create the log file if it doesn't exist
+    # The log stays from one run to the next, in the state directory of the user
+    mkdir -p "$(dirname "$LOG_FILE")" || { echo "Cannot create $(dirname "$LOG_FILE")" >&2; exit 1; }
     touch "$LOG_FILE"
     log_message "INFO" "Script started"
     
     # Check dependencies
     check_dependencies
     
-    # Create temporary files
+    # Temporary files live in a directory only this user can reach, new at every run:
+    # TEMP_COMMAND is executed, and a fixed name in /tmp can be prepared by anyone
+    TEMP_DIR=$(mktemp -d) || { echo "Cannot create a temporary directory" >&2; exit 1; }
+    trap 'rm -rf "$TEMP_DIR"' EXIT
+    TEMP_OUTPUT="$TEMP_DIR/output.txt"
+    TEMP_COMMAND="$TEMP_DIR/command.sh"
     touch "$TEMP_OUTPUT"
-    rm -f "$TEMP_COMMAND"
 }
 
 # Improved main menu (unchanged)
@@ -60,7 +65,6 @@ main_menu() {
                     clear
                     echo -e "${GREEN}Thank you for using ManzoloCleaner!${NC}"
                     log_message "INFO" "Script finished"
-                    rm -f "$TEMP_OUTPUT" "$TEMP_COMMAND"
                     exit 0
                 fi
                 ;;
@@ -68,7 +72,6 @@ main_menu() {
                 clear
                 echo -e "${GREEN}Thank you for using ManzoloCleaner!${NC}"
                 log_message "INFO" "Script finished"
-                rm -f "$TEMP_OUTPUT" "$TEMP_COMMAND"
                 exit 0
                 ;;
         esac
