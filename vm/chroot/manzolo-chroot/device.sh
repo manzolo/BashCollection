@@ -168,7 +168,7 @@ detect_and_handle_luks() {
                                 if [[ -n "$root_lv" ]]; then
                                     log "Selected root LV: $root_lv"
                                     debug "Setting result variable $result_var to: $root_lv"
-                                    eval "$result_var='$root_lv'"
+                                    printf -v "$result_var" '%s' "$root_lv"
                                     return 0
                                 else
                                     debug "No suitable LV found in VG: $vg"
@@ -186,7 +186,7 @@ detect_and_handle_luks() {
                 else
                     # Direct filesystem in LUKS
                     debug "Direct filesystem in LUKS, setting result variable $result_var to: $mapped_device"
-                    eval "$result_var='$mapped_device'"
+                    printf -v "$result_var" '%s' "$mapped_device"
                     return 0
                 fi
             else
@@ -201,7 +201,7 @@ detect_and_handle_luks() {
     else
         # Not a LUKS partition, return original device
         debug "$device is not LUKS (type: $fs_type), setting result variable $result_var to original"
-        eval "$result_var='$device'"
+        printf -v "$result_var" '%s' "$device"
         return 0
     fi
 }

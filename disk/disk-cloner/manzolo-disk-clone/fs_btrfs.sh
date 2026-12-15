@@ -129,10 +129,11 @@ clone_btrfs_send_receive() {
     
     # Get source filesystem label
     local label=$(btrfs filesystem label "$source_device" 2>/dev/null)
-    local mkfs_opts=""
-    [[ -n "$label" ]] && mkfs_opts="-L '$label'"
-    
-    if ! eval "mkfs.btrfs -f $mkfs_opts '$target_device'" 2>/dev/null; then
+    # the label is read from the source disk: an argument, never shell code
+    local -a mkfs_opts=()
+    [[ -n "$label" ]] && mkfs_opts=(-L "$label")
+
+    if ! mkfs.btrfs -f "${mkfs_opts[@]}" "$target_device" 2>/dev/null; then
         log "Error: Failed to create Btrfs on target"
         umount "$source_mount" 2>/dev/null
         rmdir "$source_mount" "$target_mount" 2>/dev/null

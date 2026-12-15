@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: manzolo-backup-home
-# PKG_VERSION: 2.2.1
+# PKG_VERSION: 2.2.2
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -60,7 +60,7 @@ SCRIPT_NAME="$(basename "$0")"
 # shellcheck disable=SC2034  # consumed by sourced modules
 declare -r SCRIPT_NAME
 # shellcheck disable=SC2034  # consumed by sourced modules
-declare -r SCRIPT_VERSION="2.2.1"
+declare -r SCRIPT_VERSION="2.2.2"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 declare -r SCRIPT_DIR
 # shellcheck disable=SC2034  # consumed by sourced modules
@@ -230,22 +230,22 @@ main() {
     trap cleanup EXIT
     
     # Build rsync options
-    local rsync_options="-ahAXS --delete --delete-excluded --exclude-from=$exclude_file"
+    local -a rsync_options=(-ahAXS --delete --delete-excluded "--exclude-from=$exclude_file")
     
     if [ "${CONFIG[compression]}" = "true" ]; then
-        rsync_options="$rsync_options -z"
+        rsync_options+=(-z)
     fi
     
     if [ -n "${CONFIG[bandwidth_limit]}" ]; then
-        rsync_options="$rsync_options --bwlimit=${CONFIG[bandwidth_limit]}"
+        rsync_options+=("--bwlimit=${CONFIG[bandwidth_limit]}")
     fi
     
     if [ "$VERBOSE" = true ]; then
-        rsync_options="$rsync_options --progress --stats"
+        rsync_options+=(--progress --stats)
     fi
     
     if [ "$DRY_RUN" = true ]; then
-        rsync_options="$rsync_options --dry-run"
+        rsync_options+=(--dry-run)
         log "WARN" "DRY RUN MODE ENABLED - No files will be copied"
     fi
     
@@ -284,7 +284,7 @@ main() {
         mkdir -p "$dest_dir"
         
         # Perform backup
-        perform_backup "$source_dir" "$dest_dir" "$log_file" "$DRY_RUN" "$rsync_options" "$exclude_file"
+        perform_backup "$source_dir" "$dest_dir" "$log_file" "$DRY_RUN" "$exclude_file" "${rsync_options[@]}"
         
         # Cleanup old backups
         [ "$DRY_RUN" = false ] && cleanup_old_backups

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PKG_NAME: git-info
-# PKG_VERSION: 2.4.1
+# PKG_VERSION: 2.4.2
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -133,7 +133,7 @@ if [[ "$RUN_TUI" == true ]]; then
   [[ $TUI_RC -ne 0 ]] && exit 0   # cancelled
 
   # Parse whiptail output: items are space-separated, quoted
-  eval "TUI_PICKS=($SELECTED)"
+  read -r -a TUI_PICKS <<< "${SELECTED//\"/}"
   for s in "${TUI_PICKS[@]}"; do
     case "$s" in
       info)     SHOW_INFO=true ;;

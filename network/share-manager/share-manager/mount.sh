@@ -19,19 +19,20 @@ _mount_cifs() {
 _mount_nfs() {
     local name="$1" host="$2" share="$3" options="$6" mp="$7"
 
-    local cmd="sudo mount -t nfs ${host}:${share} ${mp}"
-    [ -n "$options" ] && cmd="$cmd -o $options"
+    # host, share and options come from the configuration file: they are arguments, never shell code
+    local -a cmd=(sudo mount -t nfs "${host}:${share}" "$mp")
+    [ -n "$options" ] && cmd+=(-o "$options")
 
-    eval "$cmd" || return 1
+    "${cmd[@]}" || return 1
 }
 
 _mount_sshfs() {
     local name="$1" host="$2" share="$3" username="$4" options="$6" mp="$7"
 
-    local cmd="sshfs ${username}@${host}:${share} ${mp}"
-    [ -n "$options" ] && cmd="$cmd -o $options"
+    local -a cmd=(sshfs "${username}@${host}:${share}" "$mp")
+    [ -n "$options" ] && cmd+=(-o "$options")
 
-    eval "$cmd" || return 1
+    "${cmd[@]}" || return 1
 }
 
 # Main mount dispatcher

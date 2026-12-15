@@ -126,6 +126,9 @@ jobs:
       - name: one2code writes nothing outside its restore directory
         run: bash tests/one2code/confinement-test.sh
 
+      - name: names with blanks and shell code in them reach the commands as arguments
+        run: bash tests/argument-safety/test.sh
+
       - name: pi-emulate boots every kernel with its device tree and disk
         run: bash tests/pi-emulate/boot-args-test.sh
 

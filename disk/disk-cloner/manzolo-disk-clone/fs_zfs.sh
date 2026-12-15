@@ -122,12 +122,17 @@ clone_zfs_send_receive() {
         log "🧪 DRY RUN - Would create pool: zpool create -f '$temp_pool' '$target_device'"
     else
         # Get source pool properties
-        local pool_props=$(zpool get -H -o property,value all "$source_pool" 2>/dev/null | \
-            grep -v -E 'guid|creation|feature@|available|allocated|free|size' | \
-            awk '{print "-o " $1 "=" $2}' | tr '\n' ' ')
-        
+        # (the values are read from the source pool: arguments, never shell code; as before, a value
+        # is taken up to its first blank)
+        local -a pool_props=()
+        local prop value
+        while read -r prop value _; do
+            [ -n "$prop" ] && pool_props+=(-o "$prop=$value")
+        done < <(zpool get -H -o property,value all "$source_pool" 2>/dev/null | \
+            grep -v -E 'guid|creation|feature@|available|allocated|free|size')
+
         # Create target pool with same properties
-        eval "zpool create -f $temp_pool $target_device $pool_props" 2>/dev/null || {
+        zpool create -f "$temp_pool" "$target_device" "${pool_props[@]}" 2>/dev/null || {
             log "Error: Failed to create ZFS pool on target"
             return 1
         }
@@ -245,7 +250,9 @@ create_zfs_pool() {
     fi
     
     # Create the pool
-    if eval "zpool create -f $options '$pool_name' '$device'" 2>/dev/null; then
+    local -a pool_options=()
+    [ -n "$options" ] && read -r -a pool_options <<< "$options"
+    if zpool create -f "${pool_options[@]}" "$pool_name" "$device" 2>/dev/null; then
         log "✓ ZFS pool created successfully"
         
         # Set some recommended properties

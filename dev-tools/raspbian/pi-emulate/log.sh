@@ -39,19 +39,19 @@ view_logs() {
         return
     fi
     
-    local log_menu=""
+    local -a log_menu=()
     local counter=1
     local log_array=()
     
     while IFS= read -r log_file; do
         local basename=$(basename "$log_file")
-        log_menu+="$counter \"$basename\" "
+        log_menu+=("$counter" "$basename")
         log_array+=("$log_file")
         ((counter++))
     done <<< "$log_files"
     
     local choice
-    choice=$(eval dialog --title \"Select Log File\" --menu \"Choose a log file to view:\" 15 60 8 $log_menu 2>&1 >/dev/tty)
+    choice=$(dialog --title "Select Log File" --menu "Choose a log file to view:" 15 60 8 "${log_menu[@]}" 2>&1 >/dev/tty)
     
     [ -z "$choice" ] && return
     

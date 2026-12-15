@@ -13,16 +13,16 @@ create_instance() {
         return
     fi
     
-    local img_list=""
+    local -a img_list=()
     local counter=1
     while IFS= read -r img; do
         local basename=$(basename "$img")
-        img_list+="$counter \"$basename\" "
+        img_list+=("$counter" "$basename")
         ((counter++))
     done <<< "$images"
     
     local img_choice
-    img_choice=$(eval dialog --title \"Select Image\" --menu \"Choose base image:\" 15 60 8 $img_list 2>&1 >/dev/tty)
+    img_choice=$(dialog --title "Select Image" --menu "Choose base image:" 15 60 8 "${img_list[@]}" 2>&1 >/dev/tty)
     [ -z "$img_choice" ] && return
     
     local selected_image=$(echo "$images" | sed -n "${img_choice}p")
@@ -52,16 +52,16 @@ create_instance() {
         2)
             local kernels=$(ls -1 "$KERNELS_DIR"/kernel-* 2>/dev/null)
             if [ -n "$kernels" ]; then
-                local kernel_list=""
+                local -a kernel_list=()
                 counter=1
                 while IFS= read -r kernel; do
                     local basename=$(basename "$kernel")
-                    kernel_list+="$counter \"$basename\" "
+                    kernel_list+=("$counter" "$basename")
                     ((counter++))
                 done <<< "$kernels"
                 
                 local k_choice
-                k_choice=$(eval dialog --title \"Select Kernel\" --menu \"Choose kernel:\" 15 60 8 $kernel_list 2>&1 >/dev/tty)
+                k_choice=$(dialog --title "Select Kernel" --menu "Choose kernel:" 15 60 8 "${kernel_list[@]}" 2>&1 >/dev/tty)
                 [ -n "$k_choice" ] && selected_kernel=$(basename "$(echo "$kernels" | sed -n "${k_choice}p")")
             fi
             ;;
@@ -370,7 +370,7 @@ launch_instance() {
 # ==============================================================================
 
 list_instances() {
-    local instances=""
+    local -a instances=()
     local counter=1
     local instance_ids=()
     
@@ -395,18 +395,18 @@ list_instances() {
         local audio_indicator=""
         [ "$audio_enabled" = "yes" ] && audio_indicator=" 🔊"
         
-        instances+="$counter \"$name$running_indicator (Port: $ssh_port)$audio_indicator\" "
+        instances+=("$counter" "$name$running_indicator (Port: $ssh_port)$audio_indicator")
         instance_ids+=("$id")
         ((counter++))
     done < "$INSTANCES_DB"
     
-    if [ -z "$instances" ]; then
+    if [ ${#instances[@]} -eq 0 ]; then
         dialog --msgbox "No instances found!" 8 30
         return
     fi
     
     local choice
-    choice=$(eval dialog --title \"Instances\" --menu \"Select instance:\" 15 70 10 $instances 2>&1 >/dev/tty)
+    choice=$(dialog --title "Instances" --menu "Select instance:" 15 70 10 "${instances[@]}" 2>&1 >/dev/tty)
     [ -z "$choice" ] && return
     
     local selected_id="${instance_ids[$((choice-1))]}"
@@ -489,12 +489,12 @@ edit_instance_config() {
     local new_kernel="$kernel"
     
     if [ -n "$kernels" ]; then
-        local kernel_list=""
+        local -a kernel_list=()
         local counter=1
         local kernel_array=()
         
         # Current kernel as first option
-        kernel_list+="$counter \"$kernel (current)\" "
+        kernel_list+=("$counter" "$kernel (current)")
         kernel_array+=("$kernel")
         ((counter++))
         
@@ -502,18 +502,18 @@ edit_instance_config() {
         while IFS= read -r kernel_file; do
             local basename=$(basename "$kernel_file")
             if [ "$basename" != "$kernel" ]; then
-                kernel_list+="$counter \"$basename\" "
+                kernel_list+=("$counter" "$basename")
                 kernel_array+=("$basename")
                 ((counter++))
             fi
         done <<< "$kernels"
         
         # Add download option
-        kernel_list+="$counter \"Download new kernel...\" "
+        kernel_list+=("$counter" "Download new kernel...")
         kernel_array+=("download_new")
         
         local kernel_choice
-        kernel_choice=$(eval dialog --title \"Kernel Selection\" --menu \"Current: $kernel\n\nSelect kernel:\" 15 70 8 $kernel_list 2>&1 >/dev/tty)
+        kernel_choice=$(dialog --title "Kernel Selection" --menu "Current: $kernel\n\nSelect kernel:" 15 70 8 "${kernel_list[@]}" 2>&1 >/dev/tty)
         
         if [ -n "$kernel_choice" ]; then
             local selected_option="${kernel_array[$((kernel_choice-1))]}"

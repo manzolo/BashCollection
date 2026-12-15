@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # PKG_NAME: share-manager
-# PKG_VERSION: 1.0.12
+# PKG_VERSION: 1.0.13
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -14,7 +14,7 @@
 # readlink: the installer links this file into /usr/local/bin, and the modules live
 # next to the real file, not next to the link
 SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
-SCRIPT_VERSION="1.0.12"
+SCRIPT_VERSION="1.0.13"
 
 # Colors — used by sourced modules in share-manager/*.sh
 # shellcheck disable=SC2034

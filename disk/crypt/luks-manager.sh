@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PKG_NAME: luks-manager
-# PKG_VERSION: 2.0.1
+# PKG_VERSION: 2.0.2
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -47,7 +47,7 @@ fi
 # Get the real user info even when running with sudo
 if [ -n "${SUDO_USER:-}" ]; then
     REAL_USER="$SUDO_USER"
-    REAL_HOME=$(eval echo "~$SUDO_USER")
+    REAL_HOME=$(getent passwd "$SUDO_USER" | cut -d: -f6)
     REAL_UID=$(id -u "$SUDO_USER")
     REAL_GID=$(id -g "$SUDO_USER")
 else

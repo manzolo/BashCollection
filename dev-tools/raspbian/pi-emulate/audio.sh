@@ -46,17 +46,17 @@ configure_audio() {
     fi
     
     local current_backend="${AUDIO_BACKEND:-pa}"
-    local audio_menu=""
+    local -a audio_menu=()
     local counter=1
     
     for backend in "${!AUDIO_BACKENDS[@]}"; do
-        audio_menu+="$counter \"$backend - ${AUDIO_BACKENDS[$backend]}\" "
+        audio_menu+=("$counter" "$backend - ${AUDIO_BACKENDS[$backend]}")
         ((counter++))
     done
     
     local choice
-    choice=$(eval dialog --title \"Audio Configuration\" \
-        --menu \"Available: $available\n\nSelect audio backend:\" 15 60 6 $audio_menu 2>&1 >/dev/tty)
+    choice=$(dialog --title "Audio Configuration" \
+        --menu "Available: $available\n\nSelect audio backend:" 15 60 6 "${audio_menu[@]}" 2>&1 >/dev/tty)
     
     [ -z "$choice" ] && return
     

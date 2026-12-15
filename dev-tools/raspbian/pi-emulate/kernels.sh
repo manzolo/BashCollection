@@ -43,17 +43,17 @@ list_kernels() {
 }
 
 download_specific_kernel() {
-    local kernel_menu=""
+    local -a kernel_menu=()
     local counter=1
     
     for version in "${!KERNEL_DB[@]}"; do
         IFS='|' read -r url os_type status <<< "${KERNEL_DB[$version]}"
-        kernel_menu+="$counter \"$version - $os_type [$status]\" "
+        kernel_menu+=("$counter" "$version - $os_type [$status]")
         ((counter++))
     done
     
     local choice
-    choice=$(eval dialog --title \"Download Kernel\" --menu \"Select kernel version:\" 15 60 6 $kernel_menu 2>&1 >/dev/tty)
+    choice=$(dialog --title "Download Kernel" --menu "Select kernel version:" 15 60 6 "${kernel_menu[@]}" 2>&1 >/dev/tty)
     
     [ -z "$choice" ] && return
     

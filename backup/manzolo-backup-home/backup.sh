@@ -89,8 +89,10 @@ perform_backup() {
     local dest_dir="$2"
     local log_file="$3"
     local dry_run_mode="$4"
-    local rsync_options="$5"
-    local exclude_file="$6"
+    local exclude_file="$5"
+    # the rest are the rsync options, one per argument
+    shift 5
+    local -a rsync_options=("$@")
     
     echo -e "  ${YELLOW}${CLOCK} Starting backup...${NC}"
     
@@ -98,12 +100,12 @@ perform_backup() {
     mkdir -p "$dest_dir"
     
     # Incremental backup setup
-    local link_dest_option=""
+    local -a link_dest_option=()
     local previous_backup
     previous_backup=$(find "$(dirname "$dest_dir")" -maxdepth 1 -name "$(basename "$dest_dir")_*" -type d 2>/dev/null | sort | tail -1)
     
     if [ -n "$previous_backup" ] && [ -d "$previous_backup" ]; then
-        link_dest_option="--link-dest=$previous_backup"
+        link_dest_option=("--link-dest=$previous_backup")
         echo -e "  ${BLUE}${INFO} Using incremental backup with: $(basename "$previous_backup")${NC}"
     fi
     
@@ -113,14 +115,15 @@ perform_backup() {
     local final_dest_dir="${dest_dir}_${timestamp}"
     
     # Perform the backup with proper signal handling
-    local rsync_cmd="rsync $rsync_options $link_dest_option \"$source_dir/\" \"$final_dest_dir/\""
+    # Paths and options are arguments, never shell code: a directory name cannot run anything
+    local -a rsync_cmd=(rsync "${rsync_options[@]}" "${link_dest_option[@]}" "$source_dir/" "$final_dest_dir/")
     
     local start_time
     start_time=$(date +%s)
     
     # Handle interruption gracefully
     local backup_pid
-    if eval "$rsync_cmd" > "$log_file" 2>&1 & backup_pid=$!; then
+    if "${rsync_cmd[@]}" > "$log_file" 2>&1 & backup_pid=$!; then
         # Wait for backup to complete or be interrupted
         if wait $backup_pid; then
             local end_time
