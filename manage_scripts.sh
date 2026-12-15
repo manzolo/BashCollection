@@ -1368,18 +1368,23 @@ unpublish_packages_from_remote() {
     for pkg in "${packages[@]}"; do
         echo -e "${BLUE}Removing: ${YELLOW}$pkg${NC}"
 
-        if run_ssh_as_user ssh "$REMOTE_SERVER" "cd '$REMOTE_REPO_PATH' && ./repo.sh remove '$pkg'" &>/dev/null; then
+        local remove_output
+        if remove_output=$(run_ssh_as_user ssh "$REMOTE_SERVER" "cd '$REMOTE_REPO_PATH' && ./repo.sh remove '$pkg'" 2>&1); then
             echo -e "${GREEN}  ✔ Removed from repository${NC}"
-            ((removed++))
+            removed=$((removed + 1))
         else
-            echo -e "${YELLOW}  ⚠ Package may not exist or removal failed${NC}"
-            ((failed++))
+            echo -e "${RED}  ✖ Not removed (the package may not exist). The server said:${NC}"
+            echo "$remove_output" | sed 's/^/    /'
+            failed=$((failed + 1))
         fi
     done
 
     echo ""
     echo -e "${GREEN}✔ Removed $removed package(s)${NC}"
-    [ $failed -gt 0 ] && echo -e "${YELLOW}⚠ Failed: $failed package(s)${NC}"
+    if [ $failed -gt 0 ]; then
+        echo -e "${RED}✖ Failed: $failed package(s)${NC}"
+        return 1
+    fi
 
     return 0
 }

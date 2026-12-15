@@ -21,13 +21,15 @@ printf '#!/bin/bash\n# PKG_NAME: alpha\n# PKG_VERSION: 1.0.0\n# PKG_DESCRIPTION:
 printf 'alpha\tdom/alpha.sh\t-\t-\t-\n' > "$R/catalog.tsv"
 cp "$INSTALLER" "$R/manage_scripts.sh"
 
-# The stand-ins. FAIL_SSH_CONNECT, FAIL_SCP, FAIL_IMPORT, FAIL_DPKG make one of them fail.
+# The stand-ins. FAIL_SSH_CONNECT, FAIL_SCP, FAIL_IMPORT, FAIL_DPKG make one of them fail;
+# FAIL_REMOVE names the package whose removal fails.
 cat > "$MOCK/ssh" <<'M'
 #!/bin/bash
 echo "ssh $*" >> "$CALLS"
 case "$*" in
     *"echo 'Connected'"*) [ -n "${FAIL_SSH_CONNECT:-}" ] && exit 255 ;;
     *"repo.sh import"*)   [ -n "${FAIL_IMPORT:-}" ] && { echo "repo.sh: index broken"; exit 1; } ;;
+    *"repo.sh remove '${FAIL_REMOVE:-no package}'"*) echo "repo.sh: no such package"; exit 1 ;;
 esac
 exit 0
 M
@@ -89,6 +91,18 @@ run publish alp
 [ "$RC" != 0 ] && [ ! -s "$CALLS" ] && ok "publish of a partial name: fails, nothing reached" || bad "partial name: rc=$RC $(cat "$CALLS")"
 run publish alpha
 [ "$RC" = 0 ] && ok "the same publish with nothing failing: passes" || bad "control publish: rc=$RC"
+
+# ---- unpublish
+run unpublish alpha
+[ "$RC" = 0 ] && grep -q "^ssh repo@test.invalid cd '/srv/repo' && ./repo.sh remove 'alpha'" "$CALLS" \
+    && ok "unpublish: removes the package on the server and succeeds" || bad "unpublish: rc=$RC $(cat "$CALLS")"
+FAIL_REMOVE=alpha run unpublish alpha
+[ "$RC" != 0 ] && grep -q "no such package" <<<"$OUT" && ok "unpublish, removal fails: fails and shows what the server said" || bad "failed removal: rc=$RC [$OUT]"
+FAIL_REMOVE=beta run unpublish alpha beta gamma
+[ "$RC" != 0 ] && [ "$(grep -c 'repo.sh remove' "$CALLS")" = 3 ] && grep -q "Removed 2 package" <<<"$OUT" \
+    && ok "unpublish of three, one fails: the other two are removed, and it fails" || bad "one of three: rc=$RC [$OUT]"
+FAIL_SSH_CONNECT=1 run unpublish alpha
+[ "$RC" != 0 ] && ! grep -q "repo.sh remove" "$CALLS" && ok "unpublish, server unreachable: fails, nothing removed" || bad "unreachable: rc=$RC $(cat "$CALLS")"
 
 [ "$fail" = 0 ] && echo "publish: PASS" || echo "publish: FAIL"
 exit "$fail"
