@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: code2one
-# PKG_VERSION: 1.0.1
+# PKG_VERSION: 1.1.0
 # PKG_SECTION: devel
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -47,6 +47,29 @@ help() {
     echo "  -h           Show this help message"
     exit 0
 }
+
+# The name a file gets in the plain output. one2code restores every file inside its restore
+# directory and refuses a name with a ".." component, so a file reached through "../project" is
+# recorded as "project/...": what comes before the last ".." is dropped, as tar does
+member_name() {
+    local name="$1"
+    if [[ "/$name/" == */../* ]]; then
+        # component by component: "a../b" is a name like any other
+        local part kept=""
+        local -a parts
+        IFS=/ read -r -a parts <<< "$name"
+        for part in "${parts[@]}"; do
+            if [ "$part" = ".." ]; then kept=""; else kept+="${kept:+/}$part"; fi
+        done
+        name="$kept"
+        if ! $warned_parent; then
+            echo -e "${YELLOW}Note: names are recorded without the leading '../' part${NC}" >&2
+            warned_parent=true
+        fi
+    fi
+    printf '%s\n' "$name"
+}
+warned_parent=false
 
 # Parse arguments
 while getopts ":o:e:x:i:y:f:vh" opt; do
@@ -151,7 +174,7 @@ for directory in "$@"; do
                 echo -e "\`\`\`" >> "$output_file"
                 ;;
             *)
-                echo -e "\n=== File: $file ===" >> "$output_file"
+                echo -e "\n=== File: $(member_name "$file") ===" >> "$output_file"
                 cat "$file" >> "$output_file"
                 echo >> "$output_file"
                 ;;

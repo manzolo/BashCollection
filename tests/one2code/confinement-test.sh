@@ -48,6 +48,22 @@ else
     [ "$n" -eq 3 ] && ok "three files, no more" || bad "$n files restored, expected 3"
 fi
 
+echo "a directory reached through ../ is packed with names that can be restored"
+mkdir -p "$TMP/parent/work" "$TMP/parent/project/src"
+printf 'echo hello\n' > "$TMP/parent/project/src/main.sh"
+( cd "$TMP/parent/work" && bash "$CODE2ONE" -o ../input.txt ../project ) > /dev/null 2>&1
+names=$(grep '^=== File: ' "$TMP/parent/input.txt" 2>/dev/null)
+[ "$names" = "=== File: project/src/main.sh ===" ] && ok "code2one records project/src/main.sh" || bad "code2one recorded: '$names'"
+one2code "$TMP/parent/work" ../input.txt; rc=$?
+[ $rc -eq 0 ] && ok "one2code restores it (exit 0)" || bad "one2code exit $rc"
+if [ -f "$TMP/parent/work/$RESTORED/project/src/main.sh" ] &&
+   diff <(without_trailing_blank_lines "$TMP/parent/project/src/main.sh") \
+        <(without_trailing_blank_lines "$TMP/parent/work/$RESTORED/project/src/main.sh") > /dev/null; then
+    ok "project/src/main.sh is back with its content"
+else
+    bad "project/src/main.sh is missing or differs"
+fi
+
 echo "an input that tries to leave the restore directory"
 mkdir -p "$TMP/evil/work"
 cat > "$TMP/evil/input.txt" <<'INPUT'
