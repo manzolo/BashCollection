@@ -62,7 +62,6 @@ fi
 
 # --- Enhanced Colors ---
 RESET="\033[0m"
-BOLD="\033[1m"
 HEADER_BG="\033[48;5;27m\033[97m"   # white text, blue bg
 WARN_BG="\033[48;5;202m\033[97m"    # white text, orange bg
 ERROR_BG="\033[48;5;196m\033[97m"   # white text, red bg

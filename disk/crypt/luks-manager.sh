@@ -27,15 +27,11 @@
 set -euo pipefail
 
 # Color codes
-RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
-PURPLE='\033[0;35m'
 CYAN='\033[0;36m'
 CYAN_BOLD='\033[1;36m'
 WHITE='\033[1;37m'
-GRAY='\033[0;37m'
 NC='\033[0m' # No Color
 
 # Check if whiptail is available
@@ -235,7 +231,8 @@ show_container_details() {
         status_text="Not mounted"
     fi
     
-    local details="Container: $(basename "$filepath")
+    local details
+    details="Container: $(basename "$filepath")
 
 File Path: $filepath
 Mount Point: $mountpoint
@@ -379,7 +376,8 @@ create_container() {
         
         echo 90; sleep 1
         # Mount
-        local mountpoint="${MOUNT_BASE}/$(basename "$path" .luks)"
+        local mountpoint
+        mountpoint="${MOUNT_BASE}/$(basename "$path" .luks)"
         mkdir -p "$mountpoint"
         
         if ! mount "/dev/mapper/$mapper_name" "$mountpoint"; then
@@ -399,7 +397,8 @@ create_container() {
     ) | whiptail --title "Creating Container" --gauge "Creating container file..." 8 "$WT_WIDTH" 0
     
     # Check if creation was successful
-    local mountpoint="${MOUNT_BASE}/$(basename "$path" .luks)"
+    local mountpoint
+    mountpoint="${MOUNT_BASE}/$(basename "$path" .luks)"
     if mountpoint -q "$mountpoint" 2>/dev/null; then
         show_success "Container created successfully!\n\nLocation: $mountpoint\nMapper: /dev/mapper/$mapper_name\nUser: $REAL_USER\n\nThe encrypted container is ready for use."
     else

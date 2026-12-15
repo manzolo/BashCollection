@@ -89,8 +89,10 @@ process_directory() {
     for input_file in "${files[@]}"; do
         # Determina il nome del file di output
         local output_file=""
-        local filename=$(basename -- "$input_file")
-        local dirname=$(dirname -- "$input_file")
+        local filename
+        filename=$(basename -- "$input_file")
+        local dirname
+        dirname=$(dirname -- "$input_file")
         local extension="${filename##*.}"
         local base="${filename%.*}"
 

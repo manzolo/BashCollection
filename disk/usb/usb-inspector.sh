@@ -37,8 +37,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HTML_TEMPLATE_FILE=""  # set by create_html_template via mktemp
 HTML_OUTPUT_FILE="$SCRIPT_DIR/usb-inspector-report_$(date +%Y%m%d_%H%M%S).html"
 
-readonly SCRIPT_NAME=$(basename "$0")
-readonly SCRIPT_DIR=$(dirname "$(readlink -f "$0")")
+SCRIPT_DIR=$(dirname "$(readlink -f "$0")")
+readonly SCRIPT_DIR
 
 # ───────────────────────────────
 # Load helper scripts
@@ -46,6 +46,7 @@ readonly SCRIPT_DIR=$(dirname "$(readlink -f "$0")")
 load_modules() {
     for script in "$SCRIPT_DIR/usb-inspector/"*.sh; do
         if [ -f "$script" ]; then
+            # shellcheck source=/dev/null
             source "$script"
         else
             echo "Error: missing module $script"
@@ -56,9 +57,6 @@ load_modules() {
 
 load_modules
 
-# Get the actual user when running with sudo
-ACTUAL_USER=${SUDO_USER:-$(whoami)}
-ACTUAL_HOME=$(getent passwd $ACTUAL_USER | cut -d: -f6)
 
 # Parse command line arguments
 HTML_MODE=0
@@ -86,11 +84,8 @@ done
 
 # Enhanced color palette
 RED='\033[0;31m'
-GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
 CYAN='\033[0;36m'
-MAGENTA='\033[0;35m'
 WHITE='\033[1;37m'
 GRAY='\033[0;37m'
 LIGHT_BLUE='\033[1;34m'
@@ -108,17 +103,11 @@ BOTTOM_LEFT="╚"
 BOTTOM_RIGHT="╝"
 HORIZONTAL="═"
 VERTICAL="║"
-CROSS="╬"
-T_DOWN="╦"
-T_UP="╩"
-T_RIGHT="╠"
-T_LEFT="╣"
 
 # HTML data storage
 HTML_STORAGE_DATA=""
 HTML_ADAPTER_DATA=""
 HTML_CONTROLLER_DATA=""
-HTML_SUMMARY_DATA=""
 
 # Function to draw a colored separator line
 draw_separator() {
@@ -210,16 +199,21 @@ human_readable() {
 # Function to get USB info from a block device
 get_usb_info_from_block() {
     local block_device=$1
-    local block_name=$(basename "$block_device")
+    local block_name
+    block_name=$(basename "$block_device")
     
-    local real_path=$(readlink -f "/sys/block/$block_name")
+    local real_path
+    real_path=$(readlink -f "/sys/block/$block_name")
     local current_path="$real_path"
     
     for i in {1..10}; do
         if [ -f "$current_path/idVendor" ] && [ -f "$current_path/idProduct" ]; then
-            local vendor=$(cat "$current_path/idVendor" 2>/dev/null)
-            local product=$(cat "$current_path/idProduct" 2>/dev/null)
-            local speed=$(cat "$current_path/speed" 2>/dev/null)
+            local vendor
+            vendor=$(cat "$current_path/idVendor" 2>/dev/null)
+            local product
+            product=$(cat "$current_path/idProduct" 2>/dev/null)
+            local speed
+            speed=$(cat "$current_path/speed" 2>/dev/null)
             echo "$vendor:$product:$speed"
             return 0
         fi
@@ -235,7 +229,8 @@ get_usb_info_from_block() {
 # Function to check if a device is USB
 is_usb_device() {
     local block_device=$1
-    local block_name=$(basename "$block_device")
+    local block_name
+    block_name=$(basename "$block_device")
     
     if readlink -f "/sys/block/$block_name" | grep -q "usb"; then
         return 0
@@ -311,7 +306,8 @@ test_performance() {
 
     for i in {1..3}; do
         [ -z "$dd_flags" ] && blockdev --flushbufs "$device" 2>/dev/null
-        local start_ns=$(date +%s%N)
+        local start_ns
+        start_ns=$(date +%s%N)
         run_with_deadline 20 "$dd_cmd" if="$device" of=/dev/null bs=${block_mb}M count=$((test_mb / block_mb)) $dd_flags
         local dd_status=$?
         if [ "$dd_status" -eq 124 ]; then
@@ -323,7 +319,8 @@ test_performance() {
             local elapsed_ns=$(( $(date +%s%N) - start_ns ))
             if [ "$elapsed_ns" -gt 0 ]; then
                 # MB/s (decimal) = bytes * 1000 / nanoseconds
-                local actual_speed=$(LC_NUMERIC=C echo "scale=1; $test_mb * 1048576 * 1000 / $elapsed_ns" | bc -l)
+                local actual_speed
+                actual_speed=$(LC_NUMERIC=C echo "scale=1; $test_mb * 1048576 * 1000 / $elapsed_ns" | bc -l)
                 total_speed=$(LC_NUMERIC=C echo "$total_speed + $actual_speed" | bc -l)
                 ((valid_tests++))
             fi
@@ -331,27 +328,24 @@ test_performance() {
     done
     
     if [ $valid_tests -gt 0 ]; then
-        local avg_speed=$(LC_NUMERIC=C echo "scale=1; $total_speed / $valid_tests" | bc -l)
-        local efficiency=$(LC_NUMERIC=C echo "scale=0; ($avg_speed * 100) / $theoretical_speed" | bc -l 2>/dev/null)
+        local avg_speed
+        avg_speed=$(LC_NUMERIC=C echo "scale=1; $total_speed / $valid_tests" | bc -l)
+        local efficiency
+        efficiency=$(LC_NUMERIC=C echo "scale=0; ($avg_speed * 100) / $theoretical_speed" | bc -l 2>/dev/null)
         
         # The reference is a practical ceiling, not a hard limit: a drive that
         # slightly exceeds it is simply at 100%.
         [ -n "$efficiency" ] && [ "$efficiency" -gt 100 ] && efficiency=100
 
         if [ ! -z "$efficiency" ] && [ "$efficiency" -gt 0 ]; then
-            local rating=""
             if [ "$efficiency" -gt 85 ]; then
                 echo -e "▰▰▰▰▰|${LIGHT_GREEN}Excellent (${efficiency}%)${NC}|$efficiency|Excellent"
-                rating="Excellent"
             elif [ "$efficiency" -gt 65 ]; then
                 echo -e "▰▰▰▰▱|${YELLOW}Good (${efficiency}%)${NC}|$efficiency|Good"
-                rating="Good"
             elif [ "$efficiency" -gt 40 ]; then
                 echo -e "▰▰▰▱▱|${RED}Fair (${efficiency}%)${NC}|$efficiency|Fair"
-                rating="Fair"
             else
                 echo -e "▰▰▱▱▱|${RED}Poor (${efficiency}%)${NC}|$efficiency|Poor"
-                rating="Poor"
             fi
         else
             echo "N/A|Test Failed|0|Failed"
@@ -605,7 +599,6 @@ if [ $HTML_MODE -eq 0 ]; then
 fi
 
 # Track what we've already shown as storage
-declare -A shown_devices
 ADAPTER_COUNT=0
 
 # Temporary file for adapter data (to avoid subshell issues)
@@ -708,6 +701,7 @@ done < <(lsusb)
 
 # Read HTML adapter data from temp file
 if [ $HTML_MODE -eq 1 ] && [ -f "$ADAPTER_TEMP_FILE" ]; then
+    # shellcheck disable=SC2034  # read by the sourced modules
     HTML_ADAPTER_DATA=$(cat "$ADAPTER_TEMP_FILE")
     rm -f "$ADAPTER_TEMP_FILE"
 fi
@@ -735,6 +729,7 @@ done < <(lspci | grep -i usb)
 
 # Read HTML controller data from temp file
 if [ $HTML_MODE -eq 1 ] && [ -f "$CONTROLLER_TEMP_FILE" ]; then
+    # shellcheck disable=SC2034  # read by the sourced modules
     HTML_CONTROLLER_DATA=$(cat "$CONTROLLER_TEMP_FILE")
     rm -f "$CONTROLLER_TEMP_FILE"
 fi

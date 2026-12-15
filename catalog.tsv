@@ -7,7 +7,7 @@
 # modules   the directory of the files it sources, from the root; - for none
 # ci        pkg   ShellCheck, then .deb built, installed and smoke-tested (.github/smoke-tests.yaml)
 #           lint  ShellCheck only
-#           -     syntax and PKG_* header only: not yet clean for ShellCheck -S warning
+#           -     syntax and PKG_* header only (no tool is here today: a new one starts at lint)
 #
 # Columns are separated by tabs or spaces; no value contains a space.
 # Checked by .github/scripts/check-catalog.sh.
@@ -16,44 +16,44 @@
 backup-qemu-vms	backup/backup-qemu-vms.sh	-	-	lint
 mbackup	backup/manzolo-backup-home.sh	manzolo-backup-home	backup/manzolo-backup-home	pkg
 compose-stack-manager	containers/compose-stack-manager.sh	-	containers/compose-stack-manager	pkg
-docker-manager	containers/docker-manager.sh	-	-	-
-update-docker-compose	containers/update-docker-compose.sh	-	-	-
-code2one	dev-tools/code2one/code2one.sh	-	-	-
+docker-manager	containers/docker-manager.sh	-	-	lint
+update-docker-compose	containers/update-docker-compose.sh	-	-	lint
+code2one	dev-tools/code2one/code2one.sh	-	-	lint
 one2code	dev-tools/code2one/one2code.sh	-	-	lint
 dmarc-report	dev-tools/email/dmarc-report.sh	-	-	pkg
 email-domain-check	dev-tools/email/email-domain-check.sh	-	-	pkg
 firefox-session-recover	dev-tools/firefox/firefox-session-recover.sh	-	-	pkg
-git-info	dev-tools/git-info/git-info.sh	-	-	-
+git-info	dev-tools/git-info/git-info.sh	-	-	lint
 ollama-claude	dev-tools/ollama-tools/ollama-claude.sh	-	-	pkg
 ollama-codex	dev-tools/ollama-tools/ollama-codex.sh	-	-	pkg
 openrouter-claude	dev-tools/ollama-tools/openrouter-claude.sh	-	-	pkg
-pi-boot	dev-tools/raspbian/pi-boot.sh	-	-	-
-pi-emulate	dev-tools/raspbian/pi-emulate.sh	-	dev-tools/raspbian/pi-emulate	-
+pi-boot	dev-tools/raspbian/pi-boot.sh	-	-	lint
+pi-emulate	dev-tools/raspbian/pi-emulate.sh	-	dev-tools/raspbian/pi-emulate	lint
 check-disks	disk/check-disk/check-disks.sh	-	-	lint
-luks-manager	disk/crypt/luks-manager.sh	-	-	-
-manzolo-disk-clone	disk/disk-cloner/manzolo-disk-clone.sh	-	disk/disk-cloner/manzolo-disk-clone	-
+luks-manager	disk/crypt/luks-manager.sh	-	-	lint
+manzolo-disk-clone	disk/disk-cloner/manzolo-disk-clone.sh	-	disk/disk-cloner/manzolo-disk-clone	lint
 disk-usage	disk/disk-usage/disk-usage.sh	-	disk/disk-usage/disk-usage	pkg
-ubuntu-usb-installer	disk/ubuntu-usb-installer/ubuntu-usb-installer.sh	-	-	-
-usb-inspector	disk/usb/usb-inspector.sh	-	disk/usb/usb-inspector	-
-dns-info	network/dns/dns-info.sh	-	-	-
+ubuntu-usb-installer	disk/ubuntu-usb-installer/ubuntu-usb-installer.sh	-	-	lint
+usb-inspector	disk/usb/usb-inspector.sh	-	disk/usb/usb-inspector	lint
+dns-info	network/dns/dns-info.sh	-	-	lint
 network-viewer	network/network-viewer.sh	-	network/network-viewer	pkg
 share-manager	network/share-manager/share-manager.sh	-	network/share-manager/share-manager	pkg
 ssh-manager	network/ssh-manager/ssh-manager.sh	-	network/ssh-manager/ssh-manager	pkg
-wp-management	network/wordpress/wp-management.sh	-	-	-
+wp-management	network/wordpress/wp-management.sh	-	-	lint
 mcleaner	system/cleaner/manzolo-cleaner.sh	manzolo-cleaner	system/cleaner/manzolo-cleaner	pkg
-gnome-backup	system/gnome/gnome-backup.sh	-	-	-
+gnome-backup	system/gnome/gnome-backup.sh	-	-	lint
 manzolo-app	system/manzolo-app/manzolo-app.sh	-	-	pkg
 nvidia-manager	system/nvidia/nvidia-manager.sh	-	system/nvidia/nvidia-manager	pkg
-server-monitor	system/server-monitor/server-monitor.sh	-	-	-
+server-monitor	system/server-monitor/server-monitor.sh	-	-	lint
 systemd-manager	system/systemd/systemd-manager.sh	-	-	lint
 manzolo-process-monitor	system/system-tools/mprocmon.sh	mprocmon	system/system-tools/mprocmon	pkg
 manzolo-firewall	system/ufw/mfirewall.sh	mfirewall	system/ufw/mfirewall	pkg
 mchroot	vm/chroot/manzolo-chroot.sh	manzolo-chroot	vm/chroot/manzolo-chroot	pkg
-compress-qemu-hd	vm/compress-qemu-hd.sh	-	-	-
+compress-qemu-hd	vm/compress-qemu-hd.sh	-	-	lint
 usb-boot-test	vm/ventoy/ventoy-usb-test.sh	ventoy-usb-test	vm/ventoy/usb-boot-test	pkg
-vm-clone	vm/vm-clone.sh	-	-	-
-vm-create-disk	vm/vm-create-disk.sh	-	vm/vm-create-disk	-
-vm-disk-manager	vm/vm-disk-manager.sh	-	vm/vm-disk-manager	-
-vm-helper	vm/vm-helper.sh	-	-	-
-vm-iso-manager	vm/vm-iso-manager.sh	-	vm/vm-iso-manager	-
-vm-try	vm/vm-try.sh	-	-	-
+vm-clone	vm/vm-clone.sh	-	-	lint
+vm-create-disk	vm/vm-create-disk.sh	-	vm/vm-create-disk	lint
+vm-disk-manager	vm/vm-disk-manager.sh	-	vm/vm-disk-manager	lint
+vm-helper	vm/vm-helper.sh	-	-	lint
+vm-iso-manager	vm/vm-iso-manager.sh	-	vm/vm-iso-manager	lint
+vm-try	vm/vm-try.sh	-	-	lint

@@ -369,11 +369,9 @@ REMOTE_SHORT=$(short_remote "$REMOTE_URL")
 
 CURRENT_BRANCH=$(git symbolic-ref --short HEAD 2>/dev/null || echo "detached HEAD")
 HEAD_COMMIT=$(git rev-parse --short HEAD 2>/dev/null)
-HEAD_COMMIT_FULL=$(git rev-parse HEAD 2>/dev/null)
 LAST_COMMIT_MSG=$(git log -1 --pretty=format:"%s" 2>/dev/null)
 LAST_COMMIT_AUTHOR=$(git log -1 --pretty=format:"%an" 2>/dev/null)
 LAST_COMMIT_DATE=$(git log -1 --pretty=format:"%ar" 2>/dev/null)
-LAST_COMMIT_DATE_FULL=$(git log -1 --pretty=format:"%ai" 2>/dev/null)
 
 echo ""
 
@@ -427,10 +425,10 @@ if [[ "$SHOW_ALL" == true ]] || [[ "$SHOW_STATUS" == true ]]; then
   UPSTREAM=""
   AHEAD=0
   BEHIND=0
-  if git rev-parse --abbrev-ref --symbolic-full-name @{u} >/dev/null 2>&1; then
-    UPSTREAM=$(git rev-parse --abbrev-ref --symbolic-full-name @{u})
-    AHEAD=$(git rev-list --count @{u}..HEAD 2>/dev/null || echo 0)
-    BEHIND=$(git rev-list --count HEAD..@{u} 2>/dev/null || echo 0)
+  if git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+    UPSTREAM=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}')
+    AHEAD=$(git rev-list --count '@{u}'..HEAD 2>/dev/null || echo 0)
+    BEHIND=$(git rev-list --count HEAD..'@{u}' 2>/dev/null || echo 0)
   fi
 
   if [[ -n "$UPSTREAM" ]]; then

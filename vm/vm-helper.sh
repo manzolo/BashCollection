@@ -27,6 +27,7 @@ ISO_DIRS=("/home")
 IMAGE_DIRS=("/home")
 
 # Load custom configuration
+# shellcheck source=/dev/null
 [[ -f "$CONFIG_FILE" ]] && source "$CONFIG_FILE"
 
 # ================= PREREQUISITES =================

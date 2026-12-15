@@ -101,18 +101,21 @@ get_item_description() {
     
     if [[ "$item" =~ /$ ]]; then
         # Directory
-        local count=$(ls -1 "$full_path" 2>/dev/null | wc -l)
+        local count
+        count=$(ls -1 "$full_path" 2>/dev/null | wc -l)
         echo "📁 Dir ($count items)"
     elif [[ "$item" =~ @$ ]]; then
         # Symbolic link
-        local target=$(readlink "$full_path" 2>/dev/null || echo "???")
+        local target
+        target=$(readlink "$full_path" 2>/dev/null || echo "???")
         echo "🔗 Link → $target"
     elif [[ "$item" =~ \?$ ]]; then
         # Special file
         echo "❓ Special"
     elif [[ -f "$full_path" ]]; then
         # Regular file
-        local size=$(du -h "$full_path" 2>/dev/null | cut -f1)
+        local size
+        size=$(du -h "$full_path" 2>/dev/null | cut -f1)
         local icon="📄"
         case "${clean_name##*.}" in
             txt|md|log) icon="📝" ;;
@@ -141,7 +144,8 @@ show_file_browser() {
     
     current=$(realpath "$current" 2>/dev/null || echo "$current")
     
-    local content=$(get_directory_content "$current")
+    local content
+    content=$(get_directory_content "$current")
     [[ -z "$content" ]] && { 
         dialog --title "Error" --msgbox "Directory empty or not accessible: $current" 8 60
         return 2
@@ -174,7 +178,8 @@ show_file_browser() {
     
     # Build menu with descriptions
     for item in "${temp_items[@]}"; do
-        local desc=$(get_item_description "$current" "$item")
+        local desc
+        desc=$(get_item_description "$current" "$item")
         menu_items+=("$item" "$desc")
     done
 
@@ -250,7 +255,6 @@ detect_disk_format() {
     local disk_file=$1
     local format=""
     
-    local formats_to_test=("qcow2" "vmdk" "vdi" "vpc" "vhdx" "qed" "parallels")
     
     if command -v qemu-img &> /dev/null; then
         format=$(qemu-img info "$disk_file" 2>/dev/null | grep "file format:" | awk '{print $3}')
@@ -278,7 +282,8 @@ show_main_menu() {
     local menu_text="Current Configuration:\n"
     menu_text+="\n💾 Disk: ${DISK:-Not selected}"
     if [ -n "$DISK" ]; then
-        local disk_format=$(detect_disk_format "$DISK")
+        local disk_format
+        disk_format=$(detect_disk_format "$DISK")
         menu_text+=" (Format: $disk_format)"
     fi
     menu_text+="\n💿 ISO: ${ISO:-None}"
@@ -342,8 +347,8 @@ select_boot_mode() {
     choice=$(dialog --title "Boot Mode" \
         --radiolist "Select boot mode:" \
         10 50 2 \
-        "mbr" "MBR/Legacy Boot" $([ "$BOOT_MODE" = "mbr" ] && echo "on" || echo "off") \
-        "uefi" "UEFI Boot" $([ "$BOOT_MODE" = "uefi" ] && echo "on" || echo "off") \
+        "mbr" "MBR/Legacy Boot" "$([ "$BOOT_MODE" = "mbr" ] && echo "on" || echo "off")" \
+        "uefi" "UEFI Boot" "$([ "$BOOT_MODE" = "uefi" ] && echo "on" || echo "off")" \
         2>&1 >/dev/tty)
     
     if [ $? -eq 0 ] && [ -n "$choice" ]; then
@@ -357,9 +362,9 @@ select_boot_priority() {
     choice=$(dialog --title "Boot Priority" \
         --radiolist "Select boot priority:" \
         12 60 3 \
-        "auto" "Auto (ISO first if present)" $([ "$BOOT_PRIORITY" = "auto" ] && echo "on" || echo "off") \
-        "hd" "Hard Disk First" $([ "$BOOT_PRIORITY" = "hd" ] && echo "on" || echo "off") \
-        "iso" "ISO First" $([ "$BOOT_PRIORITY" = "iso" ] && echo "on" || echo "off") \
+        "auto" "Auto (ISO first if present)" "$([ "$BOOT_PRIORITY" = "auto" ] && echo "on" || echo "off")" \
+        "hd" "Hard Disk First" "$([ "$BOOT_PRIORITY" = "hd" ] && echo "on" || echo "off")" \
+        "iso" "ISO First" "$([ "$BOOT_PRIORITY" = "iso" ] && echo "on" || echo "off")" \
         2>&1 >/dev/tty)
     
     if [ $? -eq 0 ] && [ -n "$choice" ]; then
@@ -419,7 +424,8 @@ launch_vm() {
     fi
     
     # Detect disk format
-    local disk_format=$(detect_disk_format "$DISK")
+    local disk_format
+    disk_format=$(detect_disk_format "$DISK")
     
     # Configure UEFI if needed
     if [ "$BOOT_MODE" = "uefi" ]; then

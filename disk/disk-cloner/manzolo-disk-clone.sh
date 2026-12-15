@@ -27,17 +27,21 @@ set -euo pipefail
 # ║     With Dry Run & Enhanced Structure        ║
 # ╚══════════════════════════════════════════════╝
 
+# shellcheck disable=SC2034  # read by the sourced modules
 SHOW_HIDDEN=false
+# shellcheck disable=SC2034  # read by the sourced modules
 SELECTED_FILE=""
-SELECTED_TYPE="file"
+# shellcheck disable=SC2034  # set by the sourced modules
 GPT_SUPPORT=false
 DRY_RUN=false
 
+# shellcheck disable=SC2034  # read by the sourced modules
 TEMP_PREFIX="/tmp/manzolo_clone_$$"
 
-readonly SCRIPT_NAME=$(basename "$0")
-readonly SCRIPT_DIR=$(dirname "$(readlink -f "$0")")
-readonly SCRIPT_VERSION=$(grep '^# PKG_VERSION:' "$0" | awk '{print $3}')
+SCRIPT_DIR=$(dirname "$(readlink -f "$0")")
+readonly SCRIPT_DIR
+SCRIPT_VERSION=$(grep '^# PKG_VERSION:' "$0" | awk '{print $3}') || true
+readonly SCRIPT_VERSION
 
 # ───────────────────────────────
 # Load helper scripts
@@ -45,6 +49,7 @@ readonly SCRIPT_VERSION=$(grep '^# PKG_VERSION:' "$0" | awk '{print $3}')
 load_modules() {
     for script in "$SCRIPT_DIR/manzolo-disk-clone/"*.sh; do
         if [ -f "$script" ]; then
+            # shellcheck source=/dev/null
             source "$script"
         else
             echo "Error: missing module $script"

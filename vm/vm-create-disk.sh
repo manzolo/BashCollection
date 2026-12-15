@@ -56,20 +56,32 @@ cleanup_on_exit() {
 }
 
 # Define global variables for disk and partition configuration
+# shellcheck disable=SC2034  # read by the sourced modules
 DISK_NAME=""
+# shellcheck disable=SC2034  # read by the sourced modules
 DISK_SIZE=""
+# shellcheck disable=SC2034  # read by the sourced modules
 DISK_FORMAT=""
+# shellcheck disable=SC2034  # read by the sourced modules
 PARTITION_TABLE="mbr" # Default to MBR
+# shellcheck disable=SC2034  # read by the sourced modules
 PREALLOCATION="off"   # Default to sparse allocation
+# shellcheck disable=SC2034  # read by the sourced modules
 declare -a PARTITIONS=()
 VERBOSE=${VERBOSE:-0} # Verbosity flag (0 = silent, 1 = verbose)
 
 # Color codes for output
+# shellcheck disable=SC2034  # read by the sourced modules
 declare -r RED='\033[0;31m'
+# shellcheck disable=SC2034  # read by the sourced modules
 declare -r GREEN='\033[0;32m'
+# shellcheck disable=SC2034  # read by the sourced modules
 declare -r YELLOW='\033[1;33m'
+# shellcheck disable=SC2034  # read by the sourced modules
 declare -r BLUE='\033[0;34m'
+# shellcheck disable=SC2034  # read by the sourced modules
 declare -r GRAY='\033[0;37m'
+# shellcheck disable=SC2034  # read by the sourced modules
 declare -r NC='\033[0m'
 
 # Determine the directory where the script is located (resolving symlinks)
@@ -83,6 +95,7 @@ shopt -s globstar
 # Scan and "source" .sh file recursive.
 for script in "$SCRIPT_DIR/vm-create-disk/"**/*.sh; do
     if [ -f "$script" ]; then
+        # shellcheck source=/dev/null
         source "$script"
     else
         echo "Error: file script $script not found."

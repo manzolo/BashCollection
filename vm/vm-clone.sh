@@ -35,7 +35,6 @@ DISK2=""          # Destination disk
 ISO_PATH=""       # Bootable ISO for cloning
 BOOT_MODE="mbr"   # Default boot mode is MBR
 EXTRA_DISK=""     # Optional additional disk
-VERBOSE=false     # Debug output
 
 # --- Functions ---
 
@@ -169,13 +168,17 @@ show_disk_info() {
         echo "  $label: $disk"
 
         # Use the improved detection
-        local format=$(detect_disk_format "$disk")
+        local format
+        format=$(detect_disk_format "$disk")
 
         # Get info by forcing the correct format
         if command -v qemu-img &> /dev/null; then
-            local info=$(qemu-img info -f "$format" "$disk" 2>/dev/null)
-            local virtual_size=$(echo "$info" | grep 'virtual size:' | awk '{print $3, $4}')
-            local disk_size=$(echo "$info" | grep 'disk size:' | awk '{print $3, $4}')
+            local info
+            info=$(qemu-img info -f "$format" "$disk" 2>/dev/null)
+            local virtual_size
+            virtual_size=$(echo "$info" | grep 'virtual size:' | awk '{print $3, $4}')
+            local disk_size
+            disk_size=$(echo "$info" | grep 'disk size:' | awk '{print $3, $4}')
 
             echo "    Format: $format"
             if [ -n "$virtual_size" ]; then
@@ -244,7 +247,6 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --verbose)
-            VERBOSE=true
             shift
             ;;
         --help)

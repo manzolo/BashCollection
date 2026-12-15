@@ -40,15 +40,24 @@ fi
 
 # Global variables
 SCRIPT_NAME="VM Image Manager Pro"
+# shellcheck disable=SC2034  # read by the sourced modules
 NBD_DEVICE=""
+# shellcheck disable=SC2034  # read by the sourced modules
 MOUNTED_PATHS=()
+# shellcheck disable=SC2034  # read by the sourced modules
 LUKS_MAPPED=()
+# shellcheck disable=SC2034  # read by the sourced modules
 LVM_ACTIVE=()
+# shellcheck disable=SC2034  # read by the sourced modules
 VG_DEACTIVATED=()
+# shellcheck disable=SC2034  # read by the sourced modules
 QEMU_PID=""
+# shellcheck disable=SC2034  # read by the sourced modules
 INSTALLED_PACKAGES=()
+# shellcheck disable=SC2034  # set by the sourced modules
 CLEANUP_DONE=false
 LOG_FILE="/tmp/vm_image_manager_log_$$.txt"
+# shellcheck disable=SC2034  # read by the sourced modules
 LAST_DIR_FILE="/tmp/vm_disk_manager_last_dir"
 
 echo "Script started at $(date)" > "$LOG_FILE"
@@ -58,6 +67,7 @@ shopt -s globstar
 # Scan and "source" .sh file recursive.
 for script in "$SCRIPT_DIR/vm-disk-manager/"**/*.sh; do
     if [ -f "$script" ]; then
+        # shellcheck source=/dev/null
         source "$script"
     else
         echo "Error: file script $script not found."

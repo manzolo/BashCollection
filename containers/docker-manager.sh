@@ -27,8 +27,6 @@
 
 # Colors for output
 RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
@@ -398,6 +396,7 @@ remove_container() {
 force_remove_all_containers() {
     if whiptail --title "WARNING!" --yesno "This will FORCE-remove all containers!\nAre you ABSOLUTELY sure?" 10 60; then
         if whiptail --title "LAST CONFIRMATION" --yesno "LAST CHANCE!\nRemove ALL containers?" 8 50; then
+            # shellcheck disable=SC2046  # one argument per id: the splitting is wanted
             sudo docker rm -f $(sudo docker ps -aq) 2>/dev/null
             whiptail --title "Completed" --msgbox "All containers have been removed!" 8 50
         fi
@@ -533,6 +532,7 @@ remove_image() {
 force_remove_all_images() {
     if whiptail --title "DANGER!" --yesno "This will remove ALL images!\nThis operation is IRREVERSIBLE!\nContinue?" 10 60; then
         if whiptail --title "FINAL CONFIRMATION" --yesno "LAST CHANCE!\nRemove ALL images?" 8 50; then
+            # shellcheck disable=SC2046  # one argument per id: the splitting is wanted
             sudo docker rmi -f $(sudo docker images -q) 2>/dev/null
             whiptail --title "Completed" --msgbox "All images have been removed!" 8 50
         fi
@@ -718,12 +718,12 @@ show_container_logs() {
         return
     fi
     
-    OPTIONS=""
+    OPTIONS=()
     for container in $CONTAINERS; do
-        OPTIONS="$OPTIONS $container $container"
+        OPTIONS+=("$container" "$container")
     done
     
-    SELECTED=$(whiptail --title "Container Logs" --menu "Choose container:" 15 70 8 $OPTIONS 3>&1 1>&2 2>&3)
+    SELECTED=$(whiptail --title "Container Logs" --menu "Choose container:" 15 70 8 "${OPTIONS[@]}" 3>&1 1>&2 2>&3)
     if [ $? -eq 0 ]; then
         LOGS=$(sudo docker logs --tail 50 $SELECTED 2>&1)
         whiptail --title "Logs of $SELECTED" --msgbox "$LOGS" 25 100
@@ -738,12 +738,12 @@ exec_container() {
         return
     fi
     
-    OPTIONS=""
+    OPTIONS=()
     for container in $CONTAINERS; do
-        OPTIONS="$OPTIONS $container $container"
+        OPTIONS+=("$container" "$container")
     done
     
-    SELECTED=$(whiptail --title "Access Container" --menu "Choose a container:" 15 70 8 $OPTIONS 3>&1 1>&2 2>&3)
+    SELECTED=$(whiptail --title "Access Container" --menu "Choose a container:" 15 70 8 "${OPTIONS[@]}" 3>&1 1>&2 2>&3)
     if [ $? -eq 0 ]; then
         whiptail --title "Info" --msgbox "Opening a shell in container $SELECTED\nUse 'exit' to quit." 8 60
         sudo docker exec -it $SELECTED /bin/bash || sudo docker exec -it $SELECTED /bin/sh
@@ -1025,15 +1025,16 @@ export_container() {
         return
     fi
     
-    OPTIONS=""
+    OPTIONS=()
     for container in $CONTAINERS; do
-        OPTIONS="$OPTIONS $container $container"
+        OPTIONS+=("$container" "$container")
     done
     
-    SELECTED=$(whiptail --title "Export Container" --menu "Choose a container:" 15 70 8 $OPTIONS 3>&1 1>&2 2>&3)
+    SELECTED=$(whiptail --title "Export Container" --menu "Choose a container:" 15 70 8 "${OPTIONS[@]}" 3>&1 1>&2 2>&3)
     if [ $? -eq 0 ]; then
         FILENAME="/tmp/${SELECTED}_$(date +%Y%m%d_%H%M%S).tar"
-        sudo docker export $SELECTED > $FILENAME
+        # shellcheck disable=SC2024  # the archive is written by the calling user, not by root
+        sudo docker export "$SELECTED" > "$FILENAME"
         whiptail --title "Success" --msgbox "Container exported to:\n$FILENAME" 8 60
     fi
 }
@@ -1078,7 +1079,7 @@ docker_compose_menu() {
 # Docker Compose UP
 compose_up() {
     # Ask for project directory
-    PROJECT_DIR=$(whiptail --title "Docker Compose UP" --inputbox "Enter the full path to the directory containing docker-compose.yml:\n\n(e.g., /home/user/myproject)" 12 80 $(pwd) 3>&1 1>&2 2>&3)
+    PROJECT_DIR=$(whiptail --title "Docker Compose UP" --inputbox "Enter the full path to the directory containing docker-compose.yml:\n\n(e.g., /home/user/myproject)" 12 80 "$(pwd)" 3>&1 1>&2 2>&3)
     
     if [ $? -ne 0 ] || [ -z "$PROJECT_DIR" ]; then
         return
@@ -1099,7 +1100,7 @@ compose_up() {
     # Options for the up command
     if whiptail --title "UP Options" --yesno "Do you want to run in detached mode (-d)?\n\nYES = In background\nNO = In foreground (you'll see the logs)" 10 60; then
         DETACHED="-d"
-        cd "$PROJECT_DIR"
+        cd "$PROJECT_DIR" || return
         if docker compose up $DETACHED 2>/dev/null || docker-compose up $DETACHED; then
             whiptail --title "Success" --msgbox "Project started successfully in:\n$PROJECT_DIR" 8 60
         else
@@ -1107,14 +1108,14 @@ compose_up() {
         fi
     else
         whiptail --title "Info" --msgbox "The project will start in the foreground.\nPress Ctrl+C to stop it.\n\nPressing OK will open the terminal..." 10 60
-        cd "$PROJECT_DIR"
+        cd "$PROJECT_DIR" || return
         docker compose up 2>/dev/null || docker-compose up
     fi
 }
 
 # Docker Compose DOWN
 compose_down() {
-    PROJECT_DIR=$(whiptail --title "Docker Compose DOWN" --inputbox "Enter the path to the project directory:" 10 80 $(pwd) 3>&1 1>&2 2>&3)
+    PROJECT_DIR=$(whiptail --title "Docker Compose DOWN" --inputbox "Enter the path to the project directory:" 10 80 "$(pwd)" 3>&1 1>&2 2>&3)
     
     if [ $? -ne 0 ] || [ -z "$PROJECT_DIR" ]; then
         return
@@ -1125,7 +1126,7 @@ compose_down() {
         return
     fi
     
-    cd "$PROJECT_DIR"
+    cd "$PROJECT_DIR" || return
     
     # Options for down
     CHOICE=$(whiptail --title "DOWN Options" --menu "How do you want to stop the project?" 12 70 4 \
@@ -1157,7 +1158,7 @@ compose_down() {
 
 # Docker Compose LOGS
 compose_logs() {
-    PROJECT_DIR=$(whiptail --title "Docker Compose LOGS" --inputbox "Enter the path to the project directory:" 10 80 $(pwd) 3>&1 1>&2 2>&3)
+    PROJECT_DIR=$(whiptail --title "Docker Compose LOGS" --inputbox "Enter the path to the project directory:" 10 80 "$(pwd)" 3>&1 1>&2 2>&3)
     
     if [ $? -ne 0 ] || [ -z "$PROJECT_DIR" ]; then
         return
@@ -1168,7 +1169,7 @@ compose_logs() {
         return
     fi
     
-    cd "$PROJECT_DIR"
+    cd "$PROJECT_DIR" || return
     
     # List available services
     SERVICES=$(docker compose config --services 2>/dev/null || docker-compose config --services 2>/dev/null)
@@ -1206,7 +1207,7 @@ compose_ps() {
     fi
     
     if [ -n "$PROJECT_DIR" ] && [ -d "$PROJECT_DIR" ]; then
-        cd "$PROJECT_DIR"
+        cd "$PROJECT_DIR" || return
         SERVICES=$(docker compose ps 2>/dev/null || docker-compose ps 2>/dev/null)
     else
         # Show all compose containers
@@ -1222,13 +1223,13 @@ compose_ps() {
 
 # Docker Compose RESTART
 compose_restart() {
-    PROJECT_DIR=$(whiptail --title "Restart Services" --inputbox "Project directory:" 10 80 $(pwd) 3>&1 1>&2 2>&3)
+    PROJECT_DIR=$(whiptail --title "Restart Services" --inputbox "Project directory:" 10 80 "$(pwd)" 3>&1 1>&2 2>&3)
     
     if [ $? -ne 0 ] || [ -z "$PROJECT_DIR" ] || [ ! -d "$PROJECT_DIR" ]; then
         return
     fi
     
-    cd "$PROJECT_DIR"
+    cd "$PROJECT_DIR" || return
     
     if docker compose restart 2>/dev/null || docker-compose restart; then
         whiptail --title "Success" --msgbox "Services restarted!" 8 50
@@ -1256,13 +1257,13 @@ EOF
 
 # Pull project images
 compose_pull() {
-    PROJECT_DIR=$(whiptail --title "Pull Images" --inputbox "Project directory:" 10 80 $(pwd) 3>&1 1>&2 2>&3)
+    PROJECT_DIR=$(whiptail --title "Pull Images" --inputbox "Project directory:" 10 80 "$(pwd)" 3>&1 1>&2 2>&3)
     
     if [ $? -ne 0 ] || [ -z "$PROJECT_DIR" ] || [ ! -d "$PROJECT_DIR" ]; then
         return
     fi
     
-    cd "$PROJECT_DIR"
+    cd "$PROJECT_DIR" || return
     
     whiptail --title "Info" --msgbox "Pulling the latest images...\nThis may take some time." 8 60
     
@@ -1328,6 +1329,7 @@ export_image() {
             
             whiptail --title "Info" --msgbox "Export in progress...\nThis may take a few minutes." 8 60
             
+            # shellcheck disable=SC2024  # the archive is written by the calling user, not by root
             if sudo docker save "$IMAGE_ID" > "$FILENAME" 2>/dev/null; then
                 FILE_SIZE=$(ls -lh "$FILENAME" | awk '{print $5}')
                 whiptail --title "Success" --msgbox "Image $IMAGE_NAME exported!\n\nFile: $FILENAME\nSize: $FILE_SIZE" 10 80
@@ -1349,15 +1351,15 @@ backup_volume() {
         return
     fi
     
-    OPTIONS=""
+    OPTIONS=()
     for vol in $VOLUMES; do
-        OPTIONS="$OPTIONS $vol $vol"
+        OPTIONS+=("$vol" "$vol")
     done
     
-    SELECTED=$(whiptail --title "Backup Volume" --menu "Choose volume:" 15 70 8 $OPTIONS 3>&1 1>&2 2>&3)
+    SELECTED=$(whiptail --title "Backup Volume" --menu "Choose volume:" 15 70 8 "${OPTIONS[@]}" 3>&1 1>&2 2>&3)
     if [ $? -eq 0 ]; then
         BACKUP_PATH="/tmp/volume_${SELECTED}_$(date +%Y%m%d_%H%M%S).tar.gz"
-        sudo docker run --rm -v $SELECTED:/volume -v /tmp:/backup alpine tar czf /backup/volume_${SELECTED}_$(date +%Y%m%d_%H%M%S).tar.gz -C /volume .
+        sudo docker run --rm -v "$SELECTED":/volume -v /tmp:/backup alpine tar czf "/backup/volume_${SELECTED}_$(date +%Y%m%d_%H%M%S).tar.gz" -C /volume .
         whiptail --title "Success" --msgbox "Volume backed up to:\n$BACKUP_PATH" 8 80
     fi
 }

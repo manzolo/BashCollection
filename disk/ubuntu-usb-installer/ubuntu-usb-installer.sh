@@ -31,7 +31,6 @@ GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 CYAN='\033[0;36m'
-MAGENTA='\033[0;35m'
 NC='\033[0m' # No Color
 
 # Global variables
@@ -111,7 +110,8 @@ select_operation_mode() {
 
 # Select distribution
 select_distribution() {
-    local distro_choice=$(whiptail --title "🐧 Select Distribution" \
+    local distro_choice
+    distro_choice=$(whiptail --title "🐧 Select Distribution" \
         --menu "Choose the Linux distribution to install:" \
         14 70 3 \
         "ubuntu-noble" "Ubuntu 24.04 LTS (Noble Numbat)" \
@@ -157,6 +157,7 @@ select_device() {
     print_status "Scanning for available devices..."
     
     while IFS= read -r line; do
+        # shellcheck disable=SC2206  # one device per word: the splitting is wanted
         devices+=($line)
     done < <(get_block_devices)
     
@@ -251,7 +252,8 @@ collect_full_configuration() {
             continue
         fi
     
-        local password_confirm=$(whiptail --title "Confirm Password" \
+        local password_confirm
+        password_confirm=$(whiptail --title "Confirm Password" \
             --passwordbox "Confirm the password for $USERNAME:" \
             10 60 3>&1 1>&2 2>&3)
     
@@ -290,7 +292,8 @@ collect_full_configuration() {
             fi
         
             if [ -n "$ROOT_PASSWORD" ]; then
-                local root_confirm=$(whiptail --title "Confirm Root Password" \
+                local root_confirm
+                root_confirm=$(whiptail --title "Confirm Root Password" \
                     --passwordbox "Confirm the password for root:" \
                     10 60 3>&1 1>&2 2>&3)
             
@@ -395,19 +398,24 @@ configure_system() {
     print_status "Configuring system..."
     
     # Get UUIDs
-    local ROOT_UUID=$(sudo blkid -s UUID -o value "$ROOT_PARTITION")
-    local EFI_UUID=$(sudo blkid -s UUID -o value "$EFI_PARTITION")
+    local ROOT_UUID
+    ROOT_UUID=$(sudo blkid -s UUID -o value "$ROOT_PARTITION")
+    local EFI_UUID
+    EFI_UUID=$(sudo blkid -s UUID -o value "$EFI_PARTITION")
     
     # Get host system locale
-    local HOST_LOCALE=$(locale | grep '^LANG=' | cut -d= -f2 | tr -d '[:space:]')
+    local HOST_LOCALE
+    HOST_LOCALE=$(locale | grep '^LANG=' | cut -d= -f2 | tr -d '[:space:]')
     if [ -z "$HOST_LOCALE" ]; then
         print_warning "Could not detect host locale, falling back to en_US.UTF-8"
         HOST_LOCALE="en_US.UTF-8"
     fi
     
     # Normalize locale for checking (e.g., it_IT.UTF-8 -> it_IT.utf8)
-    local LOCALE_CHECK=$(echo "$HOST_LOCALE" | sed 's/UTF-8/utf8/')
-    local LOCALE_BASE=$(echo "$HOST_LOCALE" | cut -d_ -f1)  # e.g., it_IT.UTF-8 -> it
+    local LOCALE_CHECK
+    LOCALE_CHECK=$(echo "$HOST_LOCALE" | sed 's/UTF-8/utf8/')
+    local LOCALE_BASE
+    LOCALE_BASE=$(echo "$HOST_LOCALE" | cut -d_ -f1)  # e.g., it_IT.UTF-8 -> it
     
     # Create configuration script
     cat > /tmp/chroot_config.sh << 'CHROOT_SCRIPT'

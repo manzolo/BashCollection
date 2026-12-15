@@ -245,7 +245,8 @@ list_backups() {
     for backup in "$backup_dir"/gnome-backup-*; do
         if [[ -d "$backup" ]]; then
             found_backups=true
-            local backup_name=$(basename "$backup")
+            local backup_name
+            backup_name=$(basename "$backup")
             local backup_date=""
             
             if [[ -f "$backup/backup-info.txt" ]]; then
@@ -266,7 +267,8 @@ list_backups() {
     
     # Show the latest backup link
     if [[ -L "$backup_dir/latest" ]]; then
-        local latest_target=$(readlink "$backup_dir/latest")
+        local latest_target
+        latest_target=$(readlink "$backup_dir/latest")
         print_message $BLUE "Latest backup: $(basename "$latest_target")"
     fi
 }

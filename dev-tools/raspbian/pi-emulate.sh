@@ -28,36 +28,47 @@ set -e
 # GLOBAL CONFIGURATION - v4.3 Enhanced Edition
 # ==============================================================================
 
-readonly SCRIPT_NAME="$(basename "$0")"
-readonly SCRIPT_DIR=$(dirname "$(readlink -f "$0")")
+SCRIPT_DIR=$(dirname "$(readlink -f "$0")")
+readonly SCRIPT_DIR
 readonly VERSION="4.3"
 readonly WORK_DIR="${HOME}/.qemu-rpi-manager"
+# shellcheck disable=SC2034  # read by the sourced modules
 readonly IMAGES_DIR="${WORK_DIR}/images"
+# shellcheck disable=SC2034  # read by the sourced modules
 readonly KERNELS_DIR="${WORK_DIR}/kernels"
+# shellcheck disable=SC2034  # read by the sourced modules
 readonly DTBS_DIR="${WORK_DIR}/dtbs"
+# shellcheck disable=SC2034  # read by the sourced modules
 readonly SNAPSHOTS_DIR="${WORK_DIR}/snapshots"
 readonly CONFIGS_DIR="${WORK_DIR}/configs"
 readonly LOGS_DIR="${WORK_DIR}/logs"
+# shellcheck disable=SC2034  # read by the sourced modules
 readonly TEMP_DIR="${WORK_DIR}/temp"
+# shellcheck disable=SC2034  # read by the sourced modules
 readonly CACHE_DIR="${WORK_DIR}/cache"
+# shellcheck disable=SC2034  # read by the sourced modules
 readonly MOUNT_DIR="${WORK_DIR}/mount"
 
 # Configuration files
-readonly CONFIG_FILE="${CONFIGS_DIR}/qemu-rpi.conf"
+# shellcheck disable=SC2034  # read by the sourced modules
 readonly INSTANCES_DB="${CONFIGS_DIR}/instances.db"
 
 # Logging
-readonly LOG_FILE="${LOGS_DIR}/qemu-rpi-$(date +%Y%m%d-%H%M%S).log"
+# shellcheck disable=SC2034  # read by the sourced modules
+LOG_FILE="${LOGS_DIR}/qemu-rpi-$(date +%Y%m%d-%H%M%S).log"
+# shellcheck disable=SC2034  # read by the sourced modules
+readonly LOG_FILE
 
 # QEMU defaults
+# shellcheck disable=SC2034  # read by the sourced modules
 readonly DEFAULT_MEMORY="256"  # Fixed for VersatilePB limit
+# shellcheck disable=SC2034  # read by the sourced modules
 readonly DEFAULT_SSH_PORT="5022"
-readonly DEFAULT_VNC_PORT="5900"
-readonly DEFAULT_AUDIO="no"
-readonly DEFAULT_AUDIO_BACKEND="pa"  # PulseAudio by default
+# shellcheck disable=SC2034  # read by the sourced modules
 readonly FALLBACK_KERNEL="kernel-qemu-4.4.34-jessie"
 
 # Enhanced Kernel Database
+# shellcheck disable=SC2034  # read by the sourced modules
 declare -A KERNEL_DB=(
     ["5.10.63"]="https://github.com/dhruvvyas90/qemu-rpi-kernel/raw/master/kernel-qemu-5.10.63-bullseye|bullseye|modern"
     ["5.4.51"]="https://github.com/dhruvvyas90/qemu-rpi-kernel/raw/master/kernel-qemu-5.4.51-buster|buster|modern"
@@ -67,6 +78,7 @@ declare -A KERNEL_DB=(
 )
 
 # OS Catalog
+# shellcheck disable=SC2034  # read by the sourced modules
 declare -A OS_CATALOG=(
     ["jessie_2017_full"]="jessie|2017-04-10|4.4.34|full|http://downloads.raspberrypi.org/raspbian/images/raspbian-2017-04-10/2017-04-10-raspbian-jessie.zip"
     ["jessie_2017_lite"]="jessie|2017-04-10|4.4.34|lite|http://downloads.raspberrypi.org/raspbian_lite/images/raspbian_lite-2017-04-10/2017-04-10-raspbian-jessie-lite.zip"
@@ -81,6 +93,7 @@ declare -A OS_CATALOG=(
 )
 
 # Audio backend options
+# shellcheck disable=SC2034  # read by the sourced modules
 declare -A AUDIO_BACKENDS=(
     ["none"]="No audio"
     ["pa"]="PulseAudio"
@@ -95,6 +108,7 @@ declare -A AUDIO_BACKENDS=(
 load_modules() {
     for script in "$SCRIPT_DIR/pi-emulate/"*.sh; do
         if [ -f "$script" ]; then
+            # shellcheck source=/dev/null
             source "$script"
         else
             echo "Error: missing module $script"
@@ -161,6 +175,7 @@ main() {
 
 SUDO_CMD=""
 if [ "$EUID" -ne 0 ]; then
+    # shellcheck disable=SC2034  # read by the sourced modules
     SUDO_CMD="sudo"
 fi
 

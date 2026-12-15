@@ -51,7 +51,7 @@ pause_for_user() {
     local message="$1"
     echo
     print_message $YELLOW "$message"
-    read -p "Press ENTER to continue..." dummy
+    read -r -p "Press ENTER to continue..." _
     echo
 }
 
@@ -115,8 +115,10 @@ set_wp_content_permissions() {
     if id -u www-data >/dev/null 2>&1; then
         print_message $GREEN "✓ www-data user found on host system"
         
-        local WWW_DATA_UID=$(id -u www-data)
-        local WWW_DATA_GID=$(id -g www-data)
+        local WWW_DATA_UID
+        WWW_DATA_UID=$(id -u www-data)
+        local WWW_DATA_GID
+        WWW_DATA_GID=$(id -g www-data)
         
         print_message $YELLOW "Setting ownership to www-data (UID: $WWW_DATA_UID, GID: $WWW_DATA_GID)..."
         
@@ -164,7 +166,8 @@ backup_site() {
     local site_path="./$site_name"
     local backup_dir="./backup"
     local site_backup_dir="$backup_dir/$site_name"
-    local timestamp=$(date +"%Y%m%d_%H%M%S")
+    local timestamp
+    timestamp=$(date +"%Y%m%d_%H%M%S")
     
     print_message $BLUE "=== BACKUP WORDPRESS SITE: $site_name ==="
     
@@ -278,7 +281,8 @@ restore_wp_content() {
     
     print_message $BLUE "=== RESTORING WP-CONTENT ==="
     
-    local wp_content_backup=$(find "$backup_dir" -name "wp-content_*.tar.gz" 2>/dev/null | sort -r | head -n1)
+    local wp_content_backup
+    wp_content_backup=$(find "$backup_dir" -name "wp-content_*.tar.gz" 2>/dev/null | sort -r | head -n1)
     
     if [ -z "$wp_content_backup" ]; then
         print_message $YELLOW "⚠ No wp-content backup found."
@@ -306,7 +310,8 @@ restore_database() {
     
     print_message $BLUE "=== RESTORING DATABASE ==="
     
-    local db_backup=$(find "$backup_dir" -name "database_*.sql" 2>/dev/null | sort -r | head -n1)
+    local db_backup
+    db_backup=$(find "$backup_dir" -name "database_*.sql" 2>/dev/null | sort -r | head -n1)
     
     if [ -z "$db_backup" ]; then
         print_message $YELLOW "⚠ No database backup found."
@@ -382,7 +387,8 @@ dockerize_site() {
         if [ -d "$backup_dir" ]; then
             print_message $YELLOW "Looking for backed-up wp-config.php files..."
             
-            local config_files=($(find "$backup_dir" -name "wp-config_*.php" 2>/dev/null | sort -r))
+            local config_files
+            mapfile -t config_files < <(find "$backup_dir" -name "wp-config_*.php" 2>/dev/null | sort -r)
             
             if [ ${#config_files[@]} -eq 0 ]; then
                 print_message $RED "Error: No wp-config.php files found!"

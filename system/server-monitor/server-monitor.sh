@@ -130,7 +130,7 @@ ps aux --sort=-%mem | head -n 6 | awk 'NR==1 {printf "%-20s %-10s %-10s %-10s\n"
 if command -v docker &> /dev/null; then
     print_header "🐳 DOCKER CONTAINERS"
     
-    if [ $(docker ps -q | wc -l) -gt 0 ]; then
+    if [ "$(docker ps -q | wc -l)" -gt 0 ]; then
         print_section "Top 5 Containers by CPU"
         docker stats --no-stream --format "table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}" | head -n 6
         

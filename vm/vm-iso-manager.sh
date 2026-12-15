@@ -21,7 +21,6 @@
 
 set -euo pipefail
 
-DEBUG_MODE=0
 
 # Determine the directory where the script is located (resolving symlinks)
 SCRIPT_PATH="$(readlink -f "$0")"
@@ -32,6 +31,7 @@ shopt -s globstar
 # Scan and "source" .sh file recursive.
 for script in "$SCRIPT_DIR/vm-iso-manager/"**/*.sh; do
     if [ -f "$script" ]; then
+        # shellcheck source=/dev/null
         source "$script"
     else
         echo "Error: file script $script not found."
@@ -76,7 +76,7 @@ main() {
     echo "[INFO] Extracting ISO..."
     7z x -aoa "$file" -o"$tmpdir/work" >>"$LOGFILE" 2>&1 || error "7z extraction failed"
 
-    sudo chown -R $(id -u):$(id -g) "$tmpdir/work"
+    sudo chown -R "$(id -u):$(id -g)" "$tmpdir/work"
     chmod -R u+rwX "$tmpdir/work"
 
     file_count=$(find "$tmpdir/work" -type f | wc -l)

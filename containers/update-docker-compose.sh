@@ -109,7 +109,7 @@ for dir in */; do
     if [ $PULL_EXIT_CODE -ne 0 ]; then
         echo -e "${RED}Error during docker compose pull in $dir:${NC}"
         echo "$PULL_OUTPUT"
-        cd - > /dev/null
+        cd - > /dev/null || exit 1
         echo "---------------------------------"
         continue
     fi
@@ -181,7 +181,7 @@ for dir in */; do
     fi
     
     # Go back to the original directory
-    cd - > /dev/null
+    cd - > /dev/null || exit 1
     echo "---------------------------------"
 done
 

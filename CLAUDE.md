@@ -33,7 +33,7 @@ mchroot     vm/chroot/manzolo-chroot.sh   manzolo-chroot   vm/chroot/manzolo-chr
 - **command**: the name it is installed under; **aliases**: its other names (comma separated, `-` for none)
 - **script**: the entry point; **modules**: the directory of the files it sources (`-` for none)
 - **ci**: `pkg` (ShellCheck, then .deb built, installed and smoke-tested), `lint` (ShellCheck only),
-  `-` (syntax and `PKG_*` header only: the script is not yet clean for `shellcheck -S warning`)
+  `-` (syntax and `PKG_*` header only). Every tool is `pkg` or `lint` today: do not add one at `-`
 
 The installer (`install`, `list`, `run`, `build`, `publish`), `manzolo-app` and the CI all read this
 file. A script that is not in it is not installed, listed, built or linted, whatever its
@@ -181,7 +181,7 @@ CI lives in `.github/workflows/ci.yml`. These job classes run on every push to `
 
 - **`bash-syntax`** — `bash -n` on every `*.sh`
 - **`catalog`** — `check-catalog.sh` on the repository (which includes the required `PKG_*` fields of every tool), then `tests/catalog/test.sh`
-- **`shellcheck`** — `-S warning` on every tool whose `ci` is `pkg` or `lint` (failing floor; all currently warning-clean). Moving a tool from `-` to `lint` is how the floor grows
+- **`shellcheck`** — `-S warning` on every tool whose `ci` is `pkg` or `lint`, which today is all of them. Only the entry points: the modules are followed where they are sourced by a fixed path, and most are not. A `# shellcheck disable=` needs its reason on the same line
 - **`discover`** — emits the `ci` = `pkg` commands of the catalogue as JSON
 - **`pkg` (matrix, `fail-fast: false`)** — one job per `ci` = `pkg` command. Each runs: build .deb → `sudo apt install ./<deb>` (resolves deps) → smoke test (cmd from `.github/smoke-tests.yaml`) → optional functional test
 - **`unit-tests`** — safety tests for tools that are not `ci` = `pkg`, run on the sources with every side effect mocked (`tests/vm-disk-manager/test.sh`: cleanup detaches only the NBD device and temp NVRAM this run owns; `resize-test.sh`: growing a partition keeps start, type, GUID and name, on real GPT/MBR tables in image files, and a failed step reaches the caller). These tests run **without** `pipefail`, like the tool: with it a `( work ) | whiptail --gauge; $?` bug is invisible

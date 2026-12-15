@@ -117,7 +117,6 @@ EXTRA_QEMU_ARGS=()
 USED_NBD=""
 MOUNT_POINT=""
 TEMP_DIR=""
-BOOT_PARTITION=""
 TEMP_KERNEL=""
 TEMP_DTB=""
 TEMP_INITRD=""
@@ -387,6 +386,7 @@ find_boot_partition() {
     
     # Check for mapper devices first
     if [[ -d /dev/mapper ]]; then
+        # shellcheck disable=SC2010  # device-mapper names: no spaces or newlines to trip over
         mapfile -t parts < <(ls -1 /dev/mapper/ 2>/dev/null | grep -E "^${base_name}p[0-9]+$" || true)
     fi
     
@@ -474,7 +474,6 @@ find_boot_partition() {
         return 1
     fi
     
-    BOOT_PARTITION="$boot_part"
     return 0
 }
 
