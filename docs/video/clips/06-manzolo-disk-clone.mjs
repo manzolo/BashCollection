@@ -15,8 +15,8 @@ export const cues = [
     it: "Se per errore scegli il disco su cui gira il tuo sistema, si rifiuta: nessuna conferma può scavalcarlo" },
   { id: "pick", en: "With the right disks it lists what it will clone, and asks you to type a word before wiping the target",
     it: "Con i dischi giusti elenca cosa clonerà, e ti fa scrivere una parola prima di cancellare la destinazione" },
-  { id: "clone", en: "It rebuilds the partition table and copies the partitions one by one",
-    it: "Ricostruisce la tabella delle partizioni e copia le partizioni una per una" },
+  { id: "clone", en: "It copies the partition table as it is, then the partitions one by one",
+    it: "Copia la tabella delle partizioni così com'è, poi le partizioni una per una" },
   { id: "done", en: "At the end it checks every identifier against the original",
     it: "Alla fine confronta ogni identificativo con l'originale" },
   { id: "end", en: "Same partitions, same UUIDs: the copy boots like the original. manzolo-disk-clone is part of BashCollection, on GitHub",
@@ -56,6 +56,9 @@ export async function run(d) {
   await keys(d, "Return");
   await dialog(d, "carries the running system");
   await sleep(6500);
+  await keys(d, "Return");
+  await dialog(d, "Operation not completed");      // the refusal is reported, then the menu is back
+  await sleep(2500);
   await keys(d, "Return");
   await dialog(d, "Select cloning type");
   await sleep(1000);
