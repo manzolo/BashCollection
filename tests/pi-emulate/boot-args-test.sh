@@ -4,7 +4,9 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 MODULE="${KERNELS_MODULE:-$ROOT/dev-tools/raspbian/pi-emulate/kernels.sh}"
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d) || exit 1
+[ -d "$TMP" ] || exit 1
+trap 'rm -rf "$TMP"' EXIT
 fail=0
 mkdir -p "$TMP/bin" "$TMP/dtbs"
 cat > "$TMP/bin/wget" <<'F'

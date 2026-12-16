@@ -6,7 +6,9 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 ONE2CODE="${ONE2CODE:-$ROOT/dev-tools/code2one/one2code.sh}"
 CODE2ONE="${CODE2ONE:-$ROOT/dev-tools/code2one/code2one.sh}"
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d) || exit 1
+[ -d "$TMP" ] || exit 1
+trap 'rm -rf "$TMP"' EXIT
 fail=0
 ok() { echo "  ok   $1"; }
 bad() { echo "  FAIL $1"; fail=1; }

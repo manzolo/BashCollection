@@ -3,7 +3,8 @@
 set -euo pipefail
 
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-test_dir=$(mktemp -d)
+test_dir=$(mktemp -d) || exit 1
+[ -d "$test_dir" ] || exit 1
 trap 'rm -rf "$test_dir"' EXIT
 cp -R "$repo_dir/network/ssh-manager" "$test_dir/manager"
 export SSH_MANAGER_TEST_DIR="$test_dir"

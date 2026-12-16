@@ -5,7 +5,9 @@
 # fakes that record what they receive, one argument per line.
 set -uo pipefail
 ROOT="${REPO_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d) || exit 1
+[ -d "$TMP" ] || exit 1
+trap 'rm -rf "$TMP"' EXIT
 fail=0
 ok() { echo "  ok   $1"; }
 bad() { echo "  FAIL $1"; fail=1; }

@@ -4,7 +4,9 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 MODULE="${SAFETY_MODULE:-$ROOT/disk/disk-cloner/manzolo-disk-clone/safety.sh}"
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d) || exit 1
+[ -d "$TMP" ] || exit 1
+trap 'rm -rf "$TMP"' EXIT
 fail=0
 
 # Fakes read the scenario from files: mounts (mountpoint source), swaps (device),

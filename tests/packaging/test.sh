@@ -11,7 +11,9 @@
 #   4. the two tools whose loader ignored links load their modules through a link
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d) || exit 1
+[ -d "$TMP" ] || exit 1
+trap 'rm -rf "$TMP"' EXIT
 export LC_ALL=C
 fail=0
 ok()   { echo "  ok   $1"; }

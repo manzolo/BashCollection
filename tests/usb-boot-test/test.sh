@@ -8,7 +8,8 @@ set -euo pipefail
 BIN="${PKG_BIN:-/usr/local/bin/usb-boot-test}"
 [[ -x "$BIN" ]] || { echo "binary not found: $BIN" >&2; exit 1; }
 
-WORK=$(mktemp -d)
+WORK=$(mktemp -d) || exit 1
+[ -d "$WORK" ] || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
 fail() { echo "ASSERTION FAILED: $*" >&2; exit 1; }

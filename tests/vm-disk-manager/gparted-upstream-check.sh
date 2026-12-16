@@ -6,7 +6,9 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck source=/dev/null
 source "${GPARTED_MODULE:-$ROOT/vm/vm-disk-manager/qemu/gparted.sh}"
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d) || exit 1
+[ -d "$TMP" ] || exit 1
+trap 'rm -rf "$TMP"' EXIT
 die() { echo "FAIL: $*"; exit 1; }
 
 curl -fsSL --retry 3 -o "$TMP/CHECKSUMS.TXT" "$GPARTED_CHECKSUM_URL" || die "checksum file not reachable: $GPARTED_CHECKSUM_URL"

@@ -2,7 +2,8 @@
 # Configuration and TUI actions without root, a display or a real target.
 set -euo pipefail
 TEST_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-WORK=$(mktemp -d)
+WORK=$(mktemp -d) || exit 1
+[ -d "$WORK" ] || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export TMPDIR="$WORK" XDG_CONFIG_HOME="$WORK/config"
 unset SUDO_USER

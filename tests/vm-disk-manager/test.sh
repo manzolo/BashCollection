@@ -14,7 +14,8 @@ set -uo pipefail
 
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 CLEANUP_SH="${CLEANUP_SH:-$repo_dir/vm/vm-disk-manager/utils/cleanup.sh}"
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
+[ -d "$work" ] || exit 1
 foreign_nvram="/tmp/OVMF_VARS_999999991.fd"
 trap 'rm -rf "$work"; rm -f "$foreign_nvram" "/tmp/OVMF_VARS_$$.fd"' EXIT
 

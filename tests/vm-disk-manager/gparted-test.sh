@@ -4,7 +4,9 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 MODULE="${GPARTED_MODULE:-$ROOT/vm/vm-disk-manager/qemu/gparted.sh}"
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d) || exit 1
+[ -d "$TMP" ] || exit 1
+trap 'rm -rf "$TMP"' EXIT
 fail=0
 got() { bash -c 'source "$1"; declare -F gparted_stable_from_checksums >/dev/null && gparted_stable_from_checksums "$2"' _ "$MODULE" "$1"; }
 expect() { if [ "$2" = "$3" ]; then echo "  ok   $1"; else echo "  FAIL $1: got '$2', expected '$3'"; fail=1; fi; }
