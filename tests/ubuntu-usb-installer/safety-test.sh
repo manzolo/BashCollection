@@ -5,7 +5,9 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="${USB_INSTALLER:-$ROOT/disk/ubuntu-usb-installer/ubuntu-usb-installer.sh}"
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d) || exit 1
+[ -d "$TMP" ] || exit 1
+trap 'rm -rf "$TMP"' EXIT
 fail=0
 DEV=/dev/fakeusb
 
@@ -35,11 +37,13 @@ cat > "$TMP/bin/sudo" <<'F'
 # Runs a fake when there is one; anything else (mkdir, cp, rm...) is recorded and not run
 if [ -x "$FAKES/$1" ]; then exec "$FAKES/$1" "${@:2}"; fi
 echo "sudo-other $*" >> "$S/log"
+# the scripts copied into the new system are kept, to be looked at and run below
+if [ "$1" = cp ] && [ -f "$2" ]; then cp "$2" "$S/copied-$(basename "$2")"; fi
 F
 cat > "$TMP/bin/lsblk" <<'F'
 #!/bin/bash
 case "$*" in
-    *MOUNTPOINT*) cat "$S/in-use" 2>/dev/null ;;
+    *MOUNTPOINT*) [ ! -e "$S/lsblk-fails" ] || exit 1; cat "$S/in-use" 2>/dev/null; exit 0 ;;
     *NAME*)       echo "${@: -1}"; cat "$S/parts" 2>/dev/null ;;
 esac
 F
@@ -94,6 +98,27 @@ done
 [ -z "$(ls -A "$S/tmp")" ] || note "the temporary directory was left behind: $(ls -A "$S/tmp")"
 [ -f "$S/home/.local/state/ubuntu-usb-installer/chroot_config.log" ] || note "no log of the chroot configuration in the state directory"
 
+# what cleanup removes from /tmp of the new system: the three scripts, by name
+removed=$(grep '^sudo-other rm ' "$S/log")
+case "$removed" in
+    *'*'*|"") note "cleanup removes '${removed:-nothing}' from the new system, not the three scripts by name" ;;
+esac
+
+# the desktop script, run with an apt-get that cannot install: it must fail, not say "installed"
+mkdir -p "$S/chroot-bin"
+printf '#!/bin/bash\n[ "$1" = update ] || exit 100\n' > "$S/chroot-bin/apt-get"
+printf '#!/bin/bash\nexit 0\n' > "$S/chroot-bin/systemctl"; chmod +x "$S/chroot-bin/"*
+if PATH="$S/chroot-bin:$PATH" bash "$S/copied-install_desktop.sh" > /dev/null 2>&1; then
+    note "the desktop script ends with success when apt-get install fails"
+fi
+printf '#!/bin/bash\nexit 0\n' > "$S/chroot-bin/apt-get"
+PATH="$S/chroot-bin:$PATH" bash "$S/copied-install_desktop.sh" > /dev/null 2>&1 \
+    || note "the desktop script fails when apt-get works"
+
+# lsblk cannot say whether the disk is in use: that is not "free"
+scenario cannot-tell-if-in-use; : > "$S/lsblk-fails"
+check cannot-tell-if-in-use stop "" "sgdisk|$AFTER_TABLE"
+
 scenario still-mounted; echo "/media/someone/data" > "$S/in-use"
 check still-mounted stop "" "sgdisk|$AFTER_TABLE"
 
@@ -125,7 +150,8 @@ scenario mkfs-ext4-fails; echo "mkfs.ext4" > "$S/fail"
 check mkfs-ext4-fails stop "" "mount $DEV|debootstrap|chroot"
 
 scenario mount-root-fails; echo "mount ${DEV}2" > "$S/fail"
-check mount-root-fails stop "" "debootstrap|chroot|mount ${DEV}1"
+# ...and nothing under the mount point is ours: no cleaning, no unmounting
+check mount-root-fails stop "" "debootstrap|chroot|mount ${DEV}1|sudo-other rm |umount /mnt"
 
 # mount says yes and nothing is there: debootstrap would fill the disk of this computer
 scenario mount-root-lies; : > "$S/mount-lies"

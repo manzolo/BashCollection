@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: ubuntu-usb-installer
-# PKG_VERSION: 2.0.3
+# PKG_VERSION: 2.0.4
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -339,8 +339,11 @@ partition_device() {
     sudo umount "${DEVICE}"* 2>/dev/null || true
 
     # A partition still mounted (or used as swap) keeps the old table alive in the kernel
-    local in_use
-    in_use=$(lsblk -nro MOUNTPOINT "$DEVICE" | grep -v '^[[:space:]]*$' | tr '\n' ' ')
+    # "Nothing is mounted" and "could not find out" are not the same answer: the second one stops
+    local mountpoints in_use
+    mountpoints=$(lsblk -nro MOUNTPOINT "$DEVICE") \
+        || die "Could not check whether $DEVICE is in use: nothing was erased"
+    in_use=$(grep -v '^[[:space:]]*$' <<< "$mountpoints" | tr '\n' ' ')
     [ -z "$in_use" ] || die "$DEVICE is still in use ($in_use): unmount it and run again"
 
     # Create GPT partition table
@@ -395,8 +398,10 @@ mount_root_partition() {
         die "$MOUNT_POINT is already a mount point: unmount it and run again"
     fi
     sudo mkdir -p "$MOUNT_POINT" || die "Could not create $MOUNT_POINT"
-    MOUNTED_BY_US=true
+    # Only a mount that worked is ours to clean and to unmount: until then what is under the
+    # mount point is the disk of this computer
     sudo mount "$ROOT_PARTITION" "$MOUNT_POINT" || die "Could not mount $ROOT_PARTITION on $MOUNT_POINT"
+    MOUNTED_BY_US=true
 
     local mounted
     mounted=$(findmnt -n -o SOURCE --mountpoint "$MOUNT_POINT")
@@ -937,6 +942,8 @@ install_desktop() {
         make_work_dir
         cat > "$WORK_DIR/install_desktop.sh" << DESKTOP_SCRIPT
 #!/bin/bash
+# a package that does not install is a desktop that is not there: stop, do not go on to say "installed"
+set -e
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 
@@ -993,8 +1000,10 @@ cleanup() {
 
     print_status "Cleaning up..."
     
-    # Remove temp files
-    sudo rm -f /mnt/usb-install/tmp/*.sh 2>/dev/null || true
+    # Remove the scripts this run copied there, by name: any other script in /tmp of the new
+    # system is not ours
+    sudo rm -f /mnt/usb-install/tmp/chroot_config.sh /mnt/usb-install/tmp/chroot_wrapper.sh \
+        /mnt/usb-install/tmp/install_desktop.sh 2>/dev/null || true
     
     # Unmount filesystems
     sudo umount /mnt/usb-install/run 2>/dev/null || true
