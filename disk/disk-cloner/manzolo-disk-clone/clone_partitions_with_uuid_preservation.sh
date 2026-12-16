@@ -5,7 +5,8 @@ clone_partitions_with_uuid_preservation() {
     
     for i in "${!source_parts_ref[@]}"; do
         IFS=',' read -r source_partition size fs_type is_efi fs_uuid part_uuid disk_uuid <<< "${source_parts_ref[$i]}"
-        local target_partition="${target_disk}$((i+1))"
+        local target_partition
+        target_partition=$(partition_path "$target_disk" "$(partition_number "$source_partition")")
         
         log "Cloning $source_partition to $target_partition with UUID preservation"
         log "Filesystem type: ${fs_type:-unknown}, EFI: $is_efi"
@@ -13,7 +14,7 @@ clone_partitions_with_uuid_preservation() {
         
         if [[ ! -b "$source_partition" ]] || ([[ ! -b "$target_partition" ]] && [ "$DRY_RUN" = false ]); then
             log "Error: Source or target partition does not exist"
-            continue
+            return 1
         fi
         
         local source_size=$(blockdev --getsize64 "$source_partition" 2>/dev/null || echo "0")
@@ -53,7 +54,8 @@ clone_partitions_with_uuid_preservation() {
                             log "Warning: dd with 1MB blocks failed, trying with 512KB"
                             local small_block_size=524288
                             local small_blocks_to_copy=$((copy_size / small_block_size))
-                            dd if="$source_partition" of="$target_partition" bs=$small_block_size count=$small_blocks_to_copy status=progress 
+                            dd if="$source_partition" of="$target_partition" bs=$small_block_size count=$small_blocks_to_copy status=progress \
+                                || { log "Error: the copy of $source_partition to $target_partition failed"; return 1; }
                         }
                     fi
                 else
@@ -61,21 +63,30 @@ clone_partitions_with_uuid_preservation() {
                     if [ "$DRY_RUN" = true ]; then
                         log "🧪 DRY RUN - Would run: dd if='$source_partition' of='$target_partition' bs=512 count=$((copy_size / 512)) status=progress"
                     else
-                        dd if="$source_partition" of="$target_partition" bs=512 count=$((copy_size / 512)) status=progress 
+                        dd if="$source_partition" of="$target_partition" bs=512 count=$((copy_size / 512)) status=progress \
+                            || { log "Error: the copy of $source_partition to $target_partition failed"; return 1; }
                     fi
                 fi
                 set_filesystem_uuid "$target_partition" "$fs_uuid" "$fs_type"
                 ;;
             "ext2"|"ext3"|"ext4")
                 log "Using e2image for ext filesystem"
-                dry_run_cmd e2fsck -fy "$source_partition"
+                # e2fsck answers 1 when it found something and fixed it: that is not a failure.
+                # From 4 up it could not, and such a filesystem is not copied.
+                local fsck_status=0
+                dry_run_cmd e2fsck -fy "$source_partition" || fsck_status=$?
+                if [ "$fsck_status" -gt 1 ]; then
+                    log "Error: e2fsck could not repair $source_partition (status $fsck_status): not cloned"
+                    return 1
+                fi
                 if [ "$DRY_RUN" = true ]; then
                     log "🧪 DRY RUN - Would run: e2image -ra -p '$source_partition' '$target_partition'"
                     if [[ $target_size -gt $source_size ]]; then
                         log "🧪 DRY RUN - Would run: resize2fs '$target_partition'"
                     fi
                 else
-                    e2image -ra -p "$source_partition" "$target_partition" 2>/dev/null
+                    e2image -ra -p "$source_partition" "$target_partition" 2>/dev/null \
+                        || { log "Error: the copy of $source_partition to $target_partition failed"; return 1; }
                     if [[ $target_size -gt $source_size ]]; then
                         resize2fs "$target_partition" 2>/dev/null || true
                     fi
@@ -91,7 +102,8 @@ clone_partitions_with_uuid_preservation() {
                             log "🧪 DRY RUN - Would run: ntfsresize -f '$target_partition'"
                         fi
                     else
-                        ntfsclone -f --overwrite "$target_partition" "$source_partition" 2>/dev/null
+                        ntfsclone -f --overwrite "$target_partition" "$source_partition" 2>/dev/null \
+                            || { log "Error: the copy of $source_partition to $target_partition failed"; return 1; }
                         if [[ $target_size -gt $source_size ]]; then
                             ntfsresize -f "$target_partition" 2>/dev/null || true
                         fi
@@ -103,7 +115,8 @@ clone_partitions_with_uuid_preservation() {
                         if [ "$DRY_RUN" = true ]; then
                             log "🧪 DRY RUN - Would run: dd if='$source_partition' of='$target_partition' bs=$block_size count=$blocks_to_copy status=progress"
                         else
-                            dd if="$source_partition" of="$target_partition" bs=512 count=$((copy_size / 512)) status=progress
+                            dd if="$source_partition" of="$target_partition" bs=512 count=$((copy_size / 512)) status=progress \
+                                || { log "Error: the copy of $source_partition to $target_partition failed"; return 1; }
                         fi
                     fi
                     log "Warning: UUID may not be preserved with dd copy"
@@ -115,7 +128,7 @@ clone_partitions_with_uuid_preservation() {
                 
                 if [[ $source_sectors -gt $target_sectors ]]; then
                     log "Error: LUKS partition cannot be truncated: source has $source_sectors sectors, target has $target_sectors"
-                    continue
+                    return 1
                 fi
                 
                 log "Using dd with exact sector copy for LUKS container"
@@ -124,7 +137,8 @@ clone_partitions_with_uuid_preservation() {
                 if [ "$DRY_RUN" = true ]; then
                     log "🧪 DRY RUN - Would run: dd if='$source_partition' of='$target_partition' bs=512 count=$sectors_to_copy status=progress conv=noerror,sync"
                 else
-                    dd if="$source_partition" of="$target_partition" bs=512 count=$sectors_to_copy status=progress conv=noerror,sync
+                    dd if="$source_partition" of="$target_partition" bs=512 count=$sectors_to_copy status=progress conv=noerror,sync \
+                        || { log "Error: the copy of $source_partition to $target_partition failed"; return 1; }
                 fi
                 
                 if command -v cryptsetup >/dev/null 2>&1; then
@@ -134,6 +148,7 @@ clone_partitions_with_uuid_preservation() {
                         log "LUKS header verified successfully"
                     else
                         log "Error: LUKS header verification failed - partition may be corrupted"
+                        return 1
                     fi
                 else
                     log "Warning: cryptsetup not available - cannot verify LUKS integrity"
@@ -169,14 +184,16 @@ clone_partitions_with_uuid_preservation() {
                             log "Warning: dd with 1MB blocks failed, trying with 512KB"
                             local small_block_size=524288
                             local small_blocks_to_copy=$((copy_size / small_block_size))
-                            dd if="$source_partition" of="$target_partition" bs=$small_block_size count=$small_blocks_to_copy status=progress
+                            dd if="$source_partition" of="$target_partition" bs=$small_block_size count=$small_blocks_to_copy status=progress \
+                                || { log "Error: the copy of $source_partition to $target_partition failed"; return 1; }
                         }
                     fi
                 else
                     if [ "$DRY_RUN" = true ]; then
                         log "🧪 DRY RUN - Would run: dd if='$source_partition' of='$target_partition' bs=512 count=$((copy_size / 512)) status=progress"
                     else
-                        dd if="$source_partition" of="$target_partition" bs=512 count=$((copy_size / 512)) status=progress
+                        dd if="$source_partition" of="$target_partition" bs=512 count=$((copy_size / 512)) status=progress \
+                            || { log "Error: the copy of $source_partition to $target_partition failed"; return 1; }
                     fi
                 fi
                 if [[ -n "$fs_uuid" ]]; then
@@ -193,14 +210,16 @@ clone_partitions_with_uuid_preservation() {
                             log "Warning: dd with 1MB blocks failed, trying with 512KB"
                             local small_block_size=524288
                             local small_blocks_to_copy=$((copy_size / small_block_size))
-                            dd if="$source_partition" of="$target_partition" bs=$small_block_size count=$small_blocks_to_copy status=progress
+                            dd if="$source_partition" of="$target_partition" bs=$small_block_size count=$small_blocks_to_copy status=progress \
+                                || { log "Error: the copy of $source_partition to $target_partition failed"; return 1; }
                         }
                     fi
                 else
                     if [ "$DRY_RUN" = true ]; then
                         log "🧪 DRY RUN - Would run: dd if='$source_partition' of='$target_partition' bs=512 count=$((copy_size / 512)) status=progress"
                     else
-                        dd if="$source_partition" of="$target_partition" bs=512 count=$((copy_size / 512)) status=progress
+                        dd if="$source_partition" of="$target_partition" bs=512 count=$((copy_size / 512)) status=progress \
+                            || { log "Error: the copy of $source_partition to $target_partition failed"; return 1; }
                     fi
                 fi
                 ;;
@@ -214,14 +233,16 @@ clone_partitions_with_uuid_preservation() {
                             log "Warning: dd with 1MB blocks failed, trying with 512KB"
                             local small_block_size=524288
                             local small_blocks_to_copy=$((copy_size / small_block_size))
-                            dd if="$source_partition" of="$target_partition" bs=$small_block_size count=$small_blocks_to_copy status=progress
+                            dd if="$source_partition" of="$target_partition" bs=$small_block_size count=$small_blocks_to_copy status=progress \
+                                || { log "Error: the copy of $source_partition to $target_partition failed"; return 1; }
                         }
                     fi
                 else
                     if [ "$DRY_RUN" = true ]; then
                         log "🧪 DRY RUN - Would run: dd if='$source_partition' of='$target_partition' bs=512 count=$((copy_size / 512)) status=progress"
                     else
-                        dd if="$source_partition" of="$target_partition" bs=512 count=$((copy_size / 512)) status=progress
+                        dd if="$source_partition" of="$target_partition" bs=512 count=$((copy_size / 512)) status=progress \
+                            || { log "Error: the copy of $source_partition to $target_partition failed"; return 1; }
                     fi
                 fi
                 if [[ -n "$fs_uuid" ]]; then

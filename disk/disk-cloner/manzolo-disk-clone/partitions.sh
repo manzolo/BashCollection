@@ -1,15 +1,13 @@
 get_partition_table_type() {
     local device="$1"
-    
-    # First check with gdisk if available (most reliable for GPT)
-    if command -v gdisk >/dev/null 2>&1; then
-        local gdisk_output=$(echo 'p' | gdisk "$device" 2>/dev/null | head -20)
-        if echo "$gdisk_output" | grep -qi "gpt\|guid partition table"; then
-            echo "gpt"
-            return
-        fi
-    fi
-    
+
+    # blkid reads the table itself. gdisk is not asked: on an MBR disk it prints
+    # "GPT: not present", and looking for "gpt" in that made every MBR disk a GPT one.
+    case "$(blkid -o value -s PTTYPE "$device" 2>/dev/null)" in
+        gpt) echo "gpt"; return ;;
+        dos) echo "mbr"; return ;;
+    esac
+
     # Check with parted
     local parted_output=$(parted "$device" print 2>/dev/null | head -10)
     if echo "$parted_output" | grep -qi "partition table: gpt"; then
@@ -236,5 +234,86 @@ create_partitions_with_uuids() {
     if [ "$DRY_RUN" = false ]; then
         sleep 2
     fi
+    return 0
+}
+
+# partition_path DISK NUMBER: /dev/sda 2 -> /dev/sda2, /dev/nvme0n1 2 -> /dev/nvme0n1p2
+partition_path() {
+    case "$1" in
+        *[0-9]) echo "${1}p${2}" ;;
+        *)      echo "${1}${2}" ;;
+    esac
+}
+
+# partition_number PARTITION: the number at the end of its name (/dev/nvme0n1p12 -> 12)
+partition_number() {
+    local name="${1##*/}"
+    echo "${name##*[!0-9]}"
+}
+
+# The sector after the last one used by a partition of DISK (512-byte units, as the kernel counts)
+last_used_sector() {
+    lsblk -bnro START,SIZE,TYPE "$1" | awk '$3 == "part" { end = $1 + $2 / 512; if (end > max) max = end } END { print max + 0 }'
+}
+
+# sectors_needed_on_target SOURCE TARGET_BYTES: prints the sectors the target must have, and
+# fails when it has fewer. The target must reach where the last partition of the source ends;
+# a GPT also keeps a backup copy of the table at the end of the disk (32 sectors and a header),
+# an MBR does not. This mode does not shrink filesystems, and a filesystem copied into a
+# smaller partition is one that does not mount.
+sectors_needed_on_target() {
+    local needed tail=0
+    [ "$(get_partition_table_type "$1")" = gpt ] && tail=33
+    needed=$(( $(last_used_sector "$1") + tail ))
+    echo "$needed"
+    [ "$needed" -le $(( $2 / 512 )) ]
+}
+
+# replicate_partition_table SOURCE TARGET: the same table on the target. Starts, sizes, types,
+# names, the identifier of the disk and those of the partitions are the ones of the source: a
+# partition of another size cannot hold a filesystem copied as it is, and an EFI partition
+# that is no longer of type EFI is not found by the firmware.
+replicate_partition_table() {
+    local source_disk="$1" target_disk="$2" table_type
+    table_type=$(get_partition_table_type "$source_disk")
+    log "Copying the $table_type partition table of $source_disk to $target_disk"
+
+    dry_run_cmd wipefs -af "$target_disk" || return 1
+    if [ "$table_type" = gpt ]; then
+        dry_run_cmd sgdisk --zap-all "$target_disk" || return 1
+        # --replicate copies the table with its GUIDs; -e then moves the backup copy to the end
+        # of the target, which may be larger than the source
+        dry_run_cmd sgdisk --replicate="$target_disk" "$source_disk" || return 1
+        dry_run_cmd sgdisk -e "$target_disk" || return 1
+    elif [ "$DRY_RUN" = true ]; then
+        log "🧪 DRY RUN - Would execute: sfdisk -d $source_disk | sfdisk $target_disk"
+    else
+        log "Executing: sfdisk -d $source_disk | sfdisk $target_disk"
+        sfdisk -d "$source_disk" > "${TEMP_PREFIX}_table.sfdisk" || return 1
+        sfdisk "$target_disk" < "${TEMP_PREFIX}_table.sfdisk" || return 1
+    fi
+
+    dry_run_cmd partprobe "$target_disk" || return 1
+    [ "$DRY_RUN" = true ] && return 0
+    udevadm settle 2>/dev/null || sleep 3
+
+    # every partition of the source is there, with the same size
+    local source_partition target_partition count
+    while IFS= read -r source_partition; do
+        target_partition=$(partition_path "$target_disk" "$(partition_number "$source_partition")")
+        count=0
+        while [[ ! -b "$target_partition" && $count -lt 10 ]]; do
+            sleep 1; count=$((count + 1)); partprobe "$target_disk" 2>/dev/null || true
+        done
+        if [[ ! -b "$target_partition" ]]; then
+            log "Error: $target_partition did not appear after the table was copied"
+            return 1
+        fi
+        if [ "$(blockdev --getsize64 "$source_partition")" != "$(blockdev --getsize64 "$target_partition")" ]; then
+            log "Error: $target_partition has not the size of $source_partition"
+            return 1
+        fi
+        log "Partition $target_partition is there, with the size of $source_partition"
+    done < <(lsblk -lnpo NAME,TYPE "$source_disk" | awk '$2 == "part" {print $1}')
     return 0
 }

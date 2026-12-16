@@ -185,12 +185,18 @@ clone_physical_to_physical_with_uuid() {
     
     log "Found ${#source_partitions[@]} partitions on source disk"
     
-    # Calculate target sizes (with proportional resize if needed)
-    local target_sizes=()
-    if ! calculate_proportional_sizes "$source_device" "$target_device" source_partitions target_sizes; then
-        dialog --title "Error" --msgbox "Cannot fit source partitions on target device!" 10 60
+    # The partition table is copied as it is: a target that cannot hold it is refused
+    local needed_sectors
+    if ! needed_sectors=$(sectors_needed_on_target "$source_device" "$target_size"); then
+        log "Error: $target_device is too small: $((target_size / 512)) sectors, $needed_sectors needed"
+        dialog --title "Target too small" --msgbox "$source_device needs $needed_sectors sectors; $target_device has $((target_size / 512)).\n\nThis mode copies the partition table as it is and does not shrink filesystems.\n\nShrink the last partition of the source first (GParted), or use a target at least as large." 14 76
         return 1
     fi
+    local target_sizes=() part_info
+    for part_info in "${source_partitions[@]}"; do
+        IFS=',' read -r _ size _ <<< "$part_info"
+        target_sizes+=("$size")
+    done
     
     # Show operation plan
     local plan_text="PHYSICAL TO PHYSICAL CLONING WITH UUID PRESERVATION\n\n"
@@ -264,7 +270,7 @@ clone_physical_to_physical_with_uuid() {
     
     # Create partitions with UUID preservation
     log "Step 1/2: Creating partition table and partitions..."
-    if ! create_partitions_with_uuids "$target_device" source_partitions target_sizes; then
+    if ! replicate_partition_table "$source_device" "$target_device"; then
         log "Error: Failed to create partitions"
         dialog --title "❌ Error" --msgbox "Failed to create partition table!" 8 50
         return 1
@@ -272,7 +278,11 @@ clone_physical_to_physical_with_uuid() {
     
     # Clone partitions with UUID preservation
     log "Step 2/2: Cloning partitions with UUID preservation..."
-    clone_partitions_with_uuid_preservation "$source_device" "$target_device" source_partitions
+    if ! clone_partitions_with_uuid_preservation "$source_device" "$target_device" source_partitions; then
+        log "Error: a partition was not copied"
+        dialog --title "❌ Error" --msgbox "A partition could not be copied: the target is NOT a usable copy.\n\nThe log has the details." 10 64
+        return 1
+    fi
     
     # Verification
     log "Verifying clone results..."
@@ -298,7 +308,8 @@ clone_physical_to_physical_with_uuid() {
     
     for i in "${!source_partitions[@]}"; do
         IFS=',' read -r source_partition size fs_type is_efi fs_uuid part_uuid disk_uuid <<< "${source_partitions[$i]}"
-        local target_partition="${target_device}$((i+1))"
+        local target_partition
+        target_partition=$(partition_path "$target_device" "$(partition_number "$source_partition")")
         
         if [ "$DRY_RUN" = true ]; then
             verify_text+="• $(basename $target_partition): ${fs_type:-unknown} ✓ UUID would be preserved"
@@ -327,6 +338,7 @@ clone_physical_to_physical_with_uuid() {
             verify_text+="\n"
         else
             verify_text+="• Partition $((i+1)): ❌ Not found\n"
+            uuid_mismatches=$((uuid_mismatches + 1))
         fi
     done
     

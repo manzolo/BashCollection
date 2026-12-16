@@ -1,10 +1,10 @@
 #!/bin/bash
 # PKG_NAME: manzolo-disk-clone
-# PKG_VERSION: 2.5.11
+# PKG_VERSION: 2.5.12
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
-# PKG_DEPENDS: bash (>= 4.0), dialog, partclone, qemu-utils, parted
+# PKG_DEPENDS: bash (>= 4.0), dialog, partclone, qemu-utils, parted, gdisk, pv
 # PKG_RECOMMENDS: cryptsetup, lvm2
 # PKG_SUGGESTS: pv
 # PKG_MAINTAINER: Manzolo <manzolo@libero.it>

@@ -132,6 +132,9 @@ jobs:
       - name: manzolo-disk-clone stops an operation at the first command that fails
         run: bash tests/manzolo-disk-clone/menu-errors-test.sh
 
+      - name: manzolo-disk-clone copies the partition table as it is
+        run: bash tests/manzolo-disk-clone/partition-table-test.sh
+
       - name: ubuntu-usb-installer stops at the first step that fails
         run: bash tests/ubuntu-usb-installer/safety-test.sh
 
