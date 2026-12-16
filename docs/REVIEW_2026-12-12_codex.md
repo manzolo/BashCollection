@@ -6,6 +6,14 @@
 > temporanei privati) e la 5 (`one2code` confinato); la 7 è chiusa togliendo `backup-qemu-vms` dalla
 > collezione; la 6 (`eval`) è fatta: 33 tolti su 37, i quattro rimasti (`pi-boot`, `mfirewall`, due in
 > `manzolo-cleaner`) hanno accanto il perché. Restano aperte le 11–14.
+> **Seconda revisione di Codex, 2026-12-16** (sul lavoro qui sopra, in sola lettura): le tappe 1, 2, 3, 6 e 10
+> erano fatte solo in parte. Chiusi lo stesso giorno: copia fallita che proseguiva in `manzolo-disk-clone`,
+> disco creduto libero e pulizia troppo larga in `ubuntu-usb-installer`, installazione cancellata prima della
+> copia, NBD altrui e ridimensionamento fallito dato per riuscito in `vm-disk-manager`, apostrofo nei commenti
+> di `mfirewall`, `publish` multiplo, nomi doppi in `code2one`, test che proseguivano senza cartella temporanea.
+> Lasciati: lo script di configurazione del chroot dell'installer USB senza `set -e`, gli errori di
+> `vm-create-disk` nella creazione e formattazione delle partizioni, `update-docker-compose` che dopo un
+> `up -d` fallito fa il prune, ShellCheck sui moduli (tappa 11).
 
 **Il progetto non è da buttare. È una raccolta utile che viene distribuita come una suite, senza avere ancora confini, contratti e verifiche da suite.** Il problema più grave non è l’albero delle cartelle: sono alcune operazioni distruttive e la distanza fra ciò che viene installato e ciò che viene verificato.
 

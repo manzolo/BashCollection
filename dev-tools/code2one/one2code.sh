@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: one2code
-# PKG_VERSION: 1.1.0
+# PKG_VERSION: 1.1.1
 # PKG_SECTION: devel
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -92,6 +92,20 @@ grep -n "^=== File: .* ===$" "$input_file" > "$temp_dir/file_list.txt"
 
 restored=0
 refused=0
+declare -A restored_names=()
+
+# drop_separator FILE COUNT: code2one writes a newline after each file and one before the next
+# marker. They are not part of the file: taken away, the file comes back byte for byte. Only
+# newlines are removed, and only if they are there (an archive edited by hand may lack them).
+drop_separator() {
+    local file="$1" count="$2" size
+    while [ "$count" -gt 0 ]; do
+        size=$(stat -c %s "$file")
+        [ "$size" -gt 0 ] && [ "$(tail -c 1 "$file" | od -An -c | tr -d ' ')" = '\n' ] || return 0
+        truncate -s $((size - 1)) "$file"
+        count=$((count - 1))
+    done
+}
 
 # Process each file
 while IFS=: read -r line_num_str filepath; do
@@ -112,11 +126,21 @@ while IFS=: read -r line_num_str filepath; do
     if [ -z "$next_file_line" ]; then
         # Last file: copy everything until the end
         tail -n +"$content_start" "$input_file" > "$temp_dir/content.tmp"
+        drop_separator "$temp_dir/content.tmp" 1
     else
         # Intermediate files: copy between the two marker lines
         content_end=$((next_file_line - 1))
         sed -n "${content_start},${content_end}p" "$input_file" > "$temp_dir/content.tmp"
+        drop_separator "$temp_dir/content.tmp" 2
     fi
+
+    # The same name twice in one archive: the second would replace the first
+    if [ -n "${restored_names[$target]:-}" ]; then
+        echo -e "${RED}REFUSED: $filepath (the archive has this name twice: the first one is kept)${NC}" >&2
+        refused=$((refused + 1))
+        continue
+    fi
+    restored_names[$target]=1
 
     # Recreate the directory structure and the file
     if mkdir -p "$restore_dir/$(dirname "$target")" && mv -T "$temp_dir/content.tmp" "$restore_dir/$target"; then

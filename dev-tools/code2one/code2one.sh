@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: code2one
-# PKG_VERSION: 1.1.1
+# PKG_VERSION: 1.1.2
 # PKG_SECTION: devel
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -106,6 +106,9 @@ echo "# Excluded extensions: ${exclude_exts[*]}" >> "$output_file"
 # Process files
 total_files=0
 processed_files=0
+# the names already given in the plain output: two files must not end under the same one
+declare -A member_names=()
+collisions=0
 
 for directory in "$@"; do
     [ ! -d "$directory" ] && echo -e "${RED}Error: '$directory' does not exist${NC}" && exit 1
@@ -167,6 +170,18 @@ for directory in "$@"; do
             fi
         done
         
+        # "../project" and "../../project" both become "project": the second file of the same
+        # name would replace the first when the archive is restored, and nobody would know
+        if [ "$format" != markdown ]; then
+            member=$(member_name "$file" 2>/dev/null)
+            if [ -n "${member_names[$member]:-}" ]; then
+                echo -e "${RED}LEFT OUT: $file would be recorded as '$member', the name of ${member_names[$member]}${NC}" >&2
+                collisions=$((collisions + 1))
+                continue
+            fi
+            member_names[$member]="$file"
+        fi
+
         ((processed_files++))
         $verbose && echo -e "${GREEN}ADD: $file${NC}"
         
@@ -189,3 +204,7 @@ done
 
 echo -e "${GREEN}\nDone! Processed $processed_files/$total_files files.${NC}"
 echo -e "Output saved to ${YELLOW}$output_file${NC}"
+if [ "$collisions" -gt 0 ]; then
+    echo -e "${RED}$collisions file(s) left out: their name was already taken by another file (see above). Pack the directories one at a time, or from a common parent.${NC}" >&2
+    exit 1
+fi

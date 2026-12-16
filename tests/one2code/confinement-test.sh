@@ -22,32 +22,28 @@ one2code() { ( cd "$1" && PATH="$TMP/bin:$PATH" bash "$ONE2CODE" "$2" ) > "$1/..
 outside() { ( cd "$TMP/$1" && find . -type f ! -path "./work/$RESTORED/*" ! -name input.txt ! -name out.txt | sort ); }
 mkdir -p "$TMP/lists"
 
-# code2one puts an empty line after each file and one before the next marker, and one2code gives
-# them back as part of the content: the comparison is made without the empty lines at the end
-without_trailing_blank_lines() { sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' "$1"; }
-
-echo "what code2one packs comes back (but for the empty lines at the end of each file)"
+echo "what code2one packs comes back, byte for byte"
 mkdir -p "$TMP/round/work/project/src/deep" "$TMP/round/work/project/docs"
 printf 'echo hello\n' > "$TMP/round/work/project/src/main.sh"
 printf 'line one\n\nline three\n' > "$TMP/round/work/project/src/deep/notes.txt"
 printf '# Title\n' > "$TMP/round/work/project/docs/README.md"
+printf 'no newline at the end' > "$TMP/round/work/project/docs/bare.txt"
+printf 'two empty lines follow\n\n\n' > "$TMP/round/work/project/docs/blank-end.txt"
 ( cd "$TMP/round/work" && bash "$CODE2ONE" -o ../input.txt project ) > /dev/null 2>&1
 if [ ! -s "$TMP/round/input.txt" ]; then
     bad "code2one produced nothing"
 else
     one2code "$TMP/round/work" ../input.txt; rc=$?
     [ $rc -eq 0 ] && ok "exit 0" || bad "exit $rc"
-    for f in src/main.sh src/deep/notes.txt docs/README.md; do
-        if [ -f "$TMP/round/work/$RESTORED/project/$f" ] &&
-           diff <(without_trailing_blank_lines "$TMP/round/work/project/$f") \
-                <(without_trailing_blank_lines "$TMP/round/work/$RESTORED/project/$f") > /dev/null; then
-            ok "$f is back with its content"
+    for f in src/main.sh src/deep/notes.txt docs/README.md docs/bare.txt docs/blank-end.txt; do
+        if cmp -s "$TMP/round/work/project/$f" "$TMP/round/work/$RESTORED/project/$f"; then
+            ok "$f is back, identical"
         else
-            bad "$f is missing or differs"
+            bad "$f is missing or differs ($(wc -c < "$TMP/round/work/project/$f") bytes packed, $(wc -c < "$TMP/round/work/$RESTORED/project/$f" 2>/dev/null) restored)"
         fi
     done
     n=$(find "$TMP/round/work/$RESTORED" -type f | wc -l)
-    [ "$n" -eq 3 ] && ok "three files, no more" || bad "$n files restored, expected 3"
+    [ "$n" -eq 5 ] && ok "five files, no more" || bad "$n files restored, expected 5"
 fi
 
 echo "a directory reached through ../ is packed with names that can be restored"
@@ -58,13 +54,26 @@ names=$(grep '^=== File: ' "$TMP/parent/input.txt" 2>/dev/null)
 [ "$names" = "=== File: project/src/main.sh ===" ] && ok "code2one records project/src/main.sh" || bad "code2one recorded: '$names'"
 one2code "$TMP/parent/work" ../input.txt; rc=$?
 [ $rc -eq 0 ] && ok "one2code restores it (exit 0)" || bad "one2code exit $rc"
-if [ -f "$TMP/parent/work/$RESTORED/project/src/main.sh" ] &&
-   diff <(without_trailing_blank_lines "$TMP/parent/project/src/main.sh") \
-        <(without_trailing_blank_lines "$TMP/parent/work/$RESTORED/project/src/main.sh") > /dev/null; then
-    ok "project/src/main.sh is back with its content"
+if cmp -s "$TMP/parent/project/src/main.sh" "$TMP/parent/work/$RESTORED/project/src/main.sh"; then
+    ok "project/src/main.sh is back, identical"
 else
     bad "project/src/main.sh is missing or differs"
 fi
+
+echo "two directories whose files would get the same name"
+# from a/w, "../project" is a/project and "../../project" is project: both are recorded as "project"
+mkdir -p "$TMP/same/a/project" "$TMP/same/a/w" "$TMP/same/project"
+echo first > "$TMP/same/a/project/x.txt"; echo second > "$TMP/same/project/x.txt"; echo only > "$TMP/same/project/y.txt"
+( cd "$TMP/same/a/w" && bash "$CODE2ONE" -o "$TMP/same/input.txt" ../project ../../project ) > "$TMP/same/pack.txt" 2>&1; rc=$?
+[ $rc -ne 0 ] && grep -q "LEFT OUT" "$TMP/same/pack.txt" && ok "code2one says which file it left out, and fails" || bad "code2one packed two files under one name without a word (exit $rc)"
+[ "$(grep -c '^=== File: project/x.txt ===$' "$TMP/same/input.txt")" = 1 ] && grep -q '^=== File: project/y.txt ===$' "$TMP/same/input.txt" \
+    && ok "the name is in the archive once, the other files are there" || bad "names in the archive: $(grep '^=== File' "$TMP/same/input.txt" | tr '\n' '|')"
+# an archive that has the name twice anyway (made by an older code2one, or by hand)
+mkdir -p "$TMP/twice/work"
+printf '\n=== File: p/x.txt ===\nfirst\n\n\n=== File: p/x.txt ===\nsecond\n\n' > "$TMP/twice/input.txt"
+one2code "$TMP/twice/work" ../input.txt; rc=$?
+[ $rc -ne 0 ] && [ "$(cat "$TMP/twice/work/$RESTORED/p/x.txt" 2>/dev/null)" = first ] \
+    && ok "one2code keeps the first, refuses the second, and fails" || bad "one2code let the second replace the first (exit $rc, content: $(cat "$TMP/twice/work/$RESTORED/p/x.txt" 2>/dev/null))"
 
 echo "the output file is not packed into itself"
 mkdir -p "$TMP/self/work"; printf 'echo hello\n' > "$TMP/self/work/main.sh"
