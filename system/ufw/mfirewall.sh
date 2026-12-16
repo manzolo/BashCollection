@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: mfirewall
-# PKG_VERSION: 1.3.1
+# PKG_VERSION: 1.3.2
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all

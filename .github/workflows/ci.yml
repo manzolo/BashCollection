@@ -120,6 +120,9 @@ jobs:
       - name: vm-disk-manager leaves a busy NBD device alone
         run: bash tests/vm-disk-manager/nbd-connect-test.sh
 
+      - name: mfirewall keeps what is typed in its dialogs a value
+        run: bash tests/mfirewall/quoting-test.sh
+
       - name: vm-disk-manager finds the current GParted Live release
         run: bash tests/vm-disk-manager/gparted-test.sh
 

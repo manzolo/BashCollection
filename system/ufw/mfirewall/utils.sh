@@ -107,10 +107,13 @@ setup_directories() {
 }
 
 # Enhanced command execution
-# The command is a line of shell ("ufw ... && ufw ...") and is run with eval. Ports, addresses and
-# service names typed in the dialogs go into it as text: the whole line is shown here and runs
-# only after a yes, as root, typed by the person who is already root. Nothing read from a file or
-# from the network goes into it; a caller that takes a value from elsewhere must validate it first.
+# shq VALUE: the value quoted for a line of shell, so that it stays one word whatever it holds.
+shq() { printf '%q' "$1"; }
+
+# The command is a line of shell ("ufw ... && ufw ...") and is run with eval. Every value typed in
+# a dialog (port, address, service, profile, comment) must go into it through shq: a comment like
+# "l'accesso SSH" would otherwise break the line, and one like "x'; id; '" would add a command to
+# it. The confirmation shows the line as it will run.
 execute_command() {
     local cmd="$1"
     local description="$2"

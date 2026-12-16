@@ -48,13 +48,13 @@ add_port_rule() {
             comment=$(whiptail --title "Comment (Optional)" --inputbox "Add a comment for this rule (optional):" $WT_HEIGHT $WT_WIDTH 3>&1 1>&2 2>&3) || true
             local cmd=""
             case $protocol in
-                "tcp") cmd="sudo ufw $action $port/tcp" ;;
-                "udp") cmd="sudo ufw $action $port/udp" ;;
-                "both") cmd="sudo ufw $action $port" ;;
+                "tcp") cmd="sudo ufw $action $(shq "$port")/tcp" ;;
+                "udp") cmd="sudo ufw $action $(shq "$port")/udp" ;;
+                "both") cmd="sudo ufw $action $(shq "$port")" ;;
             esac
             
             if [ -n "$comment" ]; then
-                cmd+=" comment '$comment'"
+                cmd+=" comment $(shq "$comment")"
             fi
             
             execute_command "$cmd" "$action port $port ($protocol)"
@@ -68,7 +68,7 @@ add_service_rule() {
     local service
     service=$(whiptail --title "Service Name" --inputbox "Enter service name:\n\nCommon services:\nssh, http, https, ftp, smtp, pop3, imap\n\nService name:" $WT_HEIGHT $WT_WIDTH 3>&1 1>&2 2>&3) || true
     if [ -n "$service" ]; then
-        execute_command "sudo ufw allow $service" "Allow service: $service"
+        execute_command "sudo ufw allow $(shq "$service")" "Allow service: $service"
     fi
 }
 
@@ -84,7 +84,7 @@ add_ip_rule() {
             "3" "Block all traffic from this IP" 3>&1 1>&2 2>&3) || true
             
             case $choice in
-                1) execute_command "sudo ufw allow from $ip" "Allow all traffic from $ip" ;;
+                1) execute_command "sudo ufw allow from $(shq "$ip")" "Allow all traffic from $ip" ;;
                 2)
                     local port
                     port=$(whiptail --title "Port" --inputbox "Enter port number:" $WT_HEIGHT $WT_WIDTH 3>&1 1>&2 2>&3) || true
@@ -93,11 +93,11 @@ add_ip_rule() {
                         proto=$(whiptail --title "Protocol" --inputbox "Protocol (tcp/udp, default: tcp):" $WT_HEIGHT $WT_WIDTH "tcp" 3>&1 1>&2 2>&3) || true
                         proto=${proto:-tcp}
                         if [[ "$proto" == "tcp" || "$proto" == "udp" ]]; then
-                            execute_command "sudo ufw allow proto $proto from $ip to any port $port" "Allow $ip to access port $port/$proto"
+                            execute_command "sudo ufw allow proto $proto from $(shq "$ip") to any port $(shq "$port")" "Allow $ip to access port $port/$proto"
                         fi
                     fi
                     ;;
-                3) execute_command "sudo ufw deny from $ip" "Block all traffic from $ip" ;;
+                3) execute_command "sudo ufw deny from $(shq "$ip")" "Block all traffic from $ip" ;;
             esac
         else
             show_message "Invalid IP" "Invalid IP address format" "error"
@@ -111,7 +111,7 @@ add_subnet_rule() {
     local subnet
     subnet=$(whiptail --title "Subnet" --inputbox "Enter subnet in CIDR notation:\n\nExamples:\n192.168.1.0/24 (local network)\n10.0.0.0/8 (large private network)\n\nSubnet:" $WT_HEIGHT $WT_WIDTH 3>&1 1>&2 2>&3) || true
     if [ -n "$subnet" ] && [[ $subnet =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}/[0-9]{1,2}$ ]]; then
-        execute_command "sudo ufw allow from $subnet" "Allow traffic from subnet $subnet"
+        execute_command "sudo ufw allow from $(shq "$subnet")" "Allow traffic from subnet $subnet"
     else
         show_message "Invalid Subnet" "Invalid subnet format. Use CIDR notation (e.g., 192.168.1.0/24)" "error"
     fi
@@ -127,7 +127,7 @@ add_port_range_rule() {
         "udp" "UDP Protocol" 3>&1 1>&2 2>&3) || true
         
         if [ -n "$protocol" ]; then
-            execute_command "sudo ufw allow $port_range/$protocol" "Allow port range $port_range ($protocol)"
+            execute_command "sudo ufw allow $(shq "$port_range")/$protocol" "Allow port range $port_range ($protocol)"
         fi
     else
         show_message "Invalid Range" "Invalid port range format. Use start:end (e.g., 8000:8010)" "error"
@@ -140,7 +140,7 @@ add_app_profile_rule() {
     local app_name
     app_name=$(whiptail --title "Application Profiles" --inputbox "$app_list\n\nEnter application profile name:" 20 $WT_WIDTH 3>&1 1>&2 2>&3) || true
     if [ -n "$app_name" ] && sudo ufw app info "$app_name" >/dev/null 2>&1; then
-        execute_command "sudo ufw allow '$app_name'" "Allow application profile: $app_name"
+        execute_command "sudo ufw allow $(shq "$app_name")" "Allow application profile: $app_name"
     elif [ -n "$app_name" ]; then
         show_message "Profile Not Found" "Application profile '$app_name' not found" "error"
     fi
@@ -173,20 +173,20 @@ custom_rule_builder() {
     local from_ip
     from_ip=$(whiptail --title "From IP (Optional)" --inputbox "Enter source IP or subnet (leave empty to skip):\n\nExamples:\n192.168.1.100\n192.168.1.0/24" $WT_HEIGHT $WT_WIDTH 3>&1 1>&2 2>&3) || true
     if [ -n "$from_ip" ]; then
-        rule_parts+=("from" "$from_ip")
+        rule_parts+=("from" "$(shq "$from_ip")")
     fi
     
     # To specification
     local to_spec
     to_spec=$(whiptail --title "To Specification" --inputbox "Enter destination (leave empty for 'any'):" $WT_HEIGHT $WT_WIDTH "any" 3>&1 1>&2 2>&3) || true
     to_spec=${to_spec:-any}
-    rule_parts+=("to" "$to_spec")
+    rule_parts+=("to" "$(shq "$to_spec")")
     
     # Port
     local port
     port=$(whiptail --title "Port (Optional)" --inputbox "Enter port number (leave empty to skip):" $WT_HEIGHT $WT_WIDTH 3>&1 1>&2 2>&3) || true
     if [ -n "$port" ]; then
-        rule_parts+=("port" "$port")
+        rule_parts+=("port" "$(shq "$port")")
     fi
     
     # Protocol
@@ -205,7 +205,7 @@ custom_rule_builder() {
     local comment
     comment=$(whiptail --title "Comment (Optional)" --inputbox "Add a comment for this rule:" $WT_HEIGHT $WT_WIDTH 3>&1 1>&2 2>&3) || true
     if [ -n "$comment" ]; then
-        rule_parts+=("comment" "\"$comment\"")
+        rule_parts+=("comment" "$(shq "$comment")")
     fi
     
     # Preview and confirm

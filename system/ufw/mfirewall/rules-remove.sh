@@ -46,7 +46,7 @@ remove_by_number() {
         rule_line=$(echo "$rules_output" | grep "^\[ *$rule_num\]")
         if [ -n "$rule_line" ]; then
             if confirm_action "Remove this rule?\n\n$rule_line"; then
-                execute_command "sudo ufw delete $rule_num" "Remove rule number $rule_num" true
+                execute_command "sudo ufw delete $(shq "$rule_num")" "Remove rule number $rule_num" true
             fi
         else
             show_message "Rule Not Found" "Rule number $rule_num not found" "error"
@@ -70,11 +70,11 @@ remove_by_port() {
         "6" "Remove all rules for this port" 3>&1 1>&2 2>&3) || true
         
         case $choice in
-            1) execute_command "sudo ufw delete allow $port/tcp" "Remove TCP allow rule for port $port" true ;;
-            2) execute_command "sudo ufw delete allow $port/udp" "Remove UDP allow rule for port $port" true ;;
-            3) execute_command "sudo ufw delete allow $port" "Remove allow rules for port $port" true ;;
-            4) execute_command "sudo ufw delete deny $port/tcp" "Remove TCP deny rule for port $port" true ;;
-            5) execute_command "sudo ufw delete deny $port/udp" "Remove UDP deny rule for port $port" true ;;
+            1) execute_command "sudo ufw delete allow $(shq "$port")/tcp" "Remove TCP allow rule for port $port" true ;;
+            2) execute_command "sudo ufw delete allow $(shq "$port")/udp" "Remove UDP allow rule for port $port" true ;;
+            3) execute_command "sudo ufw delete allow $(shq "$port")" "Remove allow rules for port $port" true ;;
+            4) execute_command "sudo ufw delete deny $(shq "$port")/tcp" "Remove TCP deny rule for port $port" true ;;
+            5) execute_command "sudo ufw delete deny $(shq "$port")/udp" "Remove UDP deny rule for port $port" true ;;
             6)
                 if confirm_action "Remove ALL rules for port $port?"; then
                     sudo ufw delete allow $port 2>/dev/null || true
@@ -93,7 +93,7 @@ remove_by_service() {
     local service
     service=$(whiptail --title "Service Name" --inputbox "Enter service name to remove:\n\nExamples: ssh, http, https, ftp" $WT_HEIGHT $WT_WIDTH 3>&1 1>&2 2>&3) || true
     if [ -n "$service" ]; then
-        execute_command "sudo ufw delete allow $service" "Remove rule for service $service"
+        execute_command "sudo ufw delete allow $(shq "$service")" "Remove rule for service $service"
     fi
 }
 
@@ -101,7 +101,7 @@ remove_by_ip() {
     local ip
     ip=$(whiptail --title "IP Address" --inputbox "Enter IP address to remove rules for:" $WT_HEIGHT $WT_WIDTH 3>&1 1>&2 2>&3) || true
     if [ -n "$ip" ] && [[ $ip =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]]; then
-        execute_command "sudo ufw delete allow from $ip" "Remove rules for IP $ip"
+        execute_command "sudo ufw delete allow from $(shq "$ip")" "Remove rules for IP $ip"
     else
         show_message "Invalid IP" "Invalid IP address format" "error"
     fi
