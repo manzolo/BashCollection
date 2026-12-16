@@ -895,9 +895,11 @@ publish_menu() {
     case "$choice" in
         1)
             publish_all_scripts
+            return $?
             ;;
         2)
             publish_selected_scripts
+            return $?
             ;;
         3)
             echo -e "${GREEN}Operation cancelled.${NC}"
@@ -935,9 +937,9 @@ publish_all_scripts() {
         echo -e "${CYAN}Building package for: ${YELLOW}$script_name${NC} ${BLUE}($relative_path)${NC}"
 
         if build_script_package "$script_path" "$script_name" "$PACKAGE_BUILD_DIR"; then
-            ((success_count++))
+            success_count=$((success_count + 1))
         else
-            ((fail_count++))
+            fail_count=$((fail_count + 1))
         fi
         echo ""
     done
@@ -947,13 +949,19 @@ publish_all_scripts() {
         echo -e "${RED}✖ Failed: $fail_count package(s)${NC}"
     fi
 
+    # A build that failed, a copy to the staging area that failed, a deployment that failed:
+    # each of them is the answer of this command, not the "rm" that follows
+    local publish_status=0
+    [ $fail_count -eq 0 ] || publish_status=1
+
     # Pubblica nel repository
     if [ $success_count -gt 0 ]; then
-        publish_to_repository "$PACKAGE_BUILD_DIR"
+        publish_to_repository "$PACKAGE_BUILD_DIR" || publish_status=1
     fi
 
     # Cleanup
     rm -rf "$PACKAGE_BUILD_DIR"
+    return $publish_status
 }
 
 # Funzione per pubblicare script selezionati
@@ -1012,13 +1020,14 @@ publish_selected_scripts() {
             echo -e "${CYAN}Building package for: ${YELLOW}$script_name${NC} ${BLUE}($relative_path)${NC}"
 
             if build_script_package "$script_path" "$script_name" "$PACKAGE_BUILD_DIR"; then
-                ((success_count++))
+                success_count=$((success_count + 1))
             else
-                ((fail_count++))
+                fail_count=$((fail_count + 1))
             fi
             echo ""
         else
             echo -e "${RED}Invalid selection: $num${NC}"
+            fail_count=$((fail_count + 1))
         fi
     done
 
@@ -1027,13 +1036,19 @@ publish_selected_scripts() {
         echo -e "${RED}✖ Failed: $fail_count package(s)${NC}"
     fi
 
+    # A build that failed, a copy to the staging area that failed, a deployment that failed:
+    # each of them is the answer of this command, not the "rm" that follows
+    local publish_status=0
+    [ $fail_count -eq 0 ] || publish_status=1
+
     # Pubblica nel repository
     if [ $success_count -gt 0 ]; then
-        publish_to_repository "$PACKAGE_BUILD_DIR"
+        publish_to_repository "$PACKAGE_BUILD_DIR" || publish_status=1
     fi
 
     # Cleanup
     rm -rf "$PACKAGE_BUILD_DIR"
+    return $publish_status
 }
 
 # Parse package metadata from script comments
@@ -1426,15 +1441,19 @@ publish_to_repository() {
     local local_packages_dir="${BASHCOLLECTION_PACKAGES_DIR:-$SCRIPT_DIR/packages}"
     mkdir -p "$local_packages_dir"
     echo -e "${CYAN}Copying packages to staging area: ${BOLD}$local_packages_dir${NC}"
-    find "$package_dir" -name "*.deb" -exec cp -v {} "$local_packages_dir/" \;
-    echo ""
 
     # The staged copies of the packages just built: these files, not whatever else
-    # the staging area holds under the same name
+    # the staging area holds under the same name. A copy that fails stops everything:
+    # the file of that name in the staging area would be an older build.
     local packages=() deb_file
     while IFS= read -r deb_file; do
+        if ! cp -v "$deb_file" "$local_packages_dir/"; then
+            echo -e "${RED}✖ Could not copy $(basename "$deb_file") to $local_packages_dir: nothing was published${NC}" >&2
+            return 1
+        fi
         packages+=("$local_packages_dir/$(basename "$deb_file")")
     done < <(find "$package_dir" -name "*.deb" | sort)
+    echo ""
 
     echo -e "${GREEN}✔ Package build complete!${NC}"
     echo -e "${CYAN}Packages available at: ${BOLD}$local_packages_dir${NC}"
@@ -1456,6 +1475,7 @@ publish_to_repository() {
         return $?
     else
         # Interactive deployment menu
+        local deploy_status=0
         while true; do
             choice=$(whiptail --title "📦 Package Deployment" \
                 --menu "Package(s) built successfully!\n\nChoose an action:" \
@@ -1470,7 +1490,8 @@ publish_to_repository() {
                 1)
                     # Deploy to remote
                     clear
-                    deploy_packages_to_remote "${packages[@]}"
+                    deploy_status=0
+                    deploy_packages_to_remote "${packages[@]}" || deploy_status=1
                     echo ""
                     read -p "Press Enter to continue..."
                     ;;
@@ -1488,6 +1509,7 @@ publish_to_repository() {
                     ;;
             esac
         done
+        return $deploy_status
     fi
 }
 

@@ -94,6 +94,29 @@ run publish alp
 run publish alpha
 [ "$RC" = 0 ] && ok "the same publish with nothing failing: passes" || bad "control publish: rc=$RC"
 
+# ---- publish without a name: all the tools, from the menu (answer 1), deployed at once
+all() { run publish <<< 1; }
+export AUTO_DEPLOY=true
+rm -f "$PK"/*.deb
+all
+[ "$RC" = 0 ] && [ "$(called scp)" = 1 ] && ok "publish of all: builds, uploads and succeeds" || bad "publish all: rc=$RC $(cat "$CALLS")"
+FAIL_SCP=1 all
+[ "$RC" != 0 ] && ok "publish of all, upload fails: fails" || bad "publish all, failed upload: rc=$RC"
+FAIL_IMPORT=1 all
+[ "$RC" != 0 ] && ok "publish of all, import fails: fails" || bad "publish all, failed import: rc=$RC"
+FAIL_DPKG=1 all
+[ "$RC" != 0 ] && [ "$(called scp)" = 0 ] && ok "publish of all, build fails: fails, nothing uploaded" || bad "publish all, failed build: rc=$RC $(cat "$CALLS")"
+# the staging area cannot be written and holds a package of the same name from another day
+echo stale > "$PK/alpha_1.0.0_all.deb"; chmod a-w "$PK" "$PK/alpha_1.0.0_all.deb"
+all
+chmod u+w "$PK" "$PK/alpha_1.0.0_all.deb"
+if [ "$(id -u)" = 0 ]; then ok "(root writes anywhere: the read-only staging area is not tried)"
+else [ "$RC" != 0 ] && [ "$(called scp)" = 0 ] && ok "publish of all, staging area not writable: fails, the stale package is not uploaded" || bad "read-only staging: rc=$RC $(cat "$CALLS")"; fi
+rm -f "$PK"/*.deb
+all
+[ "$RC" = 0 ] && ok "the same publish of all with nothing failing: passes" || bad "control publish all: rc=$RC"
+unset AUTO_DEPLOY
+
 # ---- unpublish
 run unpublish alpha
 [ "$RC" = 0 ] && grep -q "^ssh repo@test.invalid cd '/srv/repo' && ./repo.sh remove 'alpha'" "$CALLS" \
