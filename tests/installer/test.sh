@@ -6,7 +6,9 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 INSTALLER="${INSTALLER:-$ROOT/manage_scripts.sh}"
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d) || exit 1
+[ -d "$TMP" ] || exit 1
+trap 'rm -rf "$TMP"' EXIT
 fail=0
 ok()   { echo "  ok   $1"; }
 bad()  { echo "  FAIL $1"; fail=1; }
@@ -59,6 +61,17 @@ out=$(run manage_scripts.sh install)
 check "a tool removed upstream: its directory and both its commands go" '[ ! -e "$SHARE/toolsB" ] && [ ! -L "$BIN/b-tool" ] && [ ! -L "$BIN/beta" ] && [ -L "$BIN/alpha" ]'
 out=$(run manage_scripts.sh list)
 check "list after that: one script, installed" 'grep -q "(1 unique scripts): 1 installed" <<<"$out"'
+
+before_broken=$("$BIN/alpha")
+# a checkout that cannot be copied whole: the installation that works is not what pays for it
+mv "$R/toolsA/alpha" "$R/toolsA/alpha.away"
+out=$(run manage_scripts.sh install)
+check "install from a checkout with a module directory missing: says it could not" 'grep -q "Could not copy toolsA/alpha.sh" <<<"$out" && ! grep -q "Installation complete" <<<"$out"'
+check "...and the installed command still runs, with its module" '[ "$("$BIN/alpha")" = "$before_broken" ]'
+check "...and nothing half-made is left in the share directory" '[ "$(ls -A "$SHARE" | sort | tr "\n" " ")" = "toolsA " ]'
+mv "$R/toolsA/alpha.away" "$R/toolsA/alpha"
+out=$(run manage_scripts.sh install)
+check "the same install with the checkout whole: completes" 'grep -q "Installation complete" <<<"$out" && [ "$("$BIN/alpha")" = "$before_broken" ]'
 
 run manage_scripts.sh uninstall >/dev/null
 check "uninstall: commands and copies gone, foreign things still there" '[ ! -L "$BIN/alpha" ] && [ ! -e "$SHARE" ] && [ -L "$BIN/foreign-link" ] && [ -f "$BIN/foreign-file" ]'

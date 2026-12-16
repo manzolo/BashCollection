@@ -577,20 +577,35 @@ install_scripts() {
         print_file_summary
     fi
     
-    # The top-level directories that hold a tool are emptied first, so that a file removed
-    # upstream does not stay behind; then each tool gets its script and its modules, and
-    # nothing else: tests, docs, built packages and the git history are not an installation.
-    local relative_dir script_path
-    while IFS= read -r relative_dir; do
-        rm -rf "${SCRIPT_BASE_DIR:?}/$relative_dir"
-    done < <(tool_directories)
+    # Each tool gets its script and its modules, and nothing else: tests, docs, built packages
+    # and the git history are not an installation. The new copy is made complete in a directory
+    # of its own, next to the installed one; only then it takes its place, one top-level
+    # directory at a time, so that a file removed upstream does not stay behind. A copy that
+    # fails leaves the installation that was there, whole.
+    local relative_dir script_path staging
+    staging=$(mktemp -d "$SCRIPT_BASE_DIR/.install.XXXXXX") || {
+        echo -e "${RED}✖ Could not create a directory in $SCRIPT_BASE_DIR${NC}" >&2
+        return 1
+    }
     for script_path in "${INCLUDED_FILES[@]}"; do
         relative_dir="$(dirname "${script_path#$SCRIPT_DIR/}")"
         if [ "$debug_mode" = "true" ]; then
             echo -e "${YELLOW}>> Copying: ${script_path#$SCRIPT_DIR/}${NC}"
         fi
-        copy_tool_files "$script_path" "$SCRIPT_BASE_DIR/$relative_dir" || return 1
+        if ! copy_tool_files "$script_path" "$staging/$relative_dir"; then
+            rm -rf "$staging"
+            echo -e "${RED}✖ Could not copy ${script_path#$SCRIPT_DIR/}: nothing was installed, what was there is untouched${NC}" >&2
+            return 1
+        fi
     done
+    while IFS= read -r relative_dir; do
+        rm -rf "${SCRIPT_BASE_DIR:?}/$relative_dir"
+        mv "$staging/$relative_dir" "$SCRIPT_BASE_DIR/$relative_dir" || {
+            echo -e "${RED}✖ Could not put $relative_dir in place: the new copy is in $staging${NC}" >&2
+            return 1
+        }
+    done < <(tool_directories)
+    rmdir "$staging" 2>/dev/null || true
     remove_stale_installation "$debug_mode"
     
     # One link for the command of each tool and one for each of its aliases
