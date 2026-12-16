@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: manzolo-disk-clone
-# PKG_VERSION: 2.5.10
+# PKG_VERSION: 2.5.11
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -38,9 +38,9 @@ DRY_RUN=false
 # shellcheck disable=SC2034  # read by the sourced modules
 TEMP_PREFIX="/tmp/manzolo_clone_$$"
 
-SCRIPT_DIR=$(dirname "$(readlink -f "$0")")
+SCRIPT_DIR=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 readonly SCRIPT_DIR
-SCRIPT_VERSION=$(grep '^# PKG_VERSION:' "$0" | awk '{print $3}') || true
+SCRIPT_VERSION=$(grep '^# PKG_VERSION:' "${BASH_SOURCE[0]}" | awk '{print $3}') || true
 readonly SCRIPT_VERSION
 
 # ───────────────────────────────
@@ -59,6 +59,34 @@ load_modules() {
 }
 
 load_modules
+
+# ───────────────────────────────
+# One operation of the menu
+# ───────────────────────────────
+# run_operation FUNCTION: the operation stops at its first command that fails, and the tool comes
+# back to the menu.
+#
+# "FUNCTION || true" brought the tool back to the menu too, but bash turns "set -e" off in
+# everything called on the left of "||": a copy that failed was followed by the resize, by
+# "UUID preserved" and by the next partition. Here the operation runs in a subshell that is not
+# part of a test, so "set -e" holds inside it; its status is read afterwards.
+run_operation() {
+    local status=0
+
+    set +e
+    ( set -e; "$@" )
+    status=$?
+    set -e
+
+    if [ "$status" -ne 0 ]; then
+        log "❌ $1 stopped before the end (status $status)"
+        # what the operation had attached is released now, not when the tool exits
+        cleanup_resources || true
+        dialog --title "Operation not completed" \
+            --msgbox "The operation stopped before the end: cancelled, refused or failed (status $status).\n\nNothing after the point where it stopped was done. The log has the details." 10 76 || true
+    fi
+    return 0
+}
 
 # ───────────────────────────────
 # Main menu
@@ -81,13 +109,12 @@ main_menu() {
             3>&1 1>&2 2>&3) || true
 
         clear
-        # a refused, cancelled or failed operation comes back to the menu: under set -e it used to end the tool
         case $choice in
-            1) clone_virtual_to_physical || true ;;
-            2) clone_physical_to_virtual || true ;;
-            3) clone_virtual_to_virtual || true ;;
-            4) clone_physical_to_physical_simple || true ;;
-            5) clone_physical_to_physical_with_uuid || true ;;
+            1) run_operation clone_virtual_to_physical ;;
+            2) run_operation clone_physical_to_virtual ;;
+            3) run_operation clone_virtual_to_virtual ;;
+            4) run_operation clone_physical_to_physical_simple ;;
+            5) run_operation clone_physical_to_physical_with_uuid ;;
             6) show_about || true ;;
             0|"") break ;;
         esac
@@ -125,4 +152,6 @@ main() {
     log "=============================="
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

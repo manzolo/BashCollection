@@ -120,6 +120,9 @@ jobs:
       - name: manzolo-disk-clone system-disk guard
         run: bash tests/manzolo-disk-clone/safety-test.sh
 
+      - name: manzolo-disk-clone stops an operation at the first command that fails
+        run: bash tests/manzolo-disk-clone/menu-errors-test.sh
+
       - name: ubuntu-usb-installer stops at the first step that fails
         run: bash tests/ubuntu-usb-installer/safety-test.sh
 
