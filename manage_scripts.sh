@@ -1398,8 +1398,18 @@ unpublish_packages_from_remote() {
     for pkg in "${packages[@]}"; do
         echo -e "${BLUE}Removing: ${YELLOW}$pkg${NC}"
 
+        # The name goes into a command line on the server: only what a package can be called
+        if [[ ! "$pkg" =~ ^[a-z0-9][a-z0-9.+-]*$ ]]; then
+            echo -e "${RED}  ✖ Not a package name: nothing was asked to the server${NC}"
+            failed=$((failed + 1))
+            continue
+        fi
+
+        # Out of the index, and its files out of the directory the server imports from: every
+        # publish ends with an import of that whole directory, and a file left there would put
+        # the package back. A package name has no "_", so NAME_*.deb is this package only.
         local remove_output
-        if remove_output=$(run_ssh_as_user ssh "$REMOTE_SERVER" "cd '$REMOTE_REPO_PATH' && ./repo.sh remove '$pkg'" 2>&1); then
+        if remove_output=$(run_ssh_as_user ssh "$REMOTE_SERVER" "cd '$REMOTE_REPO_PATH' && ./repo.sh remove '$pkg' && rm -f -- packages/'$pkg'_*.deb" 2>&1); then
             echo -e "${GREEN}  ✔ Removed from repository${NC}"
             removed=$((removed + 1))
         else

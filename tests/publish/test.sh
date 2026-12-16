@@ -121,6 +121,18 @@ unset AUTO_DEPLOY
 run unpublish alpha
 [ "$RC" = 0 ] && grep -q "^ssh repo@test.invalid cd '/srv/repo' && ./repo.sh remove 'alpha'" "$CALLS" \
     && ok "unpublish: removes the package on the server and succeeds" || bad "unpublish: rc=$RC $(cat "$CALLS")"
+# the server imports its whole packages directory at every publish: a file left there puts the
+# package back. What the server is asked is run here, on a made-up directory
+SRV="$TMP/srv/repo"; mkdir -p "$SRV/packages"
+for f in alpha_1.0.0_all.deb alpha_0.9.0_all.deb alpha-extra_1.0.0_all.deb beta_1.0.0_all.deb; do : > "$SRV/packages/$f"; done
+printf '#!/bin/bash\nexit 0\n' > "$SRV/repo.sh"; chmod +x "$SRV/repo.sh"
+asked=$(sed -n "s|^ssh repo@test.invalid \(cd '/srv/repo' && ./repo.sh remove .*\)$|\1|p" "$CALLS" | tail -1)
+( cd "$TMP" && bash -c "${asked//\/srv\/repo/$SRV}" ) > /dev/null 2>&1
+[ "$(ls "$SRV/packages" | tr '\n' ' ')" = "alpha-extra_1.0.0_all.deb beta_1.0.0_all.deb " ] \
+    && ok "unpublish: every version of the package leaves the directory the server imports from, the others stay" \
+    || bad "left in the import directory: $(ls "$SRV/packages" | tr '\n' ' ') (asked: $asked)"
+run unpublish "alpha'; touch $TMP/ran-as-code; '"
+[ "$RC" != 0 ] && [ ! -e "$TMP/ran-as-code" ] && ! grep -q "repo.sh remove" "$CALLS" && ok "unpublish of something that is not a package name: refused, the server is not asked" || bad "odd name: rc=$RC $(cat "$CALLS")"
 FAIL_REMOVE=alpha run unpublish alpha
 [ "$RC" != 0 ] && grep -q "no such package" <<<"$OUT" && ok "unpublish, removal fails: fails and shows what the server said" || bad "failed removal: rc=$RC [$OUT]"
 FAIL_REMOVE=beta run unpublish alpha beta gamma
