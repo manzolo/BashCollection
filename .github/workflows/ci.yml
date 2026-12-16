@@ -114,6 +114,12 @@ jobs:
       - name: vm-disk-manager resize keeps the partition identity
         run: bash tests/vm-disk-manager/resize-test.sh
 
+      - name: vm-disk-manager reports a filesystem resize that failed
+        run: bash tests/vm-disk-manager/fs-resize-test.sh
+
+      - name: vm-disk-manager leaves a busy NBD device alone
+        run: bash tests/vm-disk-manager/nbd-connect-test.sh
+
       - name: vm-disk-manager finds the current GParted Live release
         run: bash tests/vm-disk-manager/gparted-test.sh
 

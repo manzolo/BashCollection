@@ -75,8 +75,9 @@ show_detailed_info() {
     info_text+="\n\n=== FILESYSTEMS ==="
     if command -v blkid &> /dev/null; then
         local format_for_nbd=$(sudo qemu-img info --output=json "$file" | jq -r '.format')
-        local nbd_dev=$(find_free_nbd)
-        if [ -n "$nbd_dev" ] && connect_nbd "$file" "$format_for_nbd" >/dev/null 2>&1; then
+        # the device is the one connect_nbd got, not a guess made before it
+        if connect_nbd "$file" "$format_for_nbd" >/dev/null 2>&1; then
+            local nbd_dev="$NBD_DEVICE"
             local filesystems_info=$(analyze_partitions "$nbd_dev")
             info_text+="\n$filesystems_info"
             safe_nbd_disconnect "$nbd_dev" >/dev/null 2>&1

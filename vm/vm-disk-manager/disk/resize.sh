@@ -94,8 +94,10 @@ resize_ext_filesystem() {
         
         echo 40
         echo "# Step 2/3: Resizing filesystem to the maximum size..."
-        local resize_output=$(resize2fs -p "$device_path" 2>&1)
-        if [ $? -ne 0 ]; then
+        # the status is the one of the command: "local x=$(...)" would give the one of "local"
+        local resize_output resize_status
+        resize_output=$(resize2fs -p "$device_path" 2>&1); resize_status=$?
+        if [ $resize_status -ne 0 ]; then
             log "resize2fs failed on $device_path: $resize_output"
             echo 100
             echo "# Filesystem resize failed."
@@ -105,8 +107,9 @@ resize_ext_filesystem() {
         
         echo 80
         echo "# Step 3/3: Verifying resize..."
-        local final_check=$(e2fsck -n "$device_path" 2>&1)
-        if [ $? -gt 1 ]; then
+        local final_check check_status
+        final_check=$(e2fsck -n "$device_path" 2>&1); check_status=$?
+        if [ $check_status -gt 1 ]; then
             log "Post-resize check failed with errors on $device_path: $final_check"
             echo 100
             echo "# Post-resize check failed."
@@ -119,8 +122,9 @@ resize_ext_filesystem() {
         log "Filesystem on $device_path resized successfully"
         sleep 1
     ) | whiptail --gauge "Resizing ext filesystem..." 8 50 0
-    
-    local result=$?
+
+    # Status of the work, not of the gauge
+    local result=${PIPESTATUS[0]}
     
     if [ $result -eq 0 ]; then
         whiptail --msgbox "Ext filesystem resized successfully!" 8 60
@@ -379,7 +383,12 @@ resize_partition_table() {
 
     echo 75
     echo "# Updating partition table..."
-    partprobe "$NBD_DEVICE" 2>/dev/null
+    # The table on the disk is right; if the kernel does not read it again, the filesystem
+    # would be resized against the old size of the partition
+    if ! partprobe "$NBD_DEVICE" 2>>"$LOG_FILE"; then
+        log "ERROR: the partition table was written but the kernel did not read it again (partprobe failed)"
+        return 1
+    fi
     sleep 2
     log "Partition resize success"
     return 0
@@ -390,7 +399,7 @@ resize_filesystem_on_partition() {
     log "Preparing to resize filesystem on selected partition $selected_partition"
     
     local target_dev="${NBD_DEVICE}p${selected_partition}"
-    if [ ! -b "$target_dev" ]; then
+    if ! _nbd_is_blockdev "$target_dev"; then
         log "Error: Target device $target_dev not found after partition resize."
         whiptail --msgbox "Error: Could not find the selected partition after resizing. The partition table might be corrupted. You may need to use GParted Live." 15 80
         return 1
@@ -398,15 +407,17 @@ resize_filesystem_on_partition() {
     
     local fs_type=$(blkid -o value -s TYPE "$target_dev" 2>/dev/null)
     
+    # The answer is the one of the filesystem: a resize that failed is not a resize done.
+    # XFS and the filesystems this tool cannot grow only tell the user what is left to do.
     case "$fs_type" in
         "ext2"|"ext3"|"ext4")
-            resize_ext_filesystem "$target_dev"
+            resize_ext_filesystem "$target_dev" || return 1
             ;;
         "ntfs")
-            resize_ntfs_filesystem "$target_dev"
+            resize_ntfs_filesystem "$target_dev" || return 1
             ;;
         "btrfs")
-            resize_btrfs_filesystem "$target_dev"
+            resize_btrfs_filesystem "$target_dev" || return 1
             ;;
         "xfs")
             handle_xfs_filesystem "$target_dev"
@@ -415,7 +426,7 @@ resize_filesystem_on_partition() {
             handle_unsupported_filesystem "$fs_type"
             ;;
     esac
-    
+
     return 0
 }
 
@@ -433,13 +444,14 @@ resize_ntfs_filesystem() {
             ntfsfix --no-action "$target_dev" >/tmp/ntfs_check_$$.log 2>&1
             echo 60
             echo "# Resizing NTFS..."
-            local ntfs_output=$(ntfsresize --force --no-action "$target_dev" 2>&1)
+            local ntfs_output final_output final_status
+            ntfs_output=$(ntfsresize --force --no-action "$target_dev" 2>&1)
             if echo "$ntfs_output" | grep -q "successfully would be resized"; then
                 echo 80
                 echo "# Applying resize..."
-                local final_output=$(ntfsresize --force "$target_dev" 2>&1)
+                final_output=$(ntfsresize --force "$target_dev" 2>&1); final_status=$?
                 echo 100
-                if [ $? -eq 0 ]; then
+                if [ $final_status -eq 0 ]; then
                     echo "# NTFS resized successfully!"
                     log "NTFS resize successful: $final_output"
                     sleep 1
@@ -457,18 +469,20 @@ resize_ntfs_filesystem() {
                 exit 1
             fi
         ) | whiptail --gauge "Resizing NTFS filesystem..." 8 50 0
-        
-        if [ $? -eq 0 ]; then
+
+        # Status of the work, not of the gauge
+        local ntfs_result=${PIPESTATUS[0]}
+        rm -f /tmp/ntfs_check_$$.log
+        if [ "$ntfs_result" -eq 0 ]; then
             whiptail --msgbox "NTFS resized successfully!" 8 60
         else
-            local error_log=$(cat /tmp/ntfs_check_$$.log 2>/dev/null)
-            rm -f /tmp/ntfs_check_$$.log
-            whiptail --msgbox "Error resizing NTFS.\n\nDetails:\n$ntfs_output\n\nTry booting in Windows and running:\nchkdsk /f C:\n\nOr use GParted Live." 15 70
+            whiptail --msgbox "Error resizing NTFS: the partition is larger, the filesystem is not.\n\nThe log has what ntfsresize said: $LOG_FILE\n\nTry booting in Windows and running:\nchkdsk /f C:\n\nOr use GParted Live." 15 70
+            return 1
         fi
-        rm -f /tmp/ntfs_check_$$.log
     else
         log "ntfs-3g tools missing"
         whiptail --msgbox "ntfs-3g tools missing. Install with:\nsudo apt install ntfs-3g" 10 60
+        return 1
     fi
 }
 
@@ -483,18 +497,27 @@ resize_btrfs_filesystem() {
             btrfs check --repair --force "$target_dev" >/dev/null 2>&1 || true
             echo 50
             echo "# Resizing btrfs filesystem..."
-            btrfs filesystem resize max "$target_dev" >/dev/null 2>&1
+            if ! btrfs filesystem resize max "$target_dev" >>"$LOG_FILE" 2>&1; then
+                echo 100
+                echo "# Btrfs resize failed"
+                log "btrfs filesystem resize failed on $target_dev"
+                sleep 2
+                exit 1
+            fi
             echo 100
             echo "# Btrfs resize completed!"
             sleep 1
         ) | whiptail --gauge "Resizing btrfs filesystem..." 8 50 0
-        
-        if [ $? -eq 0 ]; then
+
+        # Status of the work, not of the gauge
+        if [ "${PIPESTATUS[0]}" -eq 0 ]; then
             whiptail --msgbox "Btrfs filesystem resized successfully!" 8 60
         else
-            whiptail --msgbox "Error resizing btrfs. Try manual resize with:\nbtrfs filesystem resize max /mount/point" 10 60
+            whiptail --msgbox "Error resizing btrfs: the partition is larger, the filesystem is not.\nTry manual resize with:\nbtrfs filesystem resize max /mount/point" 10 60
+            return 1
         fi
     else
         whiptail --msgbox "btrfs tools not found. Install with:\nsudo apt install btrfs-progs" 10 60
+        return 1
     fi
 }

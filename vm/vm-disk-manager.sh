@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: vm-disk-manager
-# PKG_VERSION: 4.0.5
+# PKG_VERSION: 4.0.6
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all

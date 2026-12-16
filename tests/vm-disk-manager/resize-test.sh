@@ -21,7 +21,8 @@ PATH="$PATH:/usr/sbin:/sbin"
 for tool in sgdisk parted; do
     command -v "$tool" >/dev/null || { echo "missing $tool (apt install gdisk parted)"; exit 2; }
 done
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
+[ -d "$work" ] || exit 1
 trap 'rm -rf "$work"' EXIT
 
 pass=0; fail=0
@@ -80,6 +81,15 @@ check "partition actually grew"                 gt "$(last "$img" 2)" "$l_before
 check "it reaches the end of the 128M disk"     gt "$(last "$img" 2)" 260000
 check "EFI partition untouched"                 is "$(first "$img" 1) $(last "$img" 1) $(ptype "$img" 1) $(guid "$img" 1)" "2048 18431 $EFI_TYPE $g1_before"
 check "sgdisk verify finds no problems"         grep -q "No problems found" <(sgdisk --verify "$img" 2>&1)
+
+# the table is written, the kernel does not read it again: the filesystem must not be resized
+# against the old size
+img="$work/gpt-noprobe.img"; make_gpt "$img"; truncate -s 128M "$img"
+NBD_DEVICE="$img"; selected_partition=2
+partprobe() { return 1; }
+resize_partition_table >/dev/null; rc=$?
+check "partprobe fails -> the partition step fails"   is "$rc" 1
+partprobe() { :; }
 
 # ---- 2. GPT, a partition that cannot grow: error, nothing changed -----
 echo "== GPT: a partition that is not the last one"

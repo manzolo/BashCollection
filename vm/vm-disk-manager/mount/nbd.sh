@@ -1,58 +1,69 @@
 #!/bin/bash
 
-# Function to find a free NBD device
+# Where the NBD devices and their state are looked for (a test points them elsewhere)
+: "${NBD_DEV_DIR:=/dev}" "${NBD_SYS_DIR:=/sys/block}"
+
+# Prints a free NBD device. With all of them taken it prints nothing and fails: a device that is
+# in use belongs to someone else, and must be neither connected to nor disconnected.
 find_free_nbd() {
+    local i
     for i in {0..15}; do
-        local nbd_dev="/dev/nbd$i"
-        if [ ! -s "/sys/block/nbd$i/pid" ] 2>/dev/null; then
-            echo "$nbd_dev"
+        [ -e "$NBD_SYS_DIR/nbd$i" ] || continue
+        if [ ! -s "$NBD_SYS_DIR/nbd$i/pid" ]; then
+            echo "$NBD_DEV_DIR/nbd$i"
             return 0
         fi
     done
-    echo "/dev/nbd0"
+    return 1
 }
 
-# Function to connect the image to NBD
+# Function to connect the image to NBD.
+# NBD_DEVICE is set only when the connection is made: until then no device is ours, and what
+# cleanup finds in NBD_DEVICE it disconnects.
 connect_nbd() {
     local file=$1
     local format=${2:-raw}
-    
+    local candidate connect_status
+
     log "Starting connect_nbd for $file (format: $format)"
-    
+
     if ! check_file_lock "$file"; then
         log "File lock check failed"
         return 1
     fi
-    
+
     if ! lsmod | grep -q nbd; then
         log "Loading nbd module"
         modprobe nbd max_part=16 || { log "Failed to load nbd module"; return 1; }
     fi
-    
-    NBD_DEVICE=$(find_free_nbd)
-    
+
+    if ! candidate=$(find_free_nbd); then
+        log "No free NBD device"
+        whiptail --msgbox "All the NBD devices are in use: none was touched.\n\nDisconnect one and try again." 10 60
+        return 1
+    fi
+
     local retries=3
     (
         for i in $(seq 1 $retries); do
             echo $(( (i-1)*33 ))
             echo "# Attempt $i/$retries: Connecting NBD..."
-            log "Attempt $i/$retries: Connecting $NBD_DEVICE"
-            local qemu_pid
-            timeout 30 qemu-nbd --connect="$NBD_DEVICE" -f "$format" "$file" 2>>"$LOG_FILE" &
-            qemu_pid=$!
-            wait $qemu_pid
-            if [ $? -eq 0 ]; then
+            log "Attempt $i/$retries: Connecting $candidate"
+            if timeout 30 qemu-nbd --connect="$candidate" -f "$format" "$file" 2>>"$LOG_FILE"; then
                 sleep 3
-                if [ -b "$NBD_DEVICE" ] && [ -s "/sys/block/$(basename "$NBD_DEVICE")/pid" ]; then
-            echo 100
+                if _nbd_is_blockdev "$candidate" && [ -s "$NBD_SYS_DIR/$(basename "$candidate")/pid" ]; then
+                    echo 100
                     echo "# Connected successfully!"
-                    log "NBD connected successfully, PID: $(cat /sys/block/$(basename "$NBD_DEVICE")/pid)"
+                    log "NBD connected successfully, PID: $(cat "$NBD_SYS_DIR/$(basename "$candidate")/pid")"
                     sleep 1
                     exit 0
                 fi
+                # qemu-nbd said yes and the device is not there: the connection is ours to undo
+                qemu-nbd --disconnect "$candidate" 2>/dev/null
             fi
+            # qemu-nbd said no: nothing of ours is on the device (someone may have taken it
+            # in the meantime), so it is not disconnected
             log "Attempt $i failed: $(tail -n 1 "$LOG_FILE")"
-            qemu-nbd --disconnect "$NBD_DEVICE" 2>/dev/null
             sleep 2
         done
         echo 100
@@ -61,8 +72,10 @@ connect_nbd() {
         sleep 2
         exit 1
     ) | whiptail --gauge "Connecting NBD device..." 8 50 0
-    
-    if [ $? -eq 0 ]; then
+    connect_status=${PIPESTATUS[0]}   # of the connection: the gauge only draws
+
+    if [ "$connect_status" -eq 0 ]; then
+        NBD_DEVICE="$candidate"
         return 0
     else
         whiptail --msgbox "NBD connection failed after retries. Check log: $LOG_FILE" 8 50
