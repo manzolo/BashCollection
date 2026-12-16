@@ -70,6 +70,15 @@ mkdir -p "$TMP/self/work"; printf 'echo hello\n' > "$TMP/self/work/main.sh"
 names=$(grep '^=== File: ' "$TMP/self/work/merged.txt" 2>/dev/null)
 [ "$names" = "=== File: ./main.sh ===" ] && ok "packing the current directory twice gives main.sh only" || bad "packed: $(tr '\n' '|' <<< "$names")"
 
+echo "-i packs the named directories only"
+mkdir -p "$TMP/inc/p/src/deep" "$TMP/inc/p/docs" "$TMP/inc/p/my dir"
+for f in c.sh src/a.sh src/deep/d.sh docs/b.sh "my dir/e.sh"; do echo "echo $f" > "$TMP/inc/p/$f"; done
+packed() { ( cd "$TMP/inc/p" && bash "$CODE2ONE" -o "$TMP/inc/m.txt" "$@" . ) > /dev/null 2>&1; grep '^=== File: ' "$TMP/inc/m.txt" | sed 's/^=== File: //; s/ ===$//' | sort | tr '\n' ' '; }
+got=$(packed -i src);          [ "$got" = "./src/a.sh ./src/deep/d.sh " ] && ok "-i src: the files under src, at any depth" || bad "-i src packed: $got"
+got=$(packed -i "src,my dir"); [ "$got" = "./my dir/e.sh ./src/a.sh ./src/deep/d.sh " ] && ok "-i with two directories, one with a blank in the name" || bad "-i src,my dir packed: $got"
+got=$(packed -i src -e deep);  [ "$got" = "./src/a.sh " ] && ok "-i src -e deep: the excluded directory stays out" || bad "-i src -e deep packed: $got"
+got=$(packed);                 [ "$got" = "./c.sh ./docs/b.sh ./my dir/e.sh ./src/a.sh ./src/deep/d.sh " ] && ok "without -i: everything" || bad "without -i packed: $got"
+
 echo "an input that tries to leave the restore directory"
 mkdir -p "$TMP/evil/work"
 cat > "$TMP/evil/input.txt" <<'INPUT'

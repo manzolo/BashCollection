@@ -117,13 +117,13 @@ for directory in "$@"; do
     
     # Logic for included directories
     if [ ${#include_dirs[@]} -ne 0 ]; then
-        dir_patterns=""
+        # Only the files under one of these directories, at any depth
+        dir_patterns=()
         for dir in "${include_dirs[@]}"; do
-            dir_patterns+=" -path \"*/$dir/*\" -o"
+            dir_patterns+=(-path "*/$dir/*" -o)
         done
-        dir_patterns="${dir_patterns% -o}" # remove last -o
-        # shellcheck disable=SC2206  # dir_patterns is a list of find arguments: the splitting is wanted
-        find_opts+=(-or '(' $dir_patterns ')' )
+        unset 'dir_patterns[-1]' # the last -o
+        find_opts+=('(' "${dir_patterns[@]}" ')')
     fi
     
     # Logic for excluded directories
