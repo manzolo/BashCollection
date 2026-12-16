@@ -4,7 +4,8 @@
 > pubblicazione); in più, ShellCheck copre tutti gli strumenti.
 > **Al 2026-12-16** sono fatte anche la 3 (`ubuntu-usb-installer` si ferma al primo errore), la 4 (file
 > temporanei privati) e la 5 (`one2code` confinato); la 7 è chiusa togliendo `backup-qemu-vms` dalla
-> collezione. Restano aperte la 6 (`eval`) e le 11–14.
+> collezione; la 6 (`eval`) è fatta: 33 tolti su 37, i quattro rimasti (`pi-boot`, `mfirewall`, due in
+> `manzolo-cleaner`) hanno accanto il perché. Restano aperte le 11–14.
 
 **Il progetto non è da buttare. È una raccolta utile che viene distribuita come una suite, senza avere ancora confini, contratti e verifiche da suite.** Il problema più grave non è l’albero delle cartelle: sono alcune operazioni distruttive e la distanza fra ciò che viene installato e ciò che viene verificato.
 

@@ -107,6 +107,10 @@ setup_directories() {
 }
 
 # Enhanced command execution
+# The command is a line of shell ("ufw ... && ufw ...") and is run with eval. Ports, addresses and
+# service names typed in the dialogs go into it as text: the whole line is shown here and runs
+# only after a yes, as root, typed by the person who is already root. Nothing read from a file or
+# from the network goes into it; a caller that takes a value from elsewhere must validate it first.
 execute_command() {
     local cmd="$1"
     local description="$2"

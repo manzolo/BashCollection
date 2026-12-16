@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PKG_NAME: vm-helper
-# PKG_VERSION: 1.0.1
+# PKG_VERSION: 1.0.2
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -66,14 +66,30 @@ log-command() {
 }
 
 # Run a command with confirmation
+# run-command COMMAND [ARG...]: the command is a list of arguments, so a file name reaches it as
+# it is. What is shown, logged and copied is the same list, quoted so that it can be pasted.
 run-command() {
-    local command="$1"
-    log-command "$command"
+    local shown
+    shown=$(printf '%q ' "$@"); shown="${shown% }"
+    log-command "$shown"
 
-    if whiptail --title "Confirm Command" --yesno "Run this command?\n\n$command" 15 80; then
-        ( eval "$command" )
+    if whiptail --title "Confirm Command" --yesno "Run this command?\n\n$shown" 15 80; then
+        ( "$@" )
     elif ask-yes-no "Copy to clipboard instead?"; then
-        copy-to-clipboard "$command"
+        copy-to-clipboard "$shown"
+    fi
+}
+
+# run-shell-line LINE: for the "custom command" entry only. The line is a command the user has
+# just typed, pipes and redirections included: a shell has to read it.
+run-shell-line() {
+    local line="$1"
+    log-command "$line"
+
+    if whiptail --title "Confirm Command" --yesno "Run this command?\n\n$line" 15 80; then
+        ( bash -c "$line" )
+    elif ask-yes-no "Copy to clipboard instead?"; then
+        copy-to-clipboard "$line"
     fi
 }
 
@@ -132,41 +148,45 @@ select-file() {
 
 # VM-related handlers
 handle-vm-try-with-iso() {
-    local hdd_dir hdd iso_dir iso uefi_flag=""
+    local hdd_dir hdd iso_dir iso
+    local -a uefi_flag=()
     hdd_dir=$(select-directory "Select HDD Directory" "${IMAGE_DIRS[@]}") || return
     hdd=$(select-file "$hdd_dir" "Select HDD" "image") || return
     iso_dir=$(select-directory "Select ISO Directory" "${ISO_DIRS[@]}") || return
     iso=$(select-file "$iso_dir" "Select Bootable ISO" "iso") || return
-    ask-yes-no "Use UEFI mode?" && uefi_flag=" --uefi"
+    ask-yes-no "Use UEFI mode?" && uefi_flag=(--uefi)
 
-    run-command "vm-try --hd \"$hdd\" --iso \"$iso\"$uefi_flag"
+    run-command vm-try --hd "$hdd" --iso "$iso" "${uefi_flag[@]}"
 }
 
 handle-vm-try-without-iso() {
-    local hdd_dir hdd uefi_flag=""
+    local hdd_dir hdd
+    local -a uefi_flag=()
     hdd_dir=$(select-directory "Select HDD Directory" "${IMAGE_DIRS[@]}") || return
     hdd=$(select-file "$hdd_dir" "Select HDD" "image") || return
-    ask-yes-no "Use UEFI mode?" && uefi_flag=" --uefi"
+    ask-yes-no "Use UEFI mode?" && uefi_flag=(--uefi)
 
-    run-command "vm-try --hd \"$hdd\"$uefi_flag"
+    run-command vm-try --hd "$hdd" "${uefi_flag[@]}"
 }
 
 handle-vm-clone() {
-    local iso_dir iso src_dir src_image dst_dir dst_image uefi_flag=""
+    local iso_dir iso src_dir src_image dst_dir dst_image
+    local -a uefi_flag=()
     iso_dir=$(select-directory "Select ISO Directory" "${ISO_DIRS[@]}") || return
     iso=$(select-file "$iso_dir" "Select ISO" "iso") || return
     src_dir=$(select-directory "Select Source Image Directory" "${IMAGE_DIRS[@]}") || return
     src_image=$(select-file "$src_dir" "Select Source Image" "image") || return
     dst_dir=$(select-directory "Select Destination Image Directory" "${IMAGE_DIRS[@]}") || return
     dst_image=$(select-file "$dst_dir" "Select Destination Image" "image") || return
-    ask-yes-no "Use UEFI mode?" && uefi_flag=" --uefi"
+    ask-yes-no "Use UEFI mode?" && uefi_flag=(--uefi)
 
-    run-command "vm-clone --iso \"$iso\" --src \"$src_image\" --dst \"$dst_image\"$uefi_flag"
+    run-command vm-clone --iso "$iso" --src "$src_image" --dst "$dst_image" "${uefi_flag[@]}"
 }
 
 # qemu-img convert handler
 handle-qemu-convert() {
-    local src_dir src_image dst_image src_format dst_format dst_ext dst_opts=""
+    local src_dir src_image dst_image src_format dst_format dst_ext
+    local -a dst_opts=()
     src_dir=$(select-directory "Select Source Directory" "${IMAGE_DIRS[@]}") || return
     src_image=$(select-file "$src_dir" "Select Source Image" "image") || return
 
@@ -181,7 +201,7 @@ handle-qemu-convert() {
         "vpc" "VHD" "raw" "RAW" "qcow2" "QCOW2" 3>&1 1>&2 2>&3) || return
 
     case $dst_format in
-        vpc) dst_ext=".vhd"; dst_opts="-o subformat=fixed" ;;
+        vpc) dst_ext=".vhd"; dst_opts=(-o subformat=fixed) ;;
         raw) dst_ext=".raw" ;;
         qcow2) dst_ext=".qcow2" ;;
     esac
@@ -189,7 +209,7 @@ handle-qemu-convert() {
     dst_image="${src_image%.*}_converted$dst_ext"
     dst_image=$(whiptail --inputbox "Destination file:" 10 70 "$dst_image" 3>&1 1>&2 2>&3) || return
 
-    run-command "qemu-img convert -p -f $src_format -O $dst_format $dst_opts \"$src_image\" \"$dst_image\""
+    run-command qemu-img convert -p -f "$src_format" -O "$dst_format" "${dst_opts[@]}" "$src_image" "$dst_image"
 }
 
 # Generic handlers
@@ -198,7 +218,7 @@ handle-custom() {
     cmd=$(whiptail --inputbox "Enter command (use \$ISO, \$VENTOY, \$VM):" 15 70 3>&1 1>&2 2>&3) || return
     cmd="${cmd//\$ISO/${ISO_DIRS[0]}}"
     cmd="${cmd//\$VENTOY/${IMAGE_DIRS[0]}}"
-    run-command "$cmd"
+    run-shell-line "$cmd"
 }
 
 handle-ventoy-usb-test() { ( sudo ventoy-usb-test ); }
@@ -244,4 +264,6 @@ main-menu() {
 }
 
 # ================= SCRIPT START =================
-main-menu
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main-menu
+fi

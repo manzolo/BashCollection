@@ -36,6 +36,11 @@ check_dependencies() {
 }
 
 # Improved function to run commands and save output (fixed for multiline)
+#
+# The command is a line of shell, with its pipes and its "&&", and it is run with eval. That is
+# safe here because all its callers pass a text written in this tool (ubuntu.sh, docker.sh,
+# settings.sh, ui.sh): nothing typed by the user or read from a file goes into it. A caller that
+# needs a name from outside must not build the line with it.
 run_command_in_terminal() {
     local title="$1"
     local command="$2"

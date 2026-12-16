@@ -15,7 +15,7 @@ cat > "$TMP/bin/_record" <<'F'
 #!/bin/bash
 { echo "== $(basename "$0")"; printf '%s\n' "$@"; } >> "$RECORD"
 F
-for c in rsync sudo sshfs dialog; do ln -s _record "$TMP/bin/$c"; done
+for c in rsync sudo sshfs dialog vm-try vm-clone qemu-img; do ln -s _record "$TMP/bin/$c"; done
 chmod +x "$TMP/bin/_record"
 export RECORD="$TMP/record" PATH="$TMP/bin:$PATH"
 # the name every tool is given: a blank, a quote, and a command that leaves a mark, in the current
@@ -58,5 +58,35 @@ download_specific_kernel
 MENU
 EVIL="$EVIL" ROOT="$ROOT" script -qec "bash '$TMP/menu.sh'" /dev/null > /dev/null 2>&1 < /dev/null
 verdict "the entry reaches dialog as one argument" "$EVIL - raspbian [stable]"
+
+echo "vm-helper: the files chosen in its menus"
+VM_HELPER="${VM_HELPER:-$ROOT/vm/vm-helper.sh}"
+# whiptail says yes to everything; the pickers of the tool give back the name under test
+cat > "$TMP/helper.sh" <<'HELPER'
+set +eu
+whiptail() {   # yes to the questions, qcow2 to the formats, the proposed name for the destination; like the real one, it answers on stderr
+    case "$*" in
+        *"Destination file"*) echo "${@: -1}" >&2 ;;
+        *--inputbox*|*--menu*) echo qcow2 >&2 ;;
+    esac
+    return 0
+}
+source "$VM_HELPER"
+set +e
+select-directory() { echo "$PWD"; }
+select-file() { echo "$PWD/$EVIL.$3"; }
+"$1"
+HELPER
+helper() { : > "$RECORD"; HOME="$TMP" XDG_CONFIG_HOME="$TMP/cfg" EVIL="$EVIL" VM_HELPER="$VM_HELPER" bash "$TMP/helper.sh" "$1" > /dev/null 2>&1; }
+helper handle-vm-try-with-iso
+verdict "vm-try gets disk and ISO as two arguments" "$TMP/cwd/$EVIL.image" "$TMP/cwd/$EVIL.iso" "--uefi"
+helper handle-vm-clone
+verdict "vm-clone gets ISO, source and destination" "--src" "$TMP/cwd/$EVIL.image" "$TMP/cwd/$EVIL.iso"
+helper handle-qemu-convert
+verdict "qemu-img convert gets source and destination as two arguments" "$TMP/cwd/$EVIL.image" "$TMP/cwd/${EVIL}_converted.qcow2"
+# what is written in the history can be pasted back: it is the same list of arguments
+line=$(tail -1 "$TMP/.manzolo_vm_helper_history" | sed 's/^\[[^]]*\] //')
+: > "$RECORD"; bash -c "$line" > /dev/null 2>&1
+verdict "the line in the history, pasted in a shell, runs the same command" "$TMP/cwd/$EVIL.image" "$TMP/cwd/${EVIL}_converted.qcow2"
 
 if [ $fail -eq 0 ]; then echo "argument safety: PASS"; else echo "argument safety: FAIL"; exit 1; fi
