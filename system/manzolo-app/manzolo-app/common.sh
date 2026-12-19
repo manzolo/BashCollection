@@ -148,6 +148,15 @@ os_codename() {
     printf '%s' "$name"
 }
 
+# The same, for a recipe that names a repository after it: an empty codename
+# would write an apt source with no suite, and then every apt-get update fails
+os_codename_required() {
+    local name
+    name="$(os_codename)"
+    [ -n "$name" ] || die "/etc/os-release names no release (VERSION_CODENAME): a repository cannot be chosen for it."
+    printf '%s' "$name"
+}
+
 # The person the installation is for: who called sudo, or who runs a dry-run.
 # Empty when root logged in directly: then no user is added to any group.
 target_user() {

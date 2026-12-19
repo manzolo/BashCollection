@@ -218,6 +218,10 @@ rm -rf "$M"; cp -R "$real_recipes" "$M"
 sed -i 's/^# RECIPE_DISTROS:.*/# RECIPE_DISTROS: ubuntu/' "$M/manzolo-repo.sh"
 APP_RECIPES="$M" expect "debian: a recipe whose requirement refuses it is refused whole" 1 "this recipe is for ubuntu" install --dry-run nvidia-container-toolkit
 APP_RECIPES="$M" refuse "…before its first requirement is installed" "install docker" install --dry-run nvidia-container-toolkit
+printf 'ID=manzolo\nID_LIKE=debian\nVERSION_ID="0.4.0"\n' > "$S/etc/os-release"
+expect "built on debian with no codename: docker refused" 1 "names no release" install --dry-run docker
+refuse "…before anything is changed" "apt-get" install --dry-run docker
+expect "…manzolo-repo does not need it" 0 "Suites: resolute" install --dry-run manzolo-repo
 printf 'ID=fedora\nVERSION_CODENAME=\n' > "$S/etc/os-release"
 expect "fedora: refused" 1 "this recipe is for ubuntu debian, this system is fedora" install --dry-run docker
 refuse "fedora: no command printed" "apt-get" install --dry-run docker

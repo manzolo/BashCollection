@@ -33,8 +33,11 @@ recipe_check() {
 
 recipe_install() {
     local codename
-    codename="$(os_codename)"
-    [ "$(os_base)" = debian ] && codename="$MANZOLO_REPO_DEBIAN_SUITE"
+    if [ "$(os_base)" = debian ]; then
+        codename="$MANZOLO_REPO_DEBIAN_SUITE"
+    else
+        codename="$(os_codename_required)"
+    fi
     run apt-get update
     run apt-get install -y ca-certificates curl
     run curl -fsSLo /dev/null "$MANZOLO_REPO_URL/dists/$codename/InRelease"

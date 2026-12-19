@@ -186,7 +186,20 @@ apt_install_driver() {
         packages+=("linux-headers-$(uname -r)" firmware-misc-nonfree)
     fi
     echo "Installing ${packages[*]}..."
-    apt-get update && apt-get install -y "${packages[@]}"
+    apt-get update && apt-get install -y "${packages[@]}" || return 1
+    if is_debian_driver "$driver_name"; then
+        debian_enable_modeset
+    fi
+}
+
+# Ubuntu's driver turns on kernel mode setting by itself; Debian's leaves it
+# off, and without it a Wayland compositor (niri, GNOME, KDE) finds no outputs
+# on the card: the screen stays on the boot console. Read when the module loads.
+DEBIAN_MODESET_CONF="/etc/modprobe.d/nvidia-drm-modeset.conf"
+debian_enable_modeset() {
+    echo "Enabling kernel mode setting: $DEBIAN_MODESET_CONF"
+    printf '%s\n' "# Written by nvidia-manager: Wayland needs kernel mode setting, Debian leaves it off." \
+        "options nvidia-drm modeset=1 fbdev=1" > "$DEBIAN_MODESET_CONF"
 }
 
 apt_remove_drivers() {
@@ -198,7 +211,8 @@ apt_remove_drivers() {
     fi
     echo "Removing NVIDIA drivers: ${packages[*]}"
     # no autoremove: it would also take away packages that have nothing to do with NVIDIA
-    apt-get remove --purge -y "${packages[@]}"
+    apt-get remove --purge -y "${packages[@]}" || return 1
+    rm -f "$DEBIAN_MODESET_CONF"
 }
 
 # Result is returned via the SELECTED_GPU_INDEX global instead of stdout, so

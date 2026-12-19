@@ -24,8 +24,9 @@ recipe_check() {
 }
 
 recipe_install() {
-    local base user pkg conflicts=()
+    local base codename user pkg conflicts=()
     base="$(os_base)"
+    codename="$(os_codename_required)"   # before anything is changed
     for pkg in "${DOCKER_CONFLICTS[@]}"; do
         [ -n "$(deb_version "$pkg")" ] && conflicts+=("$pkg")
     done
@@ -43,7 +44,7 @@ recipe_install() {
     write_file "$DOCKER_SOURCES" <<EOF
 Types: deb
 URIs: https://download.docker.com/linux/$base
-Suites: $(os_codename)
+Suites: $codename
 Components: stable
 Signed-By: $DOCKER_KEY
 EOF
