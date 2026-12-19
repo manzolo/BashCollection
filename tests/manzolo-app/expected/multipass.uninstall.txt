@@ -1,4 +1,4 @@
 
 ▶ uninstall multipass
 + snap remove multipass
-snap keeps a snapshot of the instances for 31 days (--purge keeps none).
+snap keeps a snapshot of the instances for as long as it is set to (31 days by default): snap saved.

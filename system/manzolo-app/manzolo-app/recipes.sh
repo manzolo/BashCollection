@@ -90,7 +90,19 @@ recipe_record() {
 
 recipe_forget() {
     [ "$DRY_RUN" -eq 1 ] && return 0
-    rm -f "$STATE_DIR/recipes/$1"
+    rm -f "$STATE_DIR/recipes/$1" "$STATE_DIR/recipes/$1.incomplete"
+}
+
+# An installation that stopped half way, or whose verification failed: the software
+# may be there (recipe_check finds the package) and still not work. The mark makes
+# it show as to be redone, and "install" runs the recipe again.
+recipe_mark_incomplete() {
+    [ "$DRY_RUN" -eq 1 ] && return 0
+    mkdir -p "$STATE_DIR/recipes" && date +%Y-%m-%d > "$STATE_DIR/recipes/$1.incomplete"
+}
+
+recipe_is_incomplete() {
+    [ -f "$STATE_DIR/recipes/$1.incomplete" ]
 }
 
 # Prints "state<TAB>version": installed | outdated | missing, and what recipe_check
@@ -105,7 +117,9 @@ recipe_state() {
         return
     fi
     recorded="$(recipe_recorded_version "$1")"
-    if [ -n "$recorded" ] && [ "$recorded" != "$(recipe_field "$1" VERSION)" ]; then
+    if recipe_is_incomplete "$1"; then
+        printf 'outdated\t%s' "${found:--}"
+    elif [ -n "$recorded" ] && [ "$recorded" != "$(recipe_field "$1" VERSION)" ]; then
         printf 'outdated\t%s' "${found:--}"
     else
         printf 'installed\t%s' "${found:--}"
@@ -260,6 +274,7 @@ recipe_install_one() {
         echo "${C_RED}✖ $name: the installation stopped at the command above (exit $rc).${C_NC}" >&2
         [ "$DRY_RUN" -eq 1 ] ||
             echo "  What ran before it stays: 'manzolo-app uninstall --force $name' takes it away." >&2
+        recipe_mark_incomplete "$name"
         return 1
     fi
     [ "$DRY_RUN" -eq 1 ] && return 0
@@ -274,8 +289,10 @@ recipe_install_one() {
     rc=$?
     if [ "$rc" -ne 0 ]; then
         echo "${C_YELLOW}⚠ $name is installed, but the verification failed (exit $rc).${C_NC}" >&2
+        recipe_mark_incomplete "$name"
         return 1
     fi
+    rm -f "$STATE_DIR/recipes/$name.incomplete"
     echo "${C_GREEN}✔ $name installed and verified.${C_NC}"
 }
 

@@ -37,12 +37,13 @@ recipe_verify() {
 }
 
 recipe_uninstall() {
-    run apt-get purge -y "${LIBVIRT_REMOVED[@]}"
     if [ "$PURGE" -eq 1 ]; then
-        # the definitions of the machines and the disks in /var/lib/libvirt/images
+        # the configuration, the definitions of the machines, the disks in /var/lib/libvirt/images
+        run apt-get purge -y "${LIBVIRT_REMOVED[@]}"
         run rm -rf /var/lib/libvirt /etc/libvirt
     else
-        echo "The machines and their disks are still in /var/lib/libvirt (--purge deletes them)."
+        run apt-get remove -y "${LIBVIRT_REMOVED[@]}"
+        echo "The configuration (/etc/libvirt), the machines and their disks (/var/lib/libvirt) stay: --purge deletes them."
     fi
     echo "QEMU (qemu-system-x86, qemu-utils, ovmf) is left installed."
 }

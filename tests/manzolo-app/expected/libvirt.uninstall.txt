@@ -1,5 +1,5 @@
 
 ▶ uninstall libvirt
-+ apt-get purge -y libvirt-daemon-system libvirt-daemon libvirt-clients virtinst virt-manager
-The machines and their disks are still in /var/lib/libvirt (--purge deletes them).
++ apt-get remove -y libvirt-daemon-system libvirt-daemon libvirt-clients virtinst virt-manager
+The configuration (/etc/libvirt), the machines and their disks (/var/lib/libvirt) stay: --purge deletes them.
 QEMU (qemu-system-x86, qemu-utils, ovmf) is left installed.

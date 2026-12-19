@@ -143,6 +143,7 @@ os_base() {
 os_codename() {
     local name
     name="$(os_field UBUNTU_CODENAME)"
+    [ -n "$name" ] || name="$(os_field DEBIAN_CODENAME)"   # the distributions built on Debian
     [ -n "$name" ] || name="$(os_field VERSION_CODENAME)"
     printf '%s' "$name"
 }
@@ -167,8 +168,10 @@ deb_load() {
     [ "$DPKG_LOADED" -eq 1 ] && return 0
     DPKG_LOADED=1
     while IFS=$'\t' read -r status pkg ver; do
-        [ "$status" = "ii" ] && DPKG_VERSIONS[${pkg%%:*}]="$ver"
-    done < <(dpkg-query -W -f='${db:Status-Abbrev}\t${Package}\t${Version}\n' 2>/dev/null | sed 's/^\(..\) /\1/')
+        # the second letter is the state (i = installed); the first is what is wanted,
+        # and it is "h" for a package on hold, which is installed all the same
+        [ "${status:1:1}" = "i" ] && DPKG_VERSIONS[${pkg%%:*}]="$ver"
+    done < <(dpkg-query -W -f='${db:Status-Abbrev}\t${Package}\t${Version}\n' 2>/dev/null)
     return 0
 }
 

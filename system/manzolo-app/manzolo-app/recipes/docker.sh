@@ -4,12 +4,15 @@
 # RECIPE_CATEGORY: containers
 # RECIPE_DISTROS: ubuntu debian
 # RECIPE_REQUIRES: -
-# RECIPE_PURGES: /var/lib/docker /var/lib/containerd
+# RECIPE_PURGES: /var/lib/docker /var/lib/containerd /etc/docker
 #
 # The steps of https://docs.docker.com/engine/install/ (repository in the deb822
 # format, key in /etc/apt/keyrings), then the user goes into the docker group.
 
 DOCKER_PACKAGES=(docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin)
+# The Docker of the distribution and what conflicts with the packages of Docker:
+# the official steps remove them first
+DOCKER_CONFLICTS=(docker.io docker-doc docker-compose docker-compose-v2 podman-docker containerd runc)
 DOCKER_KEY="/etc/apt/keyrings/docker.asc"
 DOCKER_SOURCES="/etc/apt/sources.list.d/docker.sources"
 
@@ -21,8 +24,15 @@ recipe_check() {
 }
 
 recipe_install() {
-    local base user
+    local base user pkg conflicts=()
     base="$(os_base)"
+    for pkg in "${DOCKER_CONFLICTS[@]}"; do
+        [ -n "$(deb_version "$pkg")" ] && conflicts+=("$pkg")
+    done
+    if [ "${#conflicts[@]}" -gt 0 ]; then
+        echo "Installed from the distribution, replaced by the packages of Docker (images and volumes stay):"
+        run apt-get remove -y "${conflicts[@]}"
+    fi
     run apt-get update
     run apt-get install -y ca-certificates curl
     run install -m 0755 -d /etc/apt/keyrings
@@ -53,13 +63,17 @@ recipe_verify() {
 }
 
 recipe_uninstall() {
-    run apt-get purge -y "${DOCKER_PACKAGES[@]}" docker-ce-rootless-extras
+    if [ "$PURGE" -eq 1 ]; then
+        run apt-get purge -y "${DOCKER_PACKAGES[@]}" docker-ce-rootless-extras
+    else
+        run apt-get remove -y "${DOCKER_PACKAGES[@]}" docker-ce-rootless-extras
+    fi
     run rm -f "$DOCKER_SOURCES" /etc/apt/sources.list.d/docker.list "$DOCKER_KEY"
     run apt-get update
     if [ "$PURGE" -eq 1 ]; then
-        # images, containers, volumes and networks
-        run rm -rf /var/lib/docker /var/lib/containerd
+        # images, containers, volumes, networks, and the configuration of the daemon
+        run rm -rf /var/lib/docker /var/lib/containerd /etc/docker
     else
-        echo "Images, containers and volumes are still in /var/lib/docker (--purge deletes them)."
+        echo "Images, containers and volumes (/var/lib/docker) and /etc/docker stay: --purge deletes them."
     fi
 }

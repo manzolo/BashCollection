@@ -13,9 +13,19 @@ MANZOLO_REPO_URL="https://ubuntu-repo.manzolo.it"
 MANZOLO_REPO_KEY="/etc/apt/keyrings/manzolo-repo.asc"
 MANZOLO_REPO_SOURCES="/etc/apt/sources.list.d/manzolo-repo.sources"
 
+# Configured means: in a file apt reads, on a line that is not a comment, in an
+# entry that is not disabled. A .save copy or a commented line is not a repository.
 recipe_check() {
-    grep -rqsF "ubuntu-repo.manzolo.it" "$ROOT/etc/apt/sources.list.d" "$ROOT/etc/apt/sources.list" || return 1
-    echo "configured"
+    local f
+    for f in "$ROOT/etc/apt/sources.list" "$ROOT/etc/apt/sources.list.d/"*.list \
+             "$ROOT/etc/apt/sources.list.d/"*.sources; do
+        [ -f "$f" ] || continue
+        grep -v '^[[:space:]]*#' "$f" | grep -qF "ubuntu-repo.manzolo.it" || continue
+        grep -qiE '^Enabled:[[:space:]]*no' "$f" && continue
+        echo "configured"
+        return 0
+    done
+    return 1
 }
 
 recipe_install() {

@@ -89,7 +89,14 @@ recipes after it in the same run are not started. After `recipe_install` the too
 `recipe_check` (it must find the software), writes the version of the recipe in
 `/var/lib/manzolo-app/recipes/NAME`, then runs `recipe_verify`. When the file of a recipe
 changes later and its `RECIPE_VERSION` grows, the item shows as `↑`: `install` runs the
-recipe again.
+recipe again. The same `↑` marks an installation that stopped half way or whose
+verification failed: the package may be there, the work is not finished.
+
+Uninstall removes the packages and keeps configuration and data (`apt-get remove`);
+`--purge` also deletes what `RECIPE_PURGES` lists. A recipe that an installed one
+requires is removed only together with it. Before anything runs, every recipe of the
+chain is checked against the system (`RECIPE_DISTROS`); every `apt-get` waits up to two
+minutes for the lock of another apt instead of failing.
 
 `manzolo-app check` validates the recipes: header, name, version, the four functions,
 requirements that exist and do not go round in a circle, no name shared with a tool.
@@ -98,12 +105,12 @@ requirements that exist and do not go round in a circle, no name shared with a t
 
 | recipe | what it does |
 | --- | --- |
-| `docker` | Docker repository (deb822, key in `/etc/apt/keyrings`), Engine, Compose and Buildx plugins, the user in the `docker` group |
+| `docker` | removes the Docker of the distribution when it is there (`docker.io`, `podman-docker`…), then Docker repository (deb822, key in `/etc/apt/keyrings`), Engine, Compose and Buildx plugins, the user in the `docker` group |
 | `libvirt` | `qemu-system-x86`, `qemu-utils`, `ovmf`, libvirt, `virt-manager`; `libvirtd` started; the user in `libvirt` and `kvm`. Uninstall leaves QEMU |
-| `multipass` | the snap (installs `snapd` when it is missing) |
+| `multipass` | the snap (installs `snapd` when it is missing). Uninstall refuses, without `--purge`, when snap is set to keep no snapshot of the instances |
 | `manzolo-repo` | my APT repository; refuses a release it has no suite for |
-| `nvidia-driver` | calls `nvidia-manager install-driver`: the driver `ubuntu-drivers` recommends |
-| `nvidia-container-toolkit` | calls `nvidia-manager install-toolkit`; requires `docker` |
+| `nvidia-driver` | Ubuntu. Calls `nvidia-manager install-driver`: the driver `ubuntu-drivers` recommends. Uninstall removes the packages of the driver, not the container toolkit |
+| `nvidia-container-toolkit` | Ubuntu. Calls `nvidia-manager install-toolkit`; requires `docker` |
 
 The two NVIDIA recipes hold no installation logic: it is in `nvidia-manager`
 (`system/nvidia/`), which they install when it is missing.

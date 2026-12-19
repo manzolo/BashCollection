@@ -2,13 +2,15 @@
 # RECIPE_VERSION: 1
 # RECIPE_DESCRIPTION: NVIDIA driver, the one recommended for this card (through nvidia-manager)
 # RECIPE_CATEGORY: gpu
-# RECIPE_DISTROS: ubuntu debian
+# RECIPE_DISTROS: ubuntu
 # RECIPE_REQUIRES: manzolo-repo
 # RECIPE_PURGES: -
 #
 # The work is done by nvidia-manager, the BashCollection tool: this recipe installs
 # it when it is missing and calls its sub-commands. To choose another version:
 # sudo nvidia-manager install-driver 580 (nvidia-manager list-drivers shows them).
+# Ubuntu only: nvidia-manager comes from the repository of manzolo-repo, and the
+# packages are named the way Ubuntu names them (nvidia-driver-N).
 
 recipe_check() {
     local found

@@ -140,7 +140,17 @@ available_drivers() {
 # The driver packages that are installed, one per line
 installed_drivers() {
     dpkg-query -W -f='${db:Status-Abbrev}${Package}\n' 'nvidia-driver-*' 2>/dev/null | \
-        awk '$1 == "ii" {print $2}'
+        awk 'substr($1, 2, 1) == "i" {print $2}'   # ii, and hi for a package on hold
+}
+
+# Every installed package of the driver: the driver itself, its libraries, the X
+# driver, the kernel modules. Not the container toolkit and not nvidia-manager,
+# which a pattern like "nvidia-*" would take away with them.
+driver_packages() {
+    dpkg-query -W -f='${db:Status-Abbrev}${Package}\n' 2>/dev/null | awk '
+        substr($1, 2, 1) != "i" { next }
+        $2 ~ /container|^nvidia-manager$|^nvidia-docker/ { next }
+        $2 ~ /^(lib)?nvidia-|^xserver-xorg-video-nvidia|^linux-(modules|objects|signatures)-nvidia/ { print $2 }' | sort -u
 }
 
 # The driver to install when none is named: the one ubuntu-drivers recommends for
@@ -166,8 +176,15 @@ apt_install_driver() {
 }
 
 apt_remove_drivers() {
-    echo "Removing NVIDIA drivers..."
-    apt-get remove --purge -y 'nvidia-*' 'libnvidia-*' && apt-get autoremove -y && apt-get autoclean
+    local packages=()
+    mapfile -t packages < <(driver_packages)
+    if [ "${#packages[@]}" -eq 0 ]; then
+        echo "No NVIDIA driver package is installed."
+        return 0
+    fi
+    echo "Removing NVIDIA drivers: ${packages[*]}"
+    # no autoremove: it would also take away packages that have nothing to do with NVIDIA
+    apt-get remove --purge -y "${packages[@]}"
 }
 
 # Result is returned via the SELECTED_GPU_INDEX global instead of stdout, so

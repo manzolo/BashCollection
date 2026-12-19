@@ -74,15 +74,21 @@ mkdir -p "$T/stubs" "$T/home"
 : > "$T/candidates.txt"   # packages apt can install
 cat > "$T/stubs/dpkg-query" <<EOF
 #!/bin/bash
-while read -r pkg ver; do printf 'ii \t%s\t%s\n' "\$pkg" "\$ver"; done < "$T/dpkg.txt"
+# a third word "hold" makes the package one on hold (hi), still installed
+while read -r pkg ver hold; do
+    if [ -n "\$hold" ]; then printf 'hi \t%s\t%s\n' "\$pkg" "\$ver"; else printf 'ii \t%s\t%s\n' "\$pkg" "\$ver"; fi
+done < "$T/dpkg.txt"
+printf 'rc \tgone-pkg\t1.0\n'    # removed, configuration left: not installed
 EOF
 cat > "$T/stubs/apt-cache" <<EOF
 #!/bin/bash
 [ "\$1" = policy ] || exit 0
 if grep -qxF "\$2" "$T/candidates.txt"; then echo "  Candidate: 9.9"; else echo "  Candidate: (none)"; fi
 EOF
-cat > "$T/stubs/snap" <<'EOF'
+cat > "$T/stubs/snap" <<EOF
 #!/bin/bash
+# "snap get system snapshots.automatic.retention" answers what the file says
+if [ "\$1" = get ] && [ -f "$T/snap-retention.txt" ]; then cat "$T/snap-retention.txt"; exit 0; fi
 exit 1
 EOF
 chmod +x "$T/stubs/"*
@@ -122,7 +128,7 @@ refuse() {   # the opposite: TEXT must not be there
 }
 # same NAME FILE ARGS...: the output is the file in expected/, the paths of this run aside
 same() {
-    local name="$1" file="$here/expected/$2" out
+    local name="$1" file="$here/expected/$2" out rc
     shift 2
     if [ -n "${LIST_FROM:-}" ] && [ "${1:-} ${2:-}" = "list --tools" ]; then
         # how expected/list-tools*.txt were made: LIST_FROM is manzolo-app.sh 1.1.0 with
@@ -131,7 +137,11 @@ same() {
         out=$(cd "$T" && env -i PATH="/usr/bin:/bin" HOME="$T/home" NO_COLOR=1 MANZOLO_APP_ROOT="$S" \
             MANZOLO_REPO="$R" bash "$LIST_FROM" "$@" 2>&1 </dev/null | sed -e "s|$R|REPO|g" -e "s|$S|ROOT|g")
     else
-        out=$(app "$@" </dev/null | sed -e "s|$R|REPO|g" -e "s|$S|ROOT|g")
+        out=$(app "$@" </dev/null); rc=$?
+        if [ "$rc" -ne 0 ]; then
+            bad "$name" "exit $rc"$'\n'"$out"; return
+        fi
+        out=$(printf '%s\n' "$out" | sed -e "s|$R|REPO|g" -e "s|$S|ROOT|g")
     fi
     if [ -n "${UPDATE_EXPECTED:-}" ]; then
         printf '%s\n' "$out" > "$file"; ok "$name (written)"
@@ -160,7 +170,37 @@ for recipe in "$real_recipes"/*.sh; do
 done
 same "uninstall --dry-run --purge docker" docker.purge.txt uninstall --dry-run --force --purge docker
 same "show docker" docker.show.txt show docker
-[ -e "$S/etc/apt/sources.list.d/docker.sources" ] && bad "a dry-run wrote a file" || ok "a dry-run writes nothing"
+# everything the dry-runs and the previews above could have written is under the root
+# of the test, in the log of manage_scripts.sh or in the sandbox: all still empty
+left=$(find "$S/etc" "$S/var" "$SANDBOX" -type f ! -name os-release 2>/dev/null; cat "$T/manage.log" 2>/dev/null)
+if [ -z "$left" ]; then ok "the dry-runs and show wrote nothing and called nothing"; else bad "the dry-runs and show wrote nothing and called nothing" "$left"; fi
+
+echo "== what a recipe finds on the system"
+echo "docker.io 24.0" > "$T/dpkg.txt"
+expect "the Docker of the distribution is there: removed first, and said" 0 "+ apt-get remove -y docker.io" install --dry-run docker
+: > "$T/dpkg.txt"
+refuse "it is not there: nothing to remove" "apt-get remove" install --dry-run docker
+echo "docker-ce 5:29.0 hold" > "$T/dpkg.txt"
+expect "a package on hold is installed" 0 "docker is already installed (5:29.0)" install --dry-run docker
+: > "$T/dpkg.txt"
+echo no > "$T/snap-retention.txt"
+expect "snap keeps no snapshot: multipass is not removed without --purge" 1 "would delete the instances" uninstall --dry-run --force multipass
+refuse "…no command printed" "+ snap remove" uninstall --dry-run --force multipass
+expect "…with --purge it is" 0 "+ snap remove --purge multipass" uninstall --dry-run --force --purge multipass
+rm -f "$T/snap-retention.txt"
+repo_state() { app list --recipes manzolo-repo </dev/null | grep -c '✓'; }
+src="$S/etc/apt/sources.list.d"
+is() { if [ "$(repo_state)" = "$2" ]; then ok "$1"; else bad "$1" "$(app list --recipes manzolo-repo)"; fi; }
+is "manzolo-repo: no file, not configured" 0
+echo "# deb https://ubuntu-repo.manzolo.it/ noble main" > "$src/manzolo.list"
+is "…a commented line is not a repository" 0
+printf 'Types: deb\nURIs: https://ubuntu-repo.manzolo.it/\nSuites: noble\nEnabled: no\n' > "$src/manzolo.sources"
+is "…nor a disabled entry" 0
+echo "deb https://ubuntu-repo.manzolo.it/ noble main" > "$src/manzolo.list.save"
+is "…nor a .save copy" 0
+printf 'Types: deb\nURIs: https://ubuntu-repo.manzolo.it/\nSuites: noble\n' > "$src/manzolo.sources"
+is "…an active entry is" 1
+rm -f "$src"/manzolo.*
 
 echo "== where a recipe may run"
 expect "ubuntu: accepted" 0 "linux/ubuntu" install --dry-run docker
@@ -169,6 +209,8 @@ expect "built on ubuntu: its repository, its codename" 0 "Suites: noble" install
 printf 'ID=debian\nVERSION_CODENAME=trixie\n' > "$S/etc/os-release"
 expect "debian: accepted by docker" 0 "linux/debian" install --dry-run docker
 expect "debian: refused by manzolo-repo" 1 "this recipe is for ubuntu" install --dry-run manzolo-repo
+expect "debian: a recipe that requires it is refused whole" 1 "this recipe is for ubuntu" install --dry-run nvidia-container-toolkit
+refuse "…before its first requirement is installed" "install docker" install --dry-run nvidia-container-toolkit
 printf 'ID=fedora\nVERSION_CODENAME=\n' > "$S/etc/os-release"
 expect "fedora: refused" 1 "this recipe is for ubuntu debian, this system is fedora" install --dry-run docker
 refuse "fedora: no command printed" "apt-get" install --dry-run docker
@@ -319,6 +361,11 @@ absent "the command after the failure did not" "$SANDBOX/broken.installed"
 absent "a failed installation is not recorded" "$state/broken"
 expect "every command ends well but the software is not there" 1 "recipe_check does not find it" install -y liar
 expect "installed, but the verification fails" 1 "the verification failed" install -y shaky
+expect "…it shows as not completed, not as installed" 0 "installation not completed" list --recipes shaky
+expect "…and install runs the recipe again instead of skipping it" 1 "+ touch" install -y shaky
+sed -i 's/run false/run true/' "$F/shaky.sh"
+expect "…once it verifies, it is installed" 0 "shaky installed and verified" install -y shaky
+refuse "…and the mark is gone" "not completed" list --recipes shaky
 expect "a service that answers after three seconds: run_wait waits for it" 0 "slow installed and verified" install -y slow
 expect "a service that never answers: run_wait gives up" 1 "the verification failed" install -y never
 expect "one fails: what follows is not installed" 1 "what comes after broken" install -y broken base
@@ -334,6 +381,9 @@ expect "gamma, in apt: apt-get" 0 "+ apt-get install -y gamma" install --dry-run
 expect "alpha is installed: nothing to do" 0 "alpha is already installed" install --dry-run alpha
 expect "alpha, by its alias" 0 "alpha is already installed" install --dry-run al
 expect "alpha was linked from the checkout: removed the same way" 0 "manage_scripts.sh uninstall alpha" uninstall --dry-run alpha
+expect "show says the same as uninstall (the preview of the panel)" 0 "manage_scripts.sh uninstall alpha" show alpha
+expect "show gamma: from the checkout" 0 "manage_scripts.sh install gamma" show gamma
+expect "show, by the name the panel uses" 0 "manage_scripts.sh install gamma" show t:gamma
 expect "beta is a file nobody installed: not touched" 1 "not touched" uninstall --dry-run beta
 echo "beta-pkg 1.9.0" > "$T/dpkg.txt"
 expect "beta, once dpkg knows the package: apt-get remove" 0 "+ apt-get remove -y beta-pkg" uninstall --dry-run beta

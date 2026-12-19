@@ -33,7 +33,14 @@ recipe_uninstall() {
         # without --purge snap keeps a copy of the instances for a month
         run snap remove --purge multipass
     else
+        # the instances survive a removal only in the snapshot snap takes of the data,
+        # and snap can be set to take none
+        if [ "$(snap get system snapshots.automatic.retention 2>/dev/null)" = "no" ]; then
+            echo "snap is set to keep no snapshot (snapshots.automatic.retention=no): removing" >&2
+            echo "multipass would delete the instances. Use --purge if that is what you want." >&2
+            return 1
+        fi
         run snap remove multipass
-        echo "snap keeps a snapshot of the instances for 31 days (--purge keeps none)."
+        echo "snap keeps a snapshot of the instances for as long as it is set to (31 days by default): snap saved."
     fi
 }

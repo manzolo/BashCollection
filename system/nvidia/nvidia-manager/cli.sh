@@ -97,9 +97,13 @@ cli_install_toolkit() {
 # remove-toolkit
 cli_remove_toolkit() {
     cli_require_root remove-toolkit
-    if ! toolkit_remove; then
-        error "An error occurred while removing NVIDIA Container Toolkit."
-        return 1
-    fi
+    toolkit_remove
+    case $? in
+        0) ;;
+        2) error "Docker uses 'nvidia' as its default runtime (/etc/docker/daemon.json): without the toolkit no container would start. Remove \"default-runtime\" there, restart Docker, then run this again."
+           return 1 ;;
+        *) error "An error occurred while removing NVIDIA Container Toolkit."
+           return 1 ;;
+    esac
     success "NVIDIA Container Toolkit removed (the 'nvidia' runtime entry of Docker/containerd is left in place)."
 }

@@ -4,7 +4,7 @@ kind      recipe r1, containers
 state     not installed
 systems   ubuntu debian
 requires  -
---purge   deletes /var/lib/docker /var/lib/containerd
+--purge   deletes /var/lib/docker /var/lib/containerd /etc/docker
 
 install runs:
 + apt-get update
@@ -30,7 +30,7 @@ then verifies with:
 + docker run --rm hello-world
 
 uninstall runs:
-+ apt-get purge -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin docker-ce-rootless-extras
++ apt-get remove -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin docker-ce-rootless-extras
 + rm -f /etc/apt/sources.list.d/docker.sources /etc/apt/sources.list.d/docker.list /etc/apt/keyrings/docker.asc
 + apt-get update
-Images, containers and volumes are still in /var/lib/docker (--purge deletes them).
+Images, containers and volumes (/var/lib/docker) and /etc/docker stay: --purge deletes them.

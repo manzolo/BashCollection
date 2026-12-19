@@ -63,6 +63,11 @@ sudo nvidia-manager install-toolkit     # NVIDIA Container Toolkit, Docker or co
 sudo nvidia-manager remove-toolkit      # the toolkit, its repository and its key
 ```
 
+Removing the drivers (here and in the menu, *Clean Drivers*) removes the installed
+packages of the driver — `nvidia-*`, `libnvidia-*`, the X driver, the kernel modules —
+and leaves the container toolkit and `nvidia-manager` itself; it runs no `autoremove`.
+`remove-toolkit` refuses when Docker has `nvidia` as its default runtime.
+
 The main menu provides nine options:
 1. Check Driver Status
 2. Live GPU Dashboard

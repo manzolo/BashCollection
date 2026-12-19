@@ -76,6 +76,18 @@ toolkit_runtime() {
     fi
 }
 
+# True when the deb822 file is there, names the NVIDIA repository and is not disabled
+toolkit_sources_active() {
+    [ -f "$TOOLKIT_SOURCES" ] || return 1
+    grep -v '^[[:space:]]*#' "$TOOLKIT_SOURCES" | grep -q 'nvidia.github.io' || return 1
+    ! grep -qiE '^Enabled:[[:space:]]*no' "$TOOLKIT_SOURCES"
+}
+
+# True when Docker starts every container with the nvidia runtime
+toolkit_is_default_runtime() {
+    grep -qE '"default-runtime"[[:space:]]*:[[:space:]]*"nvidia"' /etc/docker/daemon.json 2>/dev/null
+}
+
 # Adds the repository, installs the toolkit and configures RUNTIME.
 # Returns 0 done, 2 key not added, 3 repository not added, 4 install failed,
 # 5 installed but the runtime was not configured.
@@ -84,8 +96,13 @@ toolkit_install() {
     local repo_url="https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list"
     local gpg_key="https://nvidia.github.io/libnvidia-container/gpgkey"
 
+    # the key is fetched with curl and converted with gpg: a minimal system has neither
+    if ! command -v curl >/dev/null 2>&1 || ! command -v gpg >/dev/null 2>&1; then
+        apt-get update && apt-get install -y ca-certificates curl gnupg || return 2
+    fi
+
     echo "Setting up NVIDIA Container Toolkit repository..."
-    if [ -f "$TOOLKIT_SOURCES" ]; then
+    if toolkit_sources_active; then
         # Already configured in the deb822 format: a second entry for the same
         # repository would only make apt complain
         echo "Repository already configured in $TOOLKIT_SOURCES. Leaving it as it is."
@@ -117,11 +134,16 @@ toolkit_install() {
 }
 
 # Removes the toolkit, its repository and its key. The "nvidia" runtime that
-# nvidia-ctk wrote into the configuration of Docker or containerd is left there.
+# nvidia-ctk wrote into the configuration of Docker or containerd is left there:
+# harmless as an extra runtime, but not as the default one, so that case is refused
+# (returns 2) before anything is removed.
 toolkit_remove() {
+    if toolkit_is_default_runtime; then
+        return 2
+    fi
     apt-get remove --purge -y nvidia-container-toolkit nvidia-container-toolkit-base \
         'libnvidia-container*' || return 1
-    rm -f "$TOOLKIT_LIST" "$TOOLKIT_SOURCES" "$TOOLKIT_KEYRING"
+    rm -f "$TOOLKIT_LIST" "$TOOLKIT_SOURCES" "$TOOLKIT_KEYRING" || return 1
     apt-get update
 }
 

@@ -91,7 +91,13 @@ recipes_render() {
         esac
         note=""
         [ "$ver" != "-" ] && note=" ${C_DIM}(${ver})${C_NC}"
-        [ "$st" = "outdated" ] && note="${note} ${C_YELLOW}[installed by recipe r${recorded%-}]${C_NC}"
+        if [ "$st" = "outdated" ]; then
+            if recipe_is_incomplete "$name"; then
+                note="${note} ${C_YELLOW}[installation not completed: install runs it again]${C_NC}"
+            else
+                note="${note} ${C_YELLOW}[installed by recipe r${recorded%-}]${C_NC}"
+            fi
+        fi
         printf '  %b  %b%-*s%b  %b%-9s%b %s%b\n' \
             "$icon" \
             "$name_col" "$name_w" "$name" "$C_NC" \
@@ -151,6 +157,8 @@ cmd_list() {
 cmd_show() {
     local kind name
     [ $# -eq 1 ] || die "Usage: manzolo-app show NAME"
+    # here, not inside a $(…): the checkout found there would be lost with the sub-shell
+    tools_load
     IFS=$'\t' read -r kind name <<< "$(resolve_item "$1")"
     [ -n "$kind" ] || die "No such tool or recipe: $1"
     DRY_RUN=1
@@ -170,7 +178,12 @@ show_recipe() {
     echo "kind      recipe r$(recipe_field "$name" VERSION), $(recipe_field "$name" CATEGORY)"
     case "$st" in
         installed) echo "state     ${C_GREEN}installed${C_NC}${recorded:+ by recipe r$recorded}" ;;
-        outdated)  echo "state     ${C_YELLOW}installed by recipe r$recorded, the recipe is now r$(recipe_field "$name" VERSION)${C_NC}" ;;
+        outdated)
+            if recipe_is_incomplete "$name"; then
+                echo "state     ${C_YELLOW}installation not completed (it stopped, or the verification failed)${C_NC}"
+            else
+                echo "state     ${C_YELLOW}installed by recipe r$recorded, the recipe is now r$(recipe_field "$name" VERSION)${C_NC}"
+            fi ;;
         *)         echo "state     not installed" ;;
     esac
     [ "$ver" != "-" ] && echo "version   $ver"
@@ -210,11 +223,11 @@ show_tool() {
     esac
     echo
     echo "${C_BOLD}install runs:${C_NC}"
-    tool_install "$name" || true
+    tool_install "$name"
     if [ "$state" != "missing" ]; then
         echo
         echo "${C_BOLD}uninstall runs:${C_NC}"
-        tool_uninstall "$name" || true
+        tool_uninstall "$name"
     fi
 }
 
@@ -269,6 +282,10 @@ cmd_install() {
         recipe_order "$name" >/dev/null || die "$name: its requirements are broken. Run 'manzolo-app check'."
         while IFS= read -r step; do
             [[ "$seen" == *" r:$step "* ]] && continue
+            # before anything runs: a requirement that cannot be installed here would
+            # stop the chain half way
+            recipe_allowed_here "$step" ||
+                die "$step: this recipe is for $(recipe_field "$step" DISTROS), this system is $(os_base)."
             IFS=$'\t' read -r st ver <<< "$(recipe_state "$step")"
             if [ "$step" != "$name" ]; then
                 # a requirement: only when it is not there
