@@ -1,0 +1,5 @@
+
+▶ uninstall manzolo-repo
++ rm -f /etc/apt/sources.list.d/manzolo-repo.sources /etc/apt/keyrings/manzolo-repo.asc
++ apt-get update
+The packages installed from it stay installed; they no longer get updates.

@@ -1,0 +1,4 @@
+
+▶ uninstall nvidia-container-toolkit
++ REPO/manage_scripts.sh install nvidia-manager
++ nvidia-manager remove-toolkit

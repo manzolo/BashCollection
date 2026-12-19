@@ -1,0 +1,20 @@
+
+▶ install manzolo-repo (required by nvidia-driver)
++ apt-get update
++ apt-get install -y ca-certificates curl
++ curl -fsSLo /dev/null https://ubuntu-repo.manzolo.it/dists/noble/InRelease
++ install -m 0755 -d /etc/apt/keyrings
++ curl -fsSL https://ubuntu-repo.manzolo.it/KEY.gpg -o /etc/apt/keyrings/manzolo-repo.asc
++ chmod a+r /etc/apt/keyrings/manzolo-repo.asc
++ write /etc/apt/sources.list.d/manzolo-repo.sources
+    | Types: deb
+    | URIs: https://ubuntu-repo.manzolo.it/
+    | Suites: noble
+    | Components: main
+    | Signed-By: /etc/apt/keyrings/manzolo-repo.asc
++ apt-get update
+
+▶ install nvidia-driver
++ REPO/manage_scripts.sh install nvidia-manager
++ nvidia-manager install-driver
+Reboot to load the driver, then check with: nvidia-smi

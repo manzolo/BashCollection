@@ -1,0 +1,13 @@
+
+BashCollection — script catalog
+repo: REPO
+
+▸ disk
+  ↑  beta              v2.0.0    The second tool (alias: beta-pkg) [installed 1.9.0]
+▸ system
+  ✓  alpha             v1.2.0    The first tool (alias: al)
+  ○  nvidia-manager    v1.3.0    Interactive NVIDIA driver and GPU management tool
+▸ vm
+  ○  gamma             v0.1.0    The third tool
+
+4 scripts · 2 installed · 2 not installed

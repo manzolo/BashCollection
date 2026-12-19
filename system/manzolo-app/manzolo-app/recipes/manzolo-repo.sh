@@ -1,0 +1,48 @@
+# RECIPE_NAME: manzolo-repo
+# RECIPE_VERSION: 1
+# RECIPE_DESCRIPTION: The APT repository of the BashCollection packages (ubuntu-repo.manzolo.it)
+# RECIPE_CATEGORY: repositories
+# RECIPE_DISTROS: ubuntu
+# RECIPE_REQUIRES: -
+# RECIPE_PURGES: -
+#
+# The repository has one suite per Ubuntu release it was built for: the first
+# command fails, before anything is written, when this release is not among them.
+
+MANZOLO_REPO_URL="https://ubuntu-repo.manzolo.it"
+MANZOLO_REPO_KEY="/etc/apt/keyrings/manzolo-repo.asc"
+MANZOLO_REPO_SOURCES="/etc/apt/sources.list.d/manzolo-repo.sources"
+
+recipe_check() {
+    grep -rqsF "ubuntu-repo.manzolo.it" "$ROOT/etc/apt/sources.list.d" "$ROOT/etc/apt/sources.list" || return 1
+    echo "configured"
+}
+
+recipe_install() {
+    local codename
+    codename="$(os_codename)"
+    run apt-get update
+    run apt-get install -y ca-certificates curl
+    run curl -fsSLo /dev/null "$MANZOLO_REPO_URL/dists/$codename/InRelease"
+    run install -m 0755 -d /etc/apt/keyrings
+    run curl -fsSL "$MANZOLO_REPO_URL/KEY.gpg" -o "$MANZOLO_REPO_KEY"
+    run chmod a+r "$MANZOLO_REPO_KEY"
+    write_file "$MANZOLO_REPO_SOURCES" <<EOF
+Types: deb
+URIs: $MANZOLO_REPO_URL/
+Suites: $codename
+Components: main
+Signed-By: $MANZOLO_REPO_KEY
+EOF
+    run apt-get update
+}
+
+recipe_verify() {
+    run apt-cache policy manzolo-app
+}
+
+recipe_uninstall() {
+    run rm -f "$MANZOLO_REPO_SOURCES" "$MANZOLO_REPO_KEY"
+    run apt-get update
+    echo "The packages installed from it stay installed; they no longer get updates."
+}

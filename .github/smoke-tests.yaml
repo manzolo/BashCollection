@@ -65,6 +65,7 @@ disk-usage:
 
 manzolo-app:
   cmd: ["--help"]
+  script: tests/manzolo-app/test.sh
 
 nvidia-manager:
   cmd: ["--help"]

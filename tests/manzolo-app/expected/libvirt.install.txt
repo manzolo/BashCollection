@@ -1,0 +1,7 @@
+
+▶ install libvirt
++ apt-get update
++ apt-get install -y qemu-system-x86 qemu-utils ovmf libvirt-daemon-system libvirt-clients virtinst virt-manager
++ systemctl enable --now libvirtd
++ usermod -aG libvirt,kvm tester
+tester is in the libvirt and kvm groups from the next login.

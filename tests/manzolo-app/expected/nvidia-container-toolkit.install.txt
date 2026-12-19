@@ -1,0 +1,38 @@
+
+▶ install docker (required by nvidia-container-toolkit)
++ apt-get update
++ apt-get install -y ca-certificates curl
++ install -m 0755 -d /etc/apt/keyrings
++ curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
++ chmod a+r /etc/apt/keyrings/docker.asc
++ rm -f /etc/apt/sources.list.d/docker.list
++ write /etc/apt/sources.list.d/docker.sources
+    | Types: deb
+    | URIs: https://download.docker.com/linux/ubuntu
+    | Suites: noble
+    | Components: stable
+    | Signed-By: /etc/apt/keyrings/docker.asc
++ apt-get update
++ apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
++ systemctl enable --now docker
++ usermod -aG docker tester
+tester is in the docker group from the next login (or: newgrp docker).
+
+▶ install manzolo-repo (required by nvidia-container-toolkit)
++ apt-get update
++ apt-get install -y ca-certificates curl
++ curl -fsSLo /dev/null https://ubuntu-repo.manzolo.it/dists/noble/InRelease
++ install -m 0755 -d /etc/apt/keyrings
++ curl -fsSL https://ubuntu-repo.manzolo.it/KEY.gpg -o /etc/apt/keyrings/manzolo-repo.asc
++ chmod a+r /etc/apt/keyrings/manzolo-repo.asc
++ write /etc/apt/sources.list.d/manzolo-repo.sources
+    | Types: deb
+    | URIs: https://ubuntu-repo.manzolo.it/
+    | Suites: noble
+    | Components: main
+    | Signed-By: /etc/apt/keyrings/manzolo-repo.asc
++ apt-get update
+
+▶ install nvidia-container-toolkit
++ REPO/manage_scripts.sh install nvidia-manager
++ nvidia-manager install-toolkit

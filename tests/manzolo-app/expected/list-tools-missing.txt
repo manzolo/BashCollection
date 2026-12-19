@@ -1,0 +1,10 @@
+
+BashCollection — script catalog
+repo: REPO
+
+▸ system
+  ○  nvidia-manager    v1.3.0    Interactive NVIDIA driver and GPU management tool
+▸ vm
+  ○  gamma             v0.1.0    The third tool
+
+4 scripts · 2 installed · 2 not installed · 2 shown

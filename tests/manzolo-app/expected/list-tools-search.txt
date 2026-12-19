@@ -1,0 +1,8 @@
+
+BashCollection — script catalog
+repo: REPO
+
+▸ disk
+  ↑  beta          v2.0.0    The second tool (alias: beta-pkg) [installed 1.9.0]
+
+4 scripts · 2 installed · 2 not installed · 1 shown

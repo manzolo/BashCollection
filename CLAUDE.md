@@ -101,6 +101,7 @@ This pattern is used by:
 - `disk/disk-cloner/manzolo-disk-clone.sh` → sources from `disk/disk-cloner/manzolo-disk-clone/`
 - `vm/vm-disk-manager.sh` → sources from `vm/vm-disk-manager/`
 - `vm/ventoy/ventoy-usb-test.sh` → sources from `vm/ventoy/usb-boot-test/`
+- `system/manzolo-app/manzolo-app.sh` → sources from `system/manzolo-app/manzolo-app/` (and runs the recipes in `recipes/`)
 
 When modifying these scripts, always check the subdirectory for the actual implementation logic.
 
@@ -121,7 +122,8 @@ every tool lives under one of these seven domains:
 
 **`system/`** — Host/OS administration:
 - `cleaner/manzolo-cleaner.sh`, `systemd/systemd-manager.sh`, `server-monitor/`, `system-tools/mprocmon.sh`
-- `ufw/mfirewall.sh`, `nvidia/nvidia-manager.sh`, `gnome/`, `manzolo-app/` (script catalog TUI)
+- `ufw/mfirewall.sh`, `nvidia/nvidia-manager.sh` (menu, plus sub-commands without dialogs: `install-driver`, `install-toolkit`…), `gnome/`
+- `manzolo-app/`: the panel (fzf) that installs and removes the tools of this collection and third-party software through recipes (`manzolo-app/recipes/*.sh`: a `RECIPE_*` header and `recipe_check`/`install`/`verify`/`uninstall`; every command through `run`, so `--dry-run` is the preview). The NVIDIA recipes call `nvidia-manager`. Recipe format and tests: `system/manzolo-app/README.md`; after changing a recipe run `tests/manzolo-app/test.sh` (`UPDATE_EXPECTED=1` rewrites `expected/`)
 
 **`network/`** — Networking and network services:
 - `network-viewer.sh`, `dns/`, `ssh-manager/`, `share-manager/` (Samba), `wordpress/`

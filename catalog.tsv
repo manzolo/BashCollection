@@ -41,7 +41,7 @@ ssh-manager	network/ssh-manager/ssh-manager.sh	-	network/ssh-manager/ssh-manager
 wp-management	network/wordpress/wp-management.sh	-	-	lint
 mcleaner	system/cleaner/manzolo-cleaner.sh	manzolo-cleaner	system/cleaner/manzolo-cleaner	pkg
 gnome-backup	system/gnome/gnome-backup.sh	-	-	lint
-manzolo-app	system/manzolo-app/manzolo-app.sh	-	-	pkg
+manzolo-app	system/manzolo-app/manzolo-app.sh	-	system/manzolo-app/manzolo-app	pkg
 nvidia-manager	system/nvidia/nvidia-manager.sh	-	system/nvidia/nvidia-manager	pkg
 server-monitor	system/server-monitor/server-monitor.sh	-	-	lint
 systemd-manager	system/systemd/systemd-manager.sh	-	-	lint

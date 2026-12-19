@@ -1,0 +1,4 @@
+
+▶ uninstall nvidia-driver
++ REPO/manage_scripts.sh install nvidia-manager
++ nvidia-manager remove-drivers --yes
