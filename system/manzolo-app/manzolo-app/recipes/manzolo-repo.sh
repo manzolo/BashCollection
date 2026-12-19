@@ -2,16 +2,19 @@
 # RECIPE_VERSION: 1
 # RECIPE_DESCRIPTION: The APT repository of the BashCollection packages (ubuntu-repo.manzolo.it)
 # RECIPE_CATEGORY: repositories
-# RECIPE_DISTROS: ubuntu
+# RECIPE_DISTROS: ubuntu debian
 # RECIPE_REQUIRES: -
 # RECIPE_PURGES: -
 #
 # The repository has one suite per Ubuntu release it was built for: the first
 # command fails, before anything is written, when this release is not among them.
+# Debian takes the newest suite: the packages are scripts (architecture all) and
+# depend on packages Debian names the same way.
 
 MANZOLO_REPO_URL="https://ubuntu-repo.manzolo.it"
 MANZOLO_REPO_KEY="/etc/apt/keyrings/manzolo-repo.asc"
 MANZOLO_REPO_SOURCES="/etc/apt/sources.list.d/manzolo-repo.sources"
+MANZOLO_REPO_DEBIAN_SUITE="resolute"
 
 # Configured means: in a file apt reads, on a line that is not a comment, in an
 # entry that is not disabled. A .save copy or a commented line is not a repository.
@@ -31,6 +34,7 @@ recipe_check() {
 recipe_install() {
     local codename
     codename="$(os_codename)"
+    [ "$(os_base)" = debian ] && codename="$MANZOLO_REPO_DEBIAN_SUITE"
     run apt-get update
     run apt-get install -y ca-certificates curl
     run curl -fsSLo /dev/null "$MANZOLO_REPO_URL/dists/$codename/InRelease"

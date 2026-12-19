@@ -56,7 +56,7 @@ One operation, no dialog, and an exit status (0 done): for scripts, and for the
 
 ```bash
 nvidia-manager list-drivers             # what apt offers; marks installed and recommended
-sudo nvidia-manager install-driver      # the recommended one (ubuntu-drivers, else the newest)
+sudo nvidia-manager install-driver      # the recommended one (ubuntu-drivers, else the newest; nvidia-driver on Debian)
 sudo nvidia-manager install-driver 580  # a version, or a package name (nvidia-driver-580)
 sudo nvidia-manager remove-drivers      # asks; --yes does not
 sudo nvidia-manager install-toolkit     # NVIDIA Container Toolkit, Docker or containerd configured

@@ -2,7 +2,7 @@
 # RECIPE_VERSION: 1
 # RECIPE_DESCRIPTION: NVIDIA Container Toolkit: the GPU inside Docker containers (through nvidia-manager)
 # RECIPE_CATEGORY: gpu
-# RECIPE_DISTROS: ubuntu
+# RECIPE_DISTROS: ubuntu debian
 # RECIPE_REQUIRES: docker manzolo-repo
 # RECIPE_PURGES: -
 #

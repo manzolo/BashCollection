@@ -11,12 +11,21 @@ cli_require_root() {
     fi
 }
 
+# On Debian the driver is in the contrib and non-free sections, which a fresh
+# installation often does not have
+no_driver_hint() {
+    if grep -qsx 'ID=debian' /etc/os-release; then
+        error "On Debian it is in 'contrib non-free': add them to the Components line of /etc/apt/sources.list.d/debian.sources."
+    fi
+}
+
 # list-drivers: what apt offers, with the installed and the recommended one marked
 cli_list_drivers() {
     local list recommended installed driver mark
     list=$(available_drivers)
     if [ -z "$list" ]; then
         error "No NVIDIA driver package found. Run 'apt-get update' and check the repositories."
+        no_driver_hint
         return 1
     fi
     recommended=$(recommended_driver)
@@ -29,7 +38,7 @@ cli_list_drivers() {
     done <<< "$list"
 }
 
-# install-driver [VERSION|PACKAGE]: 580, nvidia-driver-580, or nothing for the recommended one
+# install-driver [VERSION|PACKAGE]: 580, nvidia-driver-580, nvidia-driver (Debian), or nothing for the recommended one
 cli_install_driver() {
     local wanted="${1:-}" driver
     cli_require_root install-driver
@@ -39,14 +48,15 @@ cli_install_driver() {
             driver=$(recommended_driver)
             if [ -z "$driver" ]; then
                 error "No NVIDIA driver package found: nothing to recommend."
+                no_driver_hint
                 return 1
             fi
             log "Recommended driver: $driver"
             ;;
-        nvidia-driver-*) driver="$wanted" ;;
+        nvidia-driver|nvidia-driver-*) driver="$wanted" ;;
         [0-9]*)          driver="nvidia-driver-$wanted" ;;
         *)
-            error "Not a driver: '$wanted'. Give a version (580) or a package (nvidia-driver-580)."
+            error "Not a driver: '$wanted'. Give a version (580) or a package (nvidia-driver-580, nvidia-driver)."
             return 2
             ;;
     esac

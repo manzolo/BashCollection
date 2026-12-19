@@ -15,8 +15,9 @@ Options:
 Commands:
   list-drivers              Driver packages apt offers; marks the installed and
                             the recommended one
-  install-driver [VERSION]  Install a driver: 580, nvidia-driver-580, or nothing
-                            for the recommended one (ubuntu-drivers, else the newest)
+  install-driver [VERSION]  Install a driver: 580, nvidia-driver-580, nvidia-driver
+                            (Debian), or nothing for the recommended one
+                            (ubuntu-drivers, else the newest)
   remove-drivers [--yes]    Remove every NVIDIA driver package; asks unless --yes
   install-toolkit           Install NVIDIA Container Toolkit and configure Docker
                             or containerd

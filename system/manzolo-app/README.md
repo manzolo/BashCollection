@@ -108,9 +108,9 @@ requirements that exist and do not go round in a circle, no name shared with a t
 | `docker` | removes the Docker of the distribution when it is there (`docker.io`, `podman-docker`…), then Docker repository (deb822, key in `/etc/apt/keyrings`), Engine, Compose and Buildx plugins, the user in the `docker` group |
 | `libvirt` | `qemu-system-x86`, `qemu-utils`, `ovmf`, libvirt, `virt-manager`; `libvirtd` started; the user in `libvirt` and `kvm`. Uninstall leaves QEMU |
 | `multipass` | the snap (installs `snapd` when it is missing). Uninstall refuses, without `--purge`, when snap is set to keep no snapshot of the instances |
-| `manzolo-repo` | my APT repository; refuses a release it has no suite for |
-| `nvidia-driver` | Ubuntu. Calls `nvidia-manager install-driver`: the driver `ubuntu-drivers` recommends. Uninstall removes the packages of the driver, not the container toolkit |
-| `nvidia-container-toolkit` | Ubuntu. Calls `nvidia-manager install-toolkit`; requires `docker` |
+| `manzolo-repo` | my APT repository; refuses an Ubuntu release it has no suite for. Debian takes the newest suite (`resolute`): the packages are scripts |
+| `nvidia-driver` | Calls `nvidia-manager install-driver`: on Ubuntu the driver `ubuntu-drivers` recommends; on Debian `nvidia-driver` with the kernel headers and `firmware-misc-nonfree`, once `contrib non-free` are enabled. Uninstall removes the packages of the driver, not the container toolkit |
+| `nvidia-container-toolkit` | Calls `nvidia-manager install-toolkit` (the repository of NVIDIA serves Ubuntu and Debian alike); requires `docker` |
 
 The two NVIDIA recipes hold no installation logic: it is in `nvidia-manager`
 (`system/nvidia/`), which they install when it is missing.

@@ -103,7 +103,7 @@ search_drivers() {
         # Extract version number for better description
         local version
         version=$(echo "$driver" | grep -oP 'nvidia-driver-\K[0-9]+')
-        DRIVERS_MENU+=("$driver" "Version $version (NVIDIA Driver)")
+        DRIVERS_MENU+=("$driver" "${version:+Version $version }(NVIDIA Driver)")
     done <<< "$DRIVER_LIST"
     
     CHOICE=$(whiptail --title "Available NVIDIA Drivers" --menu "Select a driver to install" 25 78 15 "${DRIVERS_MENU[@]}" 3>&1 1>&2 2>&3)
@@ -130,16 +130,23 @@ install_driver() {
 # ---- the same operations without a dialog: the menu above and the sub-commands
 # ---- of cli.sh (install-driver, remove-drivers, list-drivers) both end here
 
-# The driver packages apt offers, newest first
+# The driver packages apt offers, newest first. Ubuntu has one per branch
+# (nvidia-driver-580); Debian has one, nvidia-driver, in its non-free section.
 available_drivers() {
-    apt-cache search --names-only '^nvidia-driver-[0-9]+' | \
+    apt-cache search --names-only '^nvidia-driver(-[0-9]+)?$' | \
         awk '{print $1}' | \
         sort -t'-' -k3 -rn
 }
 
+# True for the Debian package, which is built against the running kernel
+# (DKMS): it needs the kernel headers, and the GSP firmware of the newer cards.
+is_debian_driver() {
+    [ "$1" = "nvidia-driver" ]
+}
+
 # The driver packages that are installed, one per line
 installed_drivers() {
-    dpkg-query -W -f='${db:Status-Abbrev}${Package}\n' 'nvidia-driver-*' 2>/dev/null | \
+    dpkg-query -W -f='${db:Status-Abbrev}${Package}\n' 'nvidia-driver' 'nvidia-driver-*' 2>/dev/null | \
         awk 'substr($1, 2, 1) == "i" {print $2}'   # ii, and hi for a package on hold
 }
 
@@ -166,13 +173,20 @@ recommended_driver() {
     if [ -z "$rec" ]; then
         rec=$(available_drivers | grep -E '^nvidia-driver-[0-9]+$' | head -n 1)
     fi
+    if [ -z "$rec" ]; then
+        rec=$(available_drivers | grep -x 'nvidia-driver' | head -n 1)
+    fi
     [ -n "$rec" ] && printf '%s\n' "$rec"
 }
 
 apt_install_driver() {
     local driver_name=$1
-    echo "Installing $driver_name..."
-    apt-get update && apt-get install -y "$driver_name"
+    local packages=("$driver_name")
+    if is_debian_driver "$driver_name"; then
+        packages+=("linux-headers-$(uname -r)" firmware-misc-nonfree)
+    fi
+    echo "Installing ${packages[*]}..."
+    apt-get update && apt-get install -y "${packages[@]}"
 }
 
 apt_remove_drivers() {

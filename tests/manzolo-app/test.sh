@@ -208,9 +208,16 @@ printf 'ID=linuxmint\nID_LIKE="ubuntu debian"\nVERSION_CODENAME=wilma\nUBUNTU_CO
 expect "built on ubuntu: its repository, its codename" 0 "Suites: noble" install --dry-run docker
 printf 'ID=debian\nVERSION_CODENAME=trixie\n' > "$S/etc/os-release"
 expect "debian: accepted by docker" 0 "linux/debian" install --dry-run docker
-expect "debian: refused by manzolo-repo" 1 "this recipe is for ubuntu" install --dry-run manzolo-repo
-expect "debian: a recipe that requires it is refused whole" 1 "this recipe is for ubuntu" install --dry-run nvidia-container-toolkit
-refuse "…before its first requirement is installed" "install docker" install --dry-run nvidia-container-toolkit
+expect "debian: manzolo-repo takes the newest suite" 0 "Suites: resolute" install --dry-run manzolo-repo
+refuse "…not the codename of debian" "dists/trixie" install --dry-run manzolo-repo
+expect "debian: nvidia-driver accepted" 0 "nvidia-manager install-driver" install --dry-run nvidia-driver
+expect "debian: nvidia-container-toolkit accepted" 0 "nvidia-manager install-toolkit" install --dry-run nvidia-container-toolkit
+# a requirement that refuses debian: on a copy, manzolo-repo for ubuntu only
+M="$T/ubuntu-only"
+rm -rf "$M"; cp -R "$real_recipes" "$M"
+sed -i 's/^# RECIPE_DISTROS:.*/# RECIPE_DISTROS: ubuntu/' "$M/manzolo-repo.sh"
+APP_RECIPES="$M" expect "debian: a recipe whose requirement refuses it is refused whole" 1 "this recipe is for ubuntu" install --dry-run nvidia-container-toolkit
+APP_RECIPES="$M" refuse "…before its first requirement is installed" "install docker" install --dry-run nvidia-container-toolkit
 printf 'ID=fedora\nVERSION_CODENAME=\n' > "$S/etc/os-release"
 expect "fedora: refused" 1 "this recipe is for ubuntu debian, this system is fedora" install --dry-run docker
 refuse "fedora: no command printed" "apt-get" install --dry-run docker
