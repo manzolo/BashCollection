@@ -49,6 +49,20 @@ sudo nvidia-manager
 nvidia-manager --help
 ```
 
+### Without the menu
+
+One operation, no dialog, and an exit status (0 done): for scripts, and for the
+`nvidia-driver` and `nvidia-container-toolkit` recipes of `manzolo-app`, which call these.
+
+```bash
+nvidia-manager list-drivers             # what apt offers; marks installed and recommended
+sudo nvidia-manager install-driver      # the recommended one (ubuntu-drivers, else the newest)
+sudo nvidia-manager install-driver 580  # a version, or a package name (nvidia-driver-580)
+sudo nvidia-manager remove-drivers      # asks; --yes does not
+sudo nvidia-manager install-toolkit     # NVIDIA Container Toolkit, Docker or containerd configured
+sudo nvidia-manager remove-toolkit      # the toolkit, its repository and its key
+```
+
 The main menu provides nine options:
 1. Check Driver Status
 2. Live GPU Dashboard

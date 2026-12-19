@@ -70,8 +70,7 @@ show_live_dashboard() {
 # Function to clean NVIDIA drivers
 clean_drivers() {
     if whiptail --title "Clean NVIDIA Drivers" --yesno "This operation will remove all NVIDIA drivers. Continue?" 10 60; then
-        echo "Removing NVIDIA drivers..."
-        if apt-get remove --purge -y 'nvidia-*' 'libnvidia-*' && apt-get autoremove -y && apt-get autoclean; then
+        if apt_remove_drivers; then
             whiptail --title "Clean NVIDIA Drivers" --msgbox "NVIDIA drivers removed successfully." 10 60
         else
             whiptail --title "Clean NVIDIA Drivers" --msgbox "An error occurred while removing the drivers." 10 60
@@ -91,10 +90,7 @@ search_drivers() {
     fi
 
     local DRIVER_LIST
-    # Search and sort by version number (descending - newest first)
-    DRIVER_LIST=$(apt-cache search --names-only '^nvidia-driver-[0-9]+' | \
-                  awk '{print $1}' | \
-                  sort -t'-' -k3 -rn)
+    DRIVER_LIST=$(available_drivers)
 
     if [ -z "$DRIVER_LIST" ]; then
         whiptail --title "Driver Search" --msgbox "No NVIDIA drivers found." 10 60
@@ -124,12 +120,54 @@ search_drivers() {
 # Function to install a specific NVIDIA driver
 install_driver() {
     local driver_name=$1
-    echo "Installing $driver_name..."
-    if apt-get update && apt-get install -y "$driver_name"; then
+    if apt_install_driver "$driver_name"; then
         whiptail --title "Driver Installation" --msgbox "$driver_name installed successfully." 10 60
     else
         whiptail --title "Driver Installation" --msgbox "Error installing $driver_name." 10 60
     fi
+}
+
+# ---- the same operations without a dialog: the menu above and the sub-commands
+# ---- of cli.sh (install-driver, remove-drivers, list-drivers) both end here
+
+# The driver packages apt offers, newest first
+available_drivers() {
+    apt-cache search --names-only '^nvidia-driver-[0-9]+' | \
+        awk '{print $1}' | \
+        sort -t'-' -k3 -rn
+}
+
+# The driver packages that are installed, one per line
+installed_drivers() {
+    dpkg-query -W -f='${db:Status-Abbrev}${Package}\n' 'nvidia-driver-*' 2>/dev/null | \
+        awk '$1 == "ii" {print $2}'
+}
+
+# The driver to install when none is named: the one ubuntu-drivers recommends for
+# this card, or the newest plain nvidia-driver-N when ubuntu-drivers is not there
+recommended_driver() {
+    local rec=""
+    if command -v ubuntu-drivers >/dev/null 2>&1; then
+        rec=$(ubuntu-drivers devices 2>/dev/null | awk '
+            /recommended/ {
+                for (i = 1; i <= NF; i++) if ($i ~ /^nvidia-driver-/) { print $i; exit }
+            }')
+    fi
+    if [ -z "$rec" ]; then
+        rec=$(available_drivers | grep -E '^nvidia-driver-[0-9]+$' | head -n 1)
+    fi
+    [ -n "$rec" ] && printf '%s\n' "$rec"
+}
+
+apt_install_driver() {
+    local driver_name=$1
+    echo "Installing $driver_name..."
+    apt-get update && apt-get install -y "$driver_name"
+}
+
+apt_remove_drivers() {
+    echo "Removing NVIDIA drivers..."
+    apt-get remove --purge -y 'nvidia-*' 'libnvidia-*' && apt-get autoremove -y && apt-get autoclean
 }
 
 # Result is returned via the SELECTED_GPU_INDEX global instead of stdout, so

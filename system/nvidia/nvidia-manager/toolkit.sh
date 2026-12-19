@@ -38,63 +38,91 @@ check_and_install_toolkit() {
 
     # Prompt to install or update toolkit
     if whiptail --title "Install Container Toolkit" --yesno "NVIDIA Container Toolkit is not installed or not working. Install/update it?" 10 70; then
-        echo "Setting up NVIDIA Container Toolkit repository..."
+        toolkit_install "$runtime"
+        case $? in
+            0) whiptail --title "Container Toolkit" --msgbox "NVIDIA Container Toolkit installed and configured for $runtime." 10 70 ;;
+            2) whiptail --title "Error" --msgbox "Could not add NVIDIA GPG key. Check your connection." 10 60; return ;;
+            3) whiptail --title "Error" --msgbox "Could not add NVIDIA repository. Check your connection." 10 60; return ;;
+            4) whiptail --title "Error" --msgbox "Error installing NVIDIA Container Toolkit." 10 60; return ;;
+            5) whiptail --title "Warning" --msgbox "Toolkit installed, but $runtime configuration failed. Please check manually." 15 70 ;;
+        esac
 
-        # Add NVIDIA Container Toolkit repository
-        local repo_url="https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list"
-        local gpg_key="https://nvidia.github.io/libnvidia-container/gpgkey"
-        local keyring="/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg"
-
-        # Check if GPG key exists to avoid overwrite prompt
-        if [ -f "$keyring" ]; then
-            echo "GPG key already exists at $keyring. Skipping key download."
-        else
-            if ! curl -fsSL "$gpg_key" | sudo gpg --dearmor -o "$keyring"; then
-                whiptail --title "Error" --msgbox "Could not add NVIDIA GPG key. Check your connection." 10 60
-                return
+        # Suggest reboot if needed
+        if [ -f "/var/run/reboot-required" ]; then
+            if whiptail --title "Reboot Required" --yesno "A system reboot is required to complete the installation. Reboot now?" 10 60; then
+                reboot
+            else
+                whiptail --title "Reboot Required" --msgbox "Please reboot your system manually to complete the installation." 10 60
             fi
-        fi
-
-        # Add repository with proper signed-by syntax
-        if ! curl -fsSL "$repo_url" | \
-            sed 's|deb |deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] |' | \
-            sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list; then
-            whiptail --title "Error" --msgbox "Could not add NVIDIA repository. Check your connection." 10 60
-            return
-        fi
-
-        # Install or update the toolkit
-        echo "Installing NVIDIA Container Toolkit..."
-        if apt-get update && apt-get install -y nvidia-container-toolkit; then
-            # Configure runtime based on detected runtime
-            if [ "$runtime" = "docker" ]; then
-                if nvidia-ctk runtime configure --runtime=docker && systemctl restart docker; then
-                    whiptail --title "Container Toolkit" --msgbox "NVIDIA Container Toolkit installed and configured for Docker." 10 70
-                else
-                    whiptail --title "Warning" --msgbox "Toolkit installed, but Docker configuration failed. Please check manually." 15 70
-                fi
-            elif [ "$runtime" = "containerd" ]; then
-                if nvidia-ctk runtime configure --runtime=containerd && systemctl restart containerd; then
-                    whiptail --title "Container Toolkit" --msgbox "NVIDIA Container Toolkit installed and configured for containerd." 10 70
-                else
-                    whiptail --title "Warning" --msgbox "Toolkit installed, but containerd configuration failed. Please check manually." 15 70
-                fi
-            fi
-
-            # Suggest reboot if needed
-            if [ -f "/var/run/reboot-required" ]; then
-                if whiptail --title "Reboot Required" --yesno "A system reboot is required to complete the installation. Reboot now?" 10 60; then
-                    reboot
-                else
-                    whiptail --title "Reboot Required" --msgbox "Please reboot your system manually to complete the installation." 10 60
-                fi
-            fi
-        else
-            whiptail --title "Error" --msgbox "Error installing NVIDIA Container Toolkit." 10 60
         fi
     else
         whiptail --title "Container Toolkit" --msgbox "Installation canceled." 10 60
     fi
+}
+
+# ---- the same operations without a dialog: the menu above and the sub-commands
+# ---- of cli.sh (install-toolkit, remove-toolkit) both end here
+
+TOOLKIT_KEYRING="/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg"
+TOOLKIT_LIST="/etc/apt/sources.list.d/nvidia-container-toolkit.list"
+TOOLKIT_SOURCES="/etc/apt/sources.list.d/nvidia-container-toolkit.sources"
+
+# docker, containerd or nothing
+toolkit_runtime() {
+    if command -v docker &> /dev/null; then
+        echo docker
+    elif command -v containerd &> /dev/null; then
+        echo containerd
+    fi
+}
+
+# Adds the repository, installs the toolkit and configures RUNTIME.
+# Returns 0 done, 2 key not added, 3 repository not added, 4 install failed,
+# 5 installed but the runtime was not configured.
+toolkit_install() {
+    local runtime="$1"
+    local repo_url="https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list"
+    local gpg_key="https://nvidia.github.io/libnvidia-container/gpgkey"
+
+    echo "Setting up NVIDIA Container Toolkit repository..."
+    if [ -f "$TOOLKIT_SOURCES" ]; then
+        # Already configured in the deb822 format: a second entry for the same
+        # repository would only make apt complain
+        echo "Repository already configured in $TOOLKIT_SOURCES. Leaving it as it is."
+    else
+        if [ -f "$TOOLKIT_KEYRING" ]; then
+            echo "GPG key already exists at $TOOLKIT_KEYRING. Skipping key download."
+        else
+            # pipefail here only: without it a failed download is hidden by gpg
+            if ! ( set -o pipefail; curl -fsSL "$gpg_key" | gpg --dearmor -o "$TOOLKIT_KEYRING" ); then
+                rm -f "$TOOLKIT_KEYRING"
+                return 2
+            fi
+        fi
+        if ! ( set -o pipefail; curl -fsSL "$repo_url" | \
+            sed "s|deb |deb [signed-by=$TOOLKIT_KEYRING] |" > "$TOOLKIT_LIST" ); then
+            rm -f "$TOOLKIT_LIST"
+            return 3
+        fi
+    fi
+
+    echo "Installing NVIDIA Container Toolkit..."
+    if ! { apt-get update && apt-get install -y nvidia-container-toolkit; }; then
+        return 4
+    fi
+    if ! { nvidia-ctk runtime configure --runtime="$runtime" && systemctl restart "$runtime"; }; then
+        return 5
+    fi
+    return 0
+}
+
+# Removes the toolkit, its repository and its key. The "nvidia" runtime that
+# nvidia-ctk wrote into the configuration of Docker or containerd is left there.
+toolkit_remove() {
+    apt-get remove --purge -y nvidia-container-toolkit nvidia-container-toolkit-base \
+        'libnvidia-container*' || return 1
+    rm -f "$TOOLKIT_LIST" "$TOOLKIT_SOURCES" "$TOOLKIT_KEYRING"
+    apt-get update
 }
 
 # Troubleshooting NVIDIA

@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: nvidia-manager
-# PKG_VERSION: 1.2.1
+# PKG_VERSION: 1.3.0
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -17,6 +17,8 @@
 #  - Monitor GPU usage and temperature
 #  - Interactive whiptail-based interface
 #  - Graceful Ctrl+C handling in status and troubleshoot screens
+#  - Sub-commands without dialogs (install-driver, remove-drivers,
+#    install-toolkit, remove-toolkit, list-drivers) for scripts
 # PKG_HOMEPAGE: https://github.com/manzolo/BashCollection
 
 # Colori per output
@@ -63,6 +65,26 @@ case "${1:-}" in
     -h|--help)
         show_help
         exit 0
+        ;;
+    list-drivers)
+        cli_list_drivers
+        exit $?
+        ;;
+    install-driver)
+        cli_install_driver "${2:-}"
+        exit $?
+        ;;
+    remove-drivers)
+        cli_remove_drivers "${2:-}"
+        exit $?
+        ;;
+    install-toolkit)
+        cli_install_toolkit
+        exit $?
+        ;;
+    remove-toolkit)
+        cli_remove_toolkit
+        exit $?
         ;;
     "")
         ;;
