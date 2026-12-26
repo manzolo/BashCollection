@@ -213,47 +213,85 @@ handle_unsupported_filesystem() {
     fi
 }
 
-# Function to analyze partitions
+# human_size BYTES: "36.5 GiB"
+human_size() {
+    [[ "${1:-}" =~ ^[0-9]+$ ]] || { echo "?"; return; }
+    LC_ALL=C numfmt --to=iec-i --suffix=B --format=%.1f "$1" 2>/dev/null | sed -E 's/\.0([A-Za-z])/\1/; s/([0-9])([A-Za-z])/\1 \2/' || echo "$1 B"
+}
+
+# report_line NAME VALUE: a row of a report, the values in a column
+report_line() { printf '  %-17s %s\n' "$1" "$2"; }
+
+# analyze_partitions DEVICE: what is on a disk, as a table. Nothing is mounted and nothing is
+# written; the answers are those of the kernel and of blkid, in English whatever the language.
 analyze_partitions() {
     local device=$1
-    
+
     if [ ! -b "$device" ]; then
         log "Device $device not available"
         echo "Device $device not available"
         return 1
     fi
-    
+
     log "Analyzing partitions on $device"
-    echo "=== PARTITION ANALYSIS ==="
-    parted "$device" print 2>/dev/null || {
+    udevadm settle 2>/dev/null || true
+    local json
+    if ! json=$(LC_ALL=C lsblk -bJo NAME,START,SIZE,TYPE,PTTYPE,LOG-SEC,PHY-SEC,PARTTYPENAME,FSTYPE,LABEL,UUID "$device" 2>/dev/null) ||
+        ! jq -e '.blockdevices[0]' <<< "$json" >/dev/null 2>&1; then
         log "Error analyzing partitions"
         echo "Error analyzing partitions"
         return 1
-    }
-    
+    fi
+
+    local size table logical physical
+    IFS=$'\x1f' read -r size table logical physical < <(jq -r '.blockdevices[0] | [.size, .pttype // "", ."log-sec", ."phy-sec"] | map(tostring) | join("\u001f")' <<< "$json")
+    case "$table" in gpt) table="GPT" ;; dos) table="MBR (msdos)" ;; "") table="none" ;; esac
+    echo "DISK"
+    report_line "Size" "$(human_size "$size")"
+    report_line "Partition table" "$table"
+    report_line "Sectors" "$logical B logical, $physical B physical"
+
+    local rows
+    rows=$(jq -r '.blockdevices[0].children[]? | [.name, .start // 0, .size, .parttypename // "", .fstype // "", .label // "", .uuid // ""] | map(tostring) | join("\u001f")' <<< "$json" | sort -t $'\x1f' -k2,2n)
     echo ""
-    echo "=== FILESYSTEMS ==="
-    for part in "${device}"p*; do
-        if [ -b "$part" ]; then
-            local fs_info=$(blkid "$part" 2>/dev/null || echo "Unknown")
-            echo "$(basename "$part"): $fs_info"
+    echo "PARTITIONS"
+    if [ -z "$rows" ]; then
+        local whole
+        whole=$(jq -r '.blockdevices[0] | [.fstype // "", .label // "", .uuid // ""] | join("\u001f")' <<< "$json")
+        if [ "${whole%%$'\x1f'*}" != "" ]; then
+            local fs label uuid
+            IFS=$'\x1f' read -r fs label uuid <<< "$whole"
+            report_line "None" "the whole disk is one $fs filesystem"
+            [ -z "$label" ] || report_line "Label" "$label"
+            [ -z "$uuid" ] || report_line "UUID" "$uuid"
+        else
+            report_line "None" "nothing that is known on this disk"
         fi
-    done
-    
+        return 0
+    fi
+
+    # Space that is in no partition is shown where it is, as GParted does, from 1 MiB up: less is
+    # what the alignment of the partitions leaves.
+    local name start bytes type fs label uuid number cursor=0 free format='  %-3s %10s  %-20s %-12s %-12s %s\n'
+    free_row() { [ "$1" -le 1048576 ] || printf "$format" "-" "$(human_size "$1")" "(free space)" "" "" ""; }
+    short() { if [ "${#1}" -gt "$2" ]; then echo "${1:0:$(($2 - 1))}…"; else echo "$1"; fi; }
+    # shellcheck disable=SC2059
+    printf "$format" "#" "Size" "Type" "Filesystem" "Label" "UUID"
+    while IFS=$'\x1f' read -r name start bytes type fs label uuid; do
+        number=${name##*[!0-9]}; start=$((start * 512))
+        case "$fs" in crypto_LUKS) fs="LUKS" ;; LVM2_member) fs="LVM" ;; linux_raid_member) fs="RAID" ;; "") fs="-" ;; esac
+        if [ "$bytes" -le 1024 ] 2>/dev/null; then    # only holds the logical ones
+            # shellcheck disable=SC2059
+            printf "$format" "$number" "" "$(short "$type" 20)" "(extended)" "" ""
+            continue
+        fi
+        [ "$start" -le "$cursor" ] || free_row "$((start - cursor))"
+        # shellcheck disable=SC2059
+        printf "$format" "$number" "$(human_size "$bytes")" "$(short "$type" 20)" "$(short "$fs" 12)" "$(short "$label" 12)" "$uuid"
+        [ "$((start + bytes))" -le "$cursor" ] || cursor=$((start + bytes))
+    done <<< "$rows"
+    [ "$size" -le "$cursor" ] || free_row "$((size - cursor))"
+    unset -f free_row short
     return 0
 }
 
-detect_luks() {
-    local device=$1
-    local luks_parts=()
-    
-    if command -v cryptsetup &> /dev/null; then
-        for part in "${device}"p*; do
-            if [ -b "$part" ] && cryptsetup isLuks "$part" 2>/dev/null; then
-                luks_parts+=("$part")
-            fi
-        done
-    fi
-    
-    echo "${luks_parts[@]}"
-}

@@ -23,71 +23,67 @@ get_file_info() {
     echo "$file_size" "$virtual_size" "$format"
 }
 
-# Function to show detailed file info in a separate dialog
-# Function to show detailed file info in a separate dialog
+# Everything about an image on one page: the file, the image, what is on the disk.
+# Only read: the image is attached read-write by nobody (see connect_nbd) and let go of.
 show_detailed_info() {
-    local file=$1
-    local info_text="=== FILE INFORMATION ===\n"
-    
-    # Get basic file info
-    local file_path=$(readlink -f "$file" 2>/dev/null || echo "?")
-    local file_size=$(sudo du -h "$file" 2>/dev/null | cut -f1 || echo "?")
-    local last_modified=$(sudo stat -c %y "$file" 2>/dev/null | cut -d'.' -f1 || echo "?")
-    
-    info_text+="\nFile: $(basename "$file")"
-    info_text+="\nFull Path: $file_path"
-    info_text+="\nSize on disk: $file_size"
-    info_text+="\nLast Modified: $last_modified"
-    
-    # Get qemu-img info
-    if command -v qemu-img &> /dev/null; then
-        local qemu_info=$(sudo qemu-img info --output=json "$file" 2>/dev/null)
-        if [ -n "$qemu_info" ]; then
-            local virtual_size=$(echo "$qemu_info" | jq -r '.["virtual-size"]' 2>/dev/null | numfmt --to=iec-i --suffix=B 2>/dev/null || echo "?")
-            local format=$(echo "$qemu_info" | jq -r '.format' 2>/dev/null || echo "?")
-            local backing_file=$(echo "$qemu_info" | jq -r '.["backing-filename"]' 2>/dev/null || echo "None")
-            local snapshots="No"
-            
-            if echo "$qemu_info" | jq -e '.snapshots | length > 0' >/dev/null 2>&1; then
-                local snapshot_count=$(echo "$qemu_info" | jq -r '.snapshots | length')
-                if [ "$snapshot_count" -eq 1 ]; then
-                    snapshots="Yes (Name: $(echo "$qemu_info" | jq -r '.snapshots[0].name'))"
-                else
-                    snapshots="Yes ($snapshot_count snapshot(s))"
-                fi
+    local file=$1 path info
+    path=$(readlink -f "$file" 2>/dev/null || echo "$file")
+
+    info="FILE\n"
+    info+="$(report_line "Name" "$(basename "$path")")\n"
+    info+="$(report_line "Folder" "$(dirname "$path")")\n"
+    info+="$(report_line "Size on disk" "$(human_size "$(du -B1 "$path" 2>/dev/null | cut -f1)")")\n"
+    info+="$(report_line "Modified" "$(stat -c %y "$path" 2>/dev/null | cut -c1-16)")\n"
+
+    local json=""
+    command -v qemu-img &> /dev/null && json=$(qemu-img info -U --output=json "$path" 2>/dev/null)
+    info+="\nIMAGE\n"
+    if [ -n "$json" ]; then
+        local format virtual actual backing encrypted compression cluster corrupt
+        IFS=$'\x1f' read -r format virtual actual backing encrypted compression cluster corrupt < <(jq -r '[.format, ."virtual-size", ."actual-size" // "",
+            ."backing-filename" // "", .encrypted // false, ."format-specific".data."compression-type" // "", ."cluster-size" // "",
+            ."format-specific".data.corrupt // false] | map(tostring) | join("\u001f")' <<< "$json")
+        info+="$(report_line "Format" "$format")\n"
+        info+="$(report_line "Virtual size" "$(human_size "$virtual")")\n"
+        if [[ "$actual" =~ ^[0-9]+$ && "$virtual" =~ ^[1-9][0-9]*$ ]]; then
+            if [ "$actual" -le "$virtual" ]; then
+                info+="$(report_line "Filled" "$((actual * 100 / virtual))% of the virtual size")\n"
+            else
+                info+="$(report_line "Filled" "more than the virtual size: the snapshots take the rest")\n"
             fi
-            
-            info_text+="\n\n=== VIRTUAL IMAGE INFO ==="
-            info_text+="\nVirtual Size: $virtual_size"
-            info_text+="\nFormat: $format"
-            info_text+="\nBacking File: $backing_file"
-            info_text+="\nSnapshots: $snapshots"
-            info_text+="\n\nFull qemu-img info:\n"
-            info_text+=$(sudo qemu-img info "$file" 2>/dev/null)
+        fi
+        info+="$(report_line "Backing file" "${backing:-none}")\n"
+        [ "$encrypted" != true ] || info+="$(report_line "Encrypted" "yes")\n"
+        [ -z "$compression" ] || info+="$(report_line "Compression" "$compression")\n"
+        [ -z "$cluster" ] || info+="$(report_line "Cluster size" "$(human_size "$cluster")")\n"
+        [ "$corrupt" != true ] || info+="$(report_line "Corrupt" "YES: run qemu-img check on it")\n"
+
+        local snapshots
+        snapshots=$(jq -r '.snapshots[]? | [.id, .name, (."date-sec" | strftime("%Y-%m-%d %H:%M"))] | join("\u001f")' <<< "$json")
+        if [ -z "$snapshots" ]; then
+            info+="$(report_line "Snapshots" "none")\n"
         else
-            info_text+="\n\nCould not get qemu-img info."
+            info+="\nSNAPSHOTS\n$(printf '  %-3s %-30s %s' "#" "Name" "Taken (UTC)")\n"
+            local id name taken
+            while IFS=$'\x1f' read -r id name taken; do
+                info+="$(printf '  %-3s %-30s %s' "$id" "${name:0:30}" "$taken")\n"
+            done <<< "$snapshots"
         fi
     else
-        info_text+="\n\nqemu-img command not found."
+        info+="$(report_line "Unknown" "qemu-img cannot read it")\n"
     fi
-    
-    # Filesystem detection (heavy operation, only for detailed view)
-    info_text+="\n\n=== FILESYSTEMS ==="
-    if command -v blkid &> /dev/null; then
-        local format_for_nbd=$(sudo qemu-img info --output=json "$file" | jq -r '.format')
-        # the device is the one connect_nbd got, not a guess made before it
-        if connect_nbd "$file" "$format_for_nbd"; then
-            local filesystems_info=$(analyze_partitions "$NBD_DEVICE")
-            info_text+="\n$filesystems_info"
-            release_nbd_session
-        else
-            info_text+="\nCould not mount file to analyze filesystems."
-        fi
+
+    # what is on the disk: the image is attached for a moment, read, and let go of
+    local format_for_nbd
+    format_for_nbd=$(jq -r '.format // "raw"' <<< "${json:-{\}}" 2>/dev/null)
+    if connect_nbd "$file" "${format_for_nbd:-raw}"; then
+        info+="\n$(analyze_partitions "$NBD_DEVICE")"
+        release_nbd_session
     else
-        info_text+="\nblkid command not found."
+        info+="\nDISK\n$(report_line "Unknown" "the image could not be attached to look inside")"
     fi
-    
-    whiptail --title "Detailed File Information - $(basename "$file")" --msgbox "$info_text" 25 100
+
+    whiptail --title "Details of $(basename "$file")" --msgbox "$info" 25 100
 }
 
 # Function to safely get a numeric size for resizing

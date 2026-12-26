@@ -149,16 +149,8 @@ mount_with_nbd() {
     
     if [ "$choice" -eq "$analyze_option" ]; then
         local analysis=$(analyze_partitions "$NBD_DEVICE" 2>>"$LOG_FILE")
-        local luks_info=""
-        local luks_parts=($(detect_luks "$NBD_DEVICE" 2>>"$LOG_FILE"))
-        if [ ${#luks_parts[@]} -gt 0 ]; then
-            luks_info="\n\n=== LUKS PARTITIONS ===\n"
-            for part in "${luks_parts[@]}"; do
-                luks_info="$luks_info$(basename "$part")\n"
-            done
-        fi
         release_nbd_session
-        whiptail --title "Full Analysis" --msgbox "$analysis$luks_info" 20 80 3>&1 1>&2 2>&3
+        whiptail --title "Structure of $(basename "$file")" --msgbox "$analysis" 20 100 3>&1 1>&2 2>&3
         return 0
     fi
     

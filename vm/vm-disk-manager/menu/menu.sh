@@ -39,19 +39,9 @@ handle_analyze_structure() {
 
     if connect_nbd "$current_file" "$format"; then
         local analysis=$(analyze_partitions "$NBD_DEVICE")
-        local luks_parts=($(detect_luks "$NBD_DEVICE"))
-        local luks_info=""
-        
-        if [ ${#luks_parts[@]} -gt 0 ]; then
-            luks_info="\n\n=== LUKS PARTITIONS ===\n"
-            for part in "${luks_parts[@]}"; do
-                luks_info="$luks_info$(basename "$part")\n"
-            done
-        fi
-        
         release_nbd_session
-        
-        whiptail --title "Structure Analysis" --msgbox "$analysis$luks_info" 20 80
+
+        whiptail --title "Structure of $(basename "$current_file")" --msgbox "$analysis" 20 100
     else
         whiptail --msgbox "Error analyzing the file." 8 50
     fi
