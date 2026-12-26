@@ -54,15 +54,6 @@ share-manager:
   cmd: ["info"]
   script: tests/share-manager/test.sh
 
-ollama-claude:
-  cmd: ["--version"]
-
-ollama-codex:
-  cmd: ["--version"]
-
-openrouter-claude:
-  cmd: ["--version"]
-
 disk-usage:
   cmd: ["--help"]
 

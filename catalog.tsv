@@ -17,15 +17,10 @@ mbackup	backup/manzolo-backup-home.sh	manzolo-backup-home	backup/manzolo-backup-
 compose-stack-manager	containers/compose-stack-manager.sh	-	containers/compose-stack-manager	pkg
 docker-manager	containers/docker-manager.sh	-	-	lint
 update-docker-compose	containers/update-docker-compose.sh	-	-	lint
-code2one	dev-tools/code2one/code2one.sh	-	-	lint
-one2code	dev-tools/code2one/one2code.sh	-	-	lint
 dmarc-report	dev-tools/email/dmarc-report.sh	-	-	pkg
 email-domain-check	dev-tools/email/email-domain-check.sh	-	-	pkg
 firefox-session-recover	dev-tools/firefox/firefox-session-recover.sh	-	-	pkg
 git-info	dev-tools/git-info/git-info.sh	-	-	lint
-ollama-claude	dev-tools/ollama-tools/ollama-claude.sh	-	-	pkg
-ollama-codex	dev-tools/ollama-tools/ollama-codex.sh	-	-	pkg
-openrouter-claude	dev-tools/ollama-tools/openrouter-claude.sh	-	-	pkg
 pi-boot	dev-tools/raspbian/pi-boot.sh	-	-	lint
 pi-emulate	dev-tools/raspbian/pi-emulate.sh	-	dev-tools/raspbian/pi-emulate	lint
 check-disks	disk/check-disk/check-disks.sh	-	-	lint

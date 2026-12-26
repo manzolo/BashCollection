@@ -6,7 +6,7 @@
 #   bash .github/scripts/discover-packages.sh
 #
 # Output formats:
-#   - stdout: compact JSON like ["mchroot","mcleaner",...,"openrouter-claude"]
+#   - stdout: compact JSON like ["mchroot","mcleaner",...,"vm-try"]
 #   - $GITHUB_OUTPUT (when set): appends `packages=<json>`
 set -euo pipefail
 

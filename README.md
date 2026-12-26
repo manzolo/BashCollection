@@ -139,8 +139,7 @@ each tool lives under one of seven domain directories.
 ### [dev-tools/](dev-tools/) — Developer/user tooling
 - **dmarc-report**, **email-domain-check** [`dev-tools/email/`]
 - **firefox-session-recover**: Restore Firefox sessions from sessionstore-backups
-- **ollama-claude / ollama-codex / openrouter-claude** [`dev-tools/ollama-tools/`]
-- **git-info**, **code2one/one2code** (merge/extract files), **pi-emulate** and **pi-boot** (Raspberry Pi images in QEMU)
+- **git-info**, **pi-emulate** and **pi-boot** (Raspberry Pi images in QEMU)
 
 ## Requirements
 - Bash 4+

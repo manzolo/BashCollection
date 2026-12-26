@@ -150,9 +150,6 @@ jobs:
       - name: manzolo-cleaner keeps its command file out of reach
         run: bash tests/manzolo-cleaner/temp-files-test.sh
 
-      - name: one2code writes nothing outside its restore directory
-        run: bash tests/one2code/confinement-test.sh
-
       - name: names with blanks and shell code in them reach the commands as arguments
         run: bash tests/argument-safety/test.sh
 
@@ -185,15 +182,3 @@ jobs:
       # Every package is built and unpacked, none is installed
       - name: Packages and installations hold the script and its modules, nothing else
         run: bash tests/packaging/test.sh
-
-  ollama-backend-tests:
-    name: Ollama tools backend
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install dependencies
-        run: sudo apt-get install -y curl jq
-
-      - name: Run Ollama backend tests
-        run: bash .github/scripts/run-ollama-backend-tests.sh
