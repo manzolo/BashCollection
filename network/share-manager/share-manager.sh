@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # PKG_NAME: share-manager
-# PKG_VERSION: 1.1.0
+# PKG_VERSION: 1.1.1
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -17,7 +17,7 @@ SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 
 # The menus in the style of the Manzolo tools, when manzolo-dialog is installed
 eval "$(manzolo-dialog --functions 2>/dev/null || true)"
-SCRIPT_VERSION="1.1.0"
+SCRIPT_VERSION="1.1.1"
 
 # Colors — used by sourced modules in share-manager/*.sh
 # shellcheck disable=SC2034
@@ -76,11 +76,11 @@ case "$1" in
         list_shares
         ;;
     mount)
-        sudo -v || exit 1
+        sudo_ready || exit 1
         mount_share "$2"
         ;;
     umount)
-        sudo -v || exit 1
+        sudo_ready || exit 1
         umount_share "$2"
         ;;
     status)

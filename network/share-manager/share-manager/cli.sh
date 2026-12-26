@@ -24,7 +24,7 @@ list_shares() {
         description=$(get_field "$name" "description" "$CONFIG_FILE")
 
         local status
-        if is_mounted "$mp"; then
+        if share_is_mounted "$name"; then
             status="✓ Mounted"
         else
             status="✗ Not mounted"
@@ -93,7 +93,7 @@ check_status() {
     local mp
     mp=$(get_mountpoint "$share_name")
 
-    if is_mounted "$mp"; then
+    if share_is_mounted "$share_name"; then
         echo "Share '$share_name' is mounted at $mp"
         findmnt -n "$mp" 2>/dev/null || mount | grep "$mp" | tail -1
     else

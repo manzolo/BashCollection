@@ -21,12 +21,12 @@ build_shares_menu() {
         desc=$(get_field "$name" "description" "$CONFIG_FILE")
 
         case "$filter" in
-            mounted)   is_mounted "$mp" || continue ;;
-            unmounted) is_mounted "$mp" && continue ;;
+            mounted)   share_is_mounted "$name" || continue ;;
+            unmounted) share_is_mounted "$name" && continue ;;
         esac
 
         local status
-        status=$(get_status "$mp")
+        status=$(get_status "$name")
         local label="$name [$type] $status"
         [ -n "$desc" ] && label="$label — $desc"
         printf '%s\n' "$index" "$label"
@@ -50,8 +50,8 @@ get_section_by_index() {
         mp=$(get_mountpoint "$name")
 
         case "$filter" in
-            mounted)   is_mounted "$mp" || continue ;;
-            unmounted) is_mounted "$mp" && continue ;;
+            mounted)   share_is_mounted "$name" || continue ;;
+            unmounted) share_is_mounted "$name" && continue ;;
         esac
 
         if [ "$current" -eq "$index" ]; then
@@ -76,18 +76,18 @@ dialog_mount() {
     local mp
     mp=$(get_mountpoint "$name")
 
-    if is_mounted "$mp"; then
+    if share_is_mounted "$name"; then
         dialog --msgbox "Share '$name' is already mounted at:\n\n$mp" 8 60
         return 0
     fi
 
     clear
-    sudo -v 2>/dev/null || true
+    sudo_ready 2>/dev/null || true
     do_mount "$name"
     local rc=$?
 
     echo ""
-    if [ $rc -eq 0 ] && is_mounted "$mp"; then
+    if [ $rc -eq 0 ] && share_is_mounted "$name"; then
         echo -e "${GREEN}✓ Mount successful: $mp${NC}"
         sleep 1
         if command -v nautilus &>/dev/null; then
@@ -114,7 +114,7 @@ dialog_umount() {
     local mp
     mp=$(get_mountpoint "$name")
 
-    if ! is_mounted "$mp"; then
+    if ! share_is_mounted "$name"; then
         dialog --msgbox "Share '$name' is not mounted" 7 50
         return 0
     fi
@@ -124,12 +124,12 @@ dialog_umount() {
     fi
 
     clear
-    sudo -v 2>/dev/null || true
+    sudo_ready 2>/dev/null || true
     do_umount "$name"
     local rc=$?
 
     echo ""
-    if [ $rc -eq 0 ] && ! is_mounted "$mp"; then
+    if [ $rc -eq 0 ] && ! share_is_mounted "$name"; then
         echo -e "${GREEN}✓ Share unmounted successfully${NC}"
         sleep 1
     else
@@ -163,7 +163,7 @@ dialog_show_status() {
         desc=$(get_field "$name" "description" "$CONFIG_FILE")
 
         local icon
-        if is_mounted "$mp"; then icon="✓"; else icon="✗"; fi
+        if share_is_mounted "$name"; then icon="✓"; else icon="✗"; fi
 
         status_text+="[$icon] $name ($type)\n"
         [ -n "$desc" ] && status_text+="    Description: $desc\n"
@@ -290,6 +290,11 @@ dialog_edit_form() {
         return 1
     fi
 
+    if ! valid_share_name "$new_name"; then
+        dialog --msgbox "Error: '$new_name' cannot be the name of a share.\n\nUse letters, digits, '-' and '_' (no spaces): the description is the place for a longer text." 10 64
+        return 1
+    fi
+
     # Duplicate name check: block if name already exists (add) or clashes with another section (rename)
     if [ -z "$edit_name" ] || [ "$new_name" != "$edit_name" ]; then
         if section_exists "$new_name" "$CONFIG_FILE"; then
@@ -318,10 +323,7 @@ dialog_edit_form() {
 
     # Handle rename: unmount old share if needed
     if [ -n "$edit_name" ] && [ "$new_name" != "$edit_name" ]; then
-        local old_mp
-        old_mp=$(get_mountpoint "$edit_name")
-
-        if is_mounted "$old_mp"; then
+        if share_is_mounted "$edit_name"; then
             if ! dialog --yesno "Share '$edit_name' is currently mounted.\nUnmount it before renaming?" 8 60; then
                 dialog --msgbox "Operation cancelled" 6 50
                 return 1
@@ -331,9 +333,11 @@ dialog_edit_form() {
     fi
 
     rotate_config_backup
-    [ -n "$edit_name" ] && delete_section "$edit_name" "$CONFIG_FILE"
 
-    add_section "$new_name" "$type" "$new_host" "$new_share" "$new_username" "$new_password" "$new_options" "$new_mountpoint" "$new_description" "$CONFIG_FILE"
+    if ! update_section "$edit_name" "$new_name" "$type" "$new_host" "$new_share" "$new_username" "$new_password" "$new_options" "$new_mountpoint" "$new_description" "$CONFIG_FILE"; then
+        dialog --msgbox "Error: the share '$new_name' could not be written: is the disk full?\n\nThe shares are as they were." 9 64
+        return 1
+    fi
 
     local action
     action=$([ -z "$edit_name" ] && echo "added" || echo "updated")
@@ -381,18 +385,18 @@ dialog_menu_bookmark() {
                 local del_name
                 del_name=$(get_section_by_index "$del_choice") || continue
 
-                local del_mp
-                del_mp=$(get_mountpoint "$del_name")
-
-                if is_mounted "$del_mp"; then
+                if share_is_mounted "$del_name"; then
                     dialog --msgbox "Error: '$del_name' is currently mounted.\nUnmount it before deleting." 8 60
                     continue
                 fi
 
                 if dialog --yesno "Delete share '$del_name'?" 7 50; then
                     rotate_config_backup
-                    delete_section "$del_name" "$CONFIG_FILE"
-                    dialog --msgbox "Share deleted successfully" 6 50
+                    if delete_section "$del_name" "$CONFIG_FILE"; then
+                        dialog --msgbox "Share deleted successfully" 6 50
+                    else
+                        dialog --msgbox "Error: the configuration could not be written.\n\nThe shares are as they were." 8 60
+                    fi
                 fi
                 ;;
             4|"") return 0 ;;
