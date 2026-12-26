@@ -29,7 +29,7 @@ get_partition_table_type() {
     fi
 
     # Binary check as fallback
-    if dd if="$device" bs=1 count=8 skip=512 2>/dev/null | grep -q "EFI PART"; then
+    if dd if="$device" bs=1 count=8 skip="$(blockdev --getss "$device" 2>/dev/null || echo 512)" 2>/dev/null | grep -q "EFI PART"; then
         echo "gpt"
     else
         echo "mbr"
@@ -42,6 +42,14 @@ partition_path() {
         *[0-9]) echo "${1}p${2}" ;;
         *)      echo "${1}${2}" ;;
     esac
+}
+
+# 0 for the extended partition of an MBR: a box for the logical ones, with no data of its own
+is_extended_partition() {
+    case "$(lsblk -dno PARTTYPE "$1" 2>/dev/null | tr -d ' ')" in
+        0x5|0xf|0x85) return 0 ;;
+    esac
+    return 1
 }
 
 # partition_number PARTITION: the number at the end of its name (/dev/nvme0n1p12 -> 12)
@@ -57,12 +65,13 @@ last_used_sector() {
 
 # sectors_needed_on_target SOURCE TARGET_BYTES: prints the sectors the target must have, and
 # fails when it has fewer. The target must reach where the last partition of the source ends;
-# a GPT also keeps a backup copy of the table at the end of the disk (32 sectors and a header),
-# an MBR does not. This mode does not shrink filesystems, and a filesystem copied into a
-# smaller partition is one that does not mount.
+# a GPT also keeps a backup copy of the table at the end of the disk (16 KiB of entries and a
+# header of one sector, whatever the size of the sectors), an MBR does not. This mode does not
+# shrink filesystems, and a filesystem copied into a smaller partition is one that does not mount.
 sectors_needed_on_target() {
-    local needed tail=0
-    [ "$(get_partition_table_type "$1")" = gpt ] && tail=33
+    local needed tail=0 sector
+    sector=$(blockdev --getss "$1" 2>/dev/null) || sector=512
+    [ "$(get_partition_table_type "$1")" = gpt ] && tail=$(( (16384 + sector) / 512 ))
     needed=$(( $(last_used_sector "$1") + tail ))
     echo "$needed"
     [ "$needed" -le $(( $2 / 512 )) ]
@@ -72,12 +81,13 @@ sectors_needed_on_target() {
 # table, and for GRUB the sectors between it and the first partition. Without them the copy has
 # every file and does not start.
 copy_mbr_boot_code() {
-    local source_disk="$1" target_disk="$2" first
+    local source_disk="$1" target_disk="$2" first sector
+    sector=$(blockdev --getss "$source_disk" 2>/dev/null) || sector=512
     log "Copying the boot code of $source_disk"
     copy_range "$source_disk" "$target_disk" 0 440 || return 1
     first=$(sfdisk -d "$source_disk" 2>/dev/null | sed -n 's/.*start= *\([0-9]*\).*/\1/p' | sort -n | head -n 1)
     [ -n "$first" ] && [ "$first" -gt 1 ] || return 0
-    copy_range "$source_disk" "$target_disk" 512 $(( (first - 1) * 512 ))
+    copy_range "$source_disk" "$target_disk" 512 $(( first * sector - 512 ))
 }
 
 # replicate_partition_table SOURCE TARGET: the same table on the target. Starts, sizes, types,
@@ -88,6 +98,10 @@ replicate_partition_table() {
     local source_disk="$1" target_disk="$2" table_type
     table_type=$(get_partition_table_type "$source_disk")
     log "Copying the $table_type partition table of $source_disk to $target_disk"
+    if [ "$table_type" = gpt ] && ! command -v sgdisk >/dev/null 2>&1; then
+        log "Error: sgdisk (package gdisk) is needed to copy a GPT: nothing was written"
+        return 1
+    fi
 
     dry_run_cmd wipefs -af "$target_disk" || return 1
     if [ "$table_type" = gpt ]; then

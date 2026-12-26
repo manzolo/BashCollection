@@ -163,20 +163,38 @@ clone_virtual_to_virtual() {
             --msgbox "DRY RUN simulation completed!\n\nWould have cloned:\nSource: $(basename "$source_file") ($src_format)\nDestination: $(basename "$dest_file") ($dest_format)" 12 70
         return 0
     else
-        # a new image that does not come out whole is removed (see p2v_release)
-        [ "$dest_choice" != "new" ] || P2V_OUTPUT="$dest_file"
+        # Written beside its place and given its name when it is whole and equal to the source: an
+        # image that is replaced stays as it was until then. What does not come out whole is removed.
+        local work_file="${dest_file}.partial"
+        if ! reserve_file "$work_file"; then
+            dialog --title "Error" --msgbox "$work_file is already there: another clone to the same file, or one that was interrupted.\n\nRemove it and try again." 10 70
+            return 1
+        fi
+        P2V_OUTPUT="$work_file"
         local clone_status=0
-        run_log "${convert_cmd[@]}" -f "$src_format" -O "$dest_format" "$source_file" "$dest_file" || clone_status=1
+        run_log "${convert_cmd[@]}" -f "$src_format" -O "$dest_format" "$source_file" "$work_file" || clone_status=1
         if [ $clone_status -eq 0 ] && [ "$dest_format" = "qcow2" ]; then
             log "Checking the image..."
-            run_log qemu-img check "$dest_file" || clone_status=1
+            run_log qemu-img check "$work_file" || clone_status=1
         fi
-
+        if [ $clone_status -eq 0 ]; then
+            log "Reading the image back and comparing it with the source..."
+            run_log qemu-img compare -p -f "$src_format" -F "$dest_format" "$source_file" "$work_file" || clone_status=1
+        fi
         if [ $clone_status -eq 0 ]; then
             sync
             P2V_OUTPUT=""
-            [ "$dest_choice" != "new" ] || give_to_user "$dest_file"
+            if [ "$dest_choice" = "new" ]; then
+                publish_image "$work_file" "$dest_file" || return 1
+                give_to_user "$dest_file"
+            else
+                chown --reference="$dest_file" "$work_file" 2>/dev/null || true
+                chmod --reference="$dest_file" "$work_file" 2>/dev/null || true
+                mv -f -- "$work_file" "$dest_file" || return 1
+            fi
+        fi
 
+        if [ $clone_status -eq 0 ]; then
             local src_actual=$(stat -c%s "$source_file" 2>/dev/null || echo 0)
             local dst_actual=$(stat -c%s "$dest_file" 2>/dev/null || echo 0)
             local src_gb=$(echo "scale=2; $src_actual / 1073741824" | bc)
@@ -184,7 +202,7 @@ clone_virtual_to_virtual() {
             local saved=$(echo "scale=2; $src_gb - $dst_gb" | bc)
 
             dialog --title "✅ Success" \
-                --msgbox "Cloning completed!\n\nSource: $(basename "$source_file") ($src_gb GB)\nDestination: $(basename "$dest_file") ($dst_gb GB)\n\nSpace saved: $saved GB" 12 70
+                --msgbox "Cloning completed, and compared with the source!\n\nSource: $(basename "$source_file") ($src_gb GB)\nDestination: $(basename "$dest_file") ($dst_gb GB)\n\nSpace saved: $saved GB" 12 70
             return 0
         else
             dialog --title "❌ Error" --msgbox "Error during cloning!" 8 50

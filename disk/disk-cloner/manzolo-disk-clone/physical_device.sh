@@ -52,8 +52,12 @@ select_physical_device() {
                   | grep -v '^$' | sort -u | tr '\n' ',' | sed 's/,$//')
 
         local status_info
-        if [ "$part_count" -eq 0 ] || [ -z "$fs_list" ]; then
-            status_info="EMPTY"
+        if [ "$part_count" -eq 0 ] && [ -z "$fs_list" ]; then
+            status_info="nothing known"
+        elif [ "$part_count" -eq 0 ]; then
+            status_info="whole disk: ${fs_list}"
+        elif [ -z "$fs_list" ]; then
+            status_info="${part_count}p: nothing known"
         else
             status_info="${part_count}p: ${fs_list}"
         fi

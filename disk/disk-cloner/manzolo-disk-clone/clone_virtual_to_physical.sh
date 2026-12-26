@@ -33,6 +33,8 @@ clone_virtual_to_physical() {
     if ! refuse_if_on_device "$source_file" "$dest_device"; then
         return 1
     fi
+    local dest_identity
+    dest_identity=$(device_identity "$dest_device")
 
     local dest_size=$(blockdev --getsize64 "$dest_device" 2>/dev/null)
 
@@ -56,6 +58,13 @@ clone_virtual_to_physical() {
 
     safe_unmount_device_partitions "$dest_device"
     if ! ensure_device_released "$dest_device"; then
+        return 1
+    fi
+    if ! still_the_device "$dest_device" "$dest_identity"; then
+        return 1
+    fi
+    if ! wipe_beyond "$dest_device" "$virt_size"; then
+        log "Error: the old signatures of $dest_device could not be removed"
         return 1
     fi
 

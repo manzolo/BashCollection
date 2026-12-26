@@ -6,19 +6,24 @@ clone_physical_to_virtual() {
         return 1
     fi
 
+    # before anything of it is unmounted
+    if ! check_device_safety "$source_device"; then
+        return 1
+    fi
+
     local device_size=$(blockdev --getsize64 "$source_device")
 
     log "Source: $source_device"
     log "Physical Size: $((device_size / 1073741824)) GB"
 
-    local optimized_size=$(analyze_device_usage "$source_device")
-    local optimized_gb=$(echo "scale=2; $optimized_size / 1073741824" | bc)
+    local optimized_size=$(p2v_bytes_to_copy "$source_device")
+    local optimized_gb=$(numfmt --to=iec --format=%.1f "$optimized_size")
     local device_gb=$((device_size / 1073741824))
 
     local clone_mode
     clone_mode=$(dialog --clear --title "Cloning Mode" \
-        --menu "Choose cloning mode:\n\nPhysical size: ${device_gb}GB\nOptimized size: ${optimized_gb}GB (only used space + overhead)" 15 70 2 \
-        "optimized" "🚀 Smart Mode - Create optimized image (~${optimized_gb}GB)" \
+        --menu "Choose cloning mode:\n\nPhysical size: ${device_gb}GB\nTo copy with the smart one: about ${optimized_gb}\n\nThe smart one leaves out the free blocks of ext and NTFS and the\nspace that is in no partition. The full one reads every byte." 17 74 2 \
+        "optimized" "🚀 Smart Mode - only what is in use (~${optimized_gb})" \
         "full" "📼 Full Mode - Clone entire disk (${device_gb}GB)" \
         3>&1 1>&2 2>&3)
 
@@ -57,6 +62,13 @@ clone_physical_to_virtual() {
         dialog --title "Error" --msgbox "File already exists!" 8 50
         return 1
     fi
+    # Smart Mode builds a work file as large as the disk, in which only what is copied takes space
+    if [ "$clone_mode" = "optimized" ] && [ "$DRY_RUN" = false ] && ! dir_keeps_holes "$dest_dir"; then
+        local dest_fs; dest_fs=$(findmnt -n -o FSTYPE --target "$dest_dir" 2>/dev/null | head -n 1)
+        log "❌ $dest_dir (${dest_fs:-unknown filesystem}) gives an empty file all its size: Smart Mode not possible there"
+        dialog --title "Error" --msgbox "On $dest_dir (${dest_fs:-unknown filesystem}) an empty file takes all its size (exFAT, FAT and some network shares do that).\n\nSmart Mode needs there a work file as large as the disk, $device_gb GB.\n\nChoose a folder on ext4, NTFS, XFS or Btrfs, or use Full Mode with the qcow2 format." 15 74
+        return 1
+    fi
 
     local format
     format=$(dialog --clear --title "Disk Format" \
@@ -74,10 +86,21 @@ clone_physical_to_virtual() {
 
     local size_info=""
     if [ "$clone_mode" = "optimized" ]; then
-        size_info="Optimized size: ~${optimized_gb}GB (smart copy)"
+        size_info="To copy: about ${optimized_gb} (smart copy)"
     else
         size_info="Full size: ${device_gb}GB"
     fi
+
+    # The image is built beside its place, then converted: for a while there are both
+    local free_bytes need_bytes
+    free_bytes=$(df -B1 --output=avail "$dest_dir" 2>/dev/null | tail -n 1 | tr -d ' ')
+    if [ "$clone_mode" = "optimized" ]; then
+        need_bytes=$((2 * $(p2v_bytes_to_copy "$source_device")))
+    else
+        need_bytes=$device_size
+    fi
+    size_info+="\n\nSpace for the work: about $((need_bytes / 1073741824 + 1)) GB, free there: $((${free_bytes:-0} / 1073741824)) GB"
+    [ "${free_bytes:-0}" -ge "$need_bytes" ] || size_info+="\n⚠️ It may not be enough: if it is not, no image is left."
 
     local confirm_msg="Clone the device?\n\nSource: $source_device\nDestination: $dest_file\nFormat: $format\n$size_info\n\nMode: $clone_mode"
     if [ "$DRY_RUN" = true ]; then
@@ -85,11 +108,19 @@ clone_physical_to_virtual() {
     fi
 
     if ! dialog --title "Confirm Cloning" \
-        --yesno "$confirm_msg" 16 70; then
+        --yesno "$confirm_msg" 20 74; then
         return 1
     fi
 
     clear
+
+    # the image is written beside its place, and takes its name when it is whole
+    local work_file="${dest_file}.partial"
+    if [ "$DRY_RUN" = false ] && ! reserve_file "$work_file"; then
+        dialog --title "Error" --msgbox "$work_file is already there: another clone to the same file, or one that was interrupted.\n\nRemove it and try again." 10 70
+        return 1
+    fi
+    P2V_OUTPUT="$work_file"
 
     local clone_status=0
     if [ "$clone_mode" = "optimized" ]; then
@@ -100,7 +131,7 @@ clone_physical_to_virtual() {
         fi
         log "Creating space-efficient image with proper partition handling..."
 
-        clone_physical_to_virtual_optimized "$source_device" "$dest_file" "$format" || clone_status=1
+        clone_physical_to_virtual_optimized "$source_device" "$work_file" "$format" || clone_status=1
     else
         if [ "$DRY_RUN" = true ]; then
             log "=== DRY RUN - FULL CLONING MODE ==="
@@ -126,10 +157,13 @@ clone_physical_to_virtual() {
             fi
             local compress=()
             [ "$format" != "qcow2" ] || compress=(-c)
-            P2V_OUTPUT="$dest_file"
-            run_log qemu-img convert -p "${compress[@]}" -f raw -O "$format" "$source_device" "$dest_file" || clone_status=1
+            run_log qemu-img convert -p "${compress[@]}" -f raw -O "$format" "$source_device" "$work_file" || clone_status=1
             if [ $clone_status -eq 0 ] && [ "$format" = "qcow2" ]; then
-                run_log qemu-img check "$dest_file" || clone_status=1
+                run_log qemu-img check "$work_file" || clone_status=1
+            fi
+            if [ $clone_status -eq 0 ]; then
+                log "Reading the image back and comparing it with the disk..."
+                run_log qemu-img compare -p -f raw -F "$format" "$source_device" "$work_file" || clone_status=1
             fi
         fi
     fi
@@ -138,10 +172,14 @@ clone_physical_to_virtual() {
         if [ "$DRY_RUN" = false ]; then
             sync
             P2V_OUTPUT=""    # whole: no longer something to remove
+            if ! publish_image "$work_file" "$dest_file"; then
+                dialog --title "❌ Error" --msgbox "A file named $dest_file appeared while the image was made.\n\nThe image is whole, and is $work_file" 10 74
+                return 1
+            fi
             give_to_user "$dest_file"
             local final_size=$(stat -c%s "$dest_file" 2>/dev/null || echo 0)
             dialog --title "✅ Success" \
-                --msgbox "Cloning completed successfully!\n\n$source_device → $dest_file\n\nFile size: $((final_size / 1073741824)) GB" 12 70
+                --msgbox "Cloning completed, and the image compared with what was copied.\n\n$source_device → $dest_file\n\nFile size: $((final_size / 1073741824)) GB" 12 70
         fi
         return 0
     else
@@ -160,8 +198,30 @@ P2V_TEMP_IMAGE=""
 P2V_LOOP=""
 P2V_OUTPUT=""
 
+# Lets go of the loop device. The system may have activated by itself the volumes (LVM) it found in
+# the copy: they hold the loop, and go first. Only those built on this loop, and only if nobody has
+# them open (dmsetup refuses otherwise).
+p2v_detach_loop() {
+    [ -n "$P2V_LOOP" ] || return 0
+    local holder name n
+    udevadm settle 2>/dev/null || true
+    for holder in /sys/block/"${P2V_LOOP##*/}"/holders/* /sys/block/"${P2V_LOOP##*/}"/"${P2V_LOOP##*/}"p*/holders/*; do
+        [ -r "$holder/dm/name" ] || continue
+        name=$(cat "$holder/dm/name")
+        log "The volume $name was activated from the copy: deactivating it"
+        dmsetup remove "$name" 2>/dev/null || true
+    done
+    losetup -d "$P2V_LOOP" 2>/dev/null || true
+    for ((n = 0; n < 25; n++)); do
+        losetup "$P2V_LOOP" >/dev/null 2>&1 || { P2V_LOOP=""; return 0; }
+        sleep 0.2
+    done
+    log "⚠ $P2V_LOOP is still held by something: it goes away when that lets it go"
+    P2V_LOOP=""
+}
+
 p2v_release() {
-    [ -z "$P2V_LOOP" ] || losetup -d "$P2V_LOOP" 2>/dev/null || true
+    p2v_detach_loop
     [ -z "$P2V_TEMP_IMAGE" ] || rm -f "$P2V_TEMP_IMAGE"
     [ -z "$P2V_OUTPUT" ] || rm -f "$P2V_OUTPUT"
     P2V_LOOP="" P2V_TEMP_IMAGE="" P2V_OUTPUT=""
@@ -175,20 +235,152 @@ give_to_user() {
     fi
 }
 
+# reserve_file PATH: creates it, and fails if it is there already: two clones to the same name
+# started together, or a link somebody put in its place.
+reserve_file() { ( set -o noclobber; : > "$1" ) 2>/dev/null; }
+
+# publish_image WORK FINAL: the finished image takes its name, unless something took it meanwhile
+publish_image() {
+    mv -n -- "$1" "$2" 2>/dev/null || true
+    if [ -e "$1" ]; then
+        log_with_level ERROR "$2 appeared while the image was made: the image is whole, and is $1"
+        return 1
+    fi
+}
+
+# 0 when a file with a hole takes no space in DIR. exFAT, FAT and some network shares give it all.
+dir_keeps_holes() {
+    local probe blocks
+    probe=$(mktemp "$1/.manzolo-clone-probe.XXXXXX") || return 1
+    truncate -s 64M "$probe" 2>/dev/null || true
+    blocks=$(stat -c %b "$probe" 2>/dev/null) || blocks=999999
+    rm -f "$probe"
+    [ "$blocks" -lt 2048 ]
+}
+
 # The partitions of a disk that hold data, in the order they are on it: "PATH FIRST_BYTE BYTES".
 # The extended partition of an MBR is not one of them (to the kernel it is 1 KiB long): it only
 # holds the links to the logical ones, which are copied with what is between the partitions.
 p2v_data_partitions() {
-    lsblk -bnrpo NAME,START,SIZE,TYPE "$1" | sort -k2,2n | while read -r name start size type; do
-        [ "$type" = part ] && [ "$size" -gt 1024 ] && echo "$name $((start * 512)) $size"
+    lsblk -bnrpo NAME,START,SIZE,TYPE,PARTTYPE "$1" | sort -k2,2n | while read -r name start size type parttype; do
+        case "$parttype" in 0x5|0xf|0x85) continue ;; esac
+        [ "$type" = part ] && echo "$name $((start * 512)) $size"
     done
+}
+
+# p2v_why_whole DISK: says why the disk is copied whole (zeros apart) and answers 0; answers 1 when
+# it can be copied a partition at a time. Leaving out what is in no partition is safe only on a
+# disk laid out the plain way: when something does not add up, nothing is left out.
+p2v_why_whole() {
+    local disk="$1" sector size kernel table offset types=""
+    sector=$(blockdev --getss "$disk" 2>/dev/null) && size=$(blockdev --getsize64 "$disk" 2>/dev/null) ||
+        { echo "it cannot be measured"; return 0; }
+    kernel=$(lsblk -bnrpo NAME,START,SIZE,TYPE,PARTTYPE "$disk" | awk '
+        $4 == "part" && $5 !~ /^0x(5|f|85)$/ { n = $1; sub(/.*[^0-9]/, "", n); printf "%d %.0f %.0f\n", n, $2 * 512, $3 }' | sort -n)
+    [ -n "$kernel" ] || { echo "it has no partitions"; return 0; }
+    table=$(sfdisk -d "$disk" 2>/dev/null |
+        sed -nE '/type= *(5|f|85)(,|$)/d; s#^/dev/[^ ]*[^0-9 ]([0-9]+) *: *start= *([0-9]+), *size= *([0-9]+).*#\1 \2 \3#p' |
+        awk -v s="$sector" '{ printf "%d %.0f %.0f\n", $1, $2 * s, $3 * s }' | sort -n)
+    if [ "$table" != "$kernel" ]; then
+        echo "the partition table written on it and the partitions the system sees are not the same"; return 0
+    fi
+    if ! sort -k2,2n <<< "$kernel" | awk '{ if ($2 + 0 < end) exit 1; end = $2 + $3 }'; then
+        echo "it has partitions that overlap"; return 0
+    fi
+    if [ "$(get_partition_table_type "$disk")" = gpt ]; then
+        if [ "$(od -An -tu8 -j "$((sector + 32))" -N 8 "$disk" 2>/dev/null | tr -d ' ')" != "$((size / sector - 1))" ]; then
+            echo "the backup of its GPT is not at the end of the disk"; return 0
+        fi
+        for offset in 450 466 482 498; do
+            types+=$(od -An -tx1 -j "$offset" -N 1 "$disk" 2>/dev/null | tr -d ' 0')
+        done
+        if [ "$types" != ee ]; then
+            echo "it has a GPT and an MBR with partitions of its own (hybrid)"; return 0
+        fi
+    fi
+    return 1
+}
+
+# The sectors that link the logical partitions of an MBR disk (EBR), as bytes from its start.
+# They are between the partitions, where nothing else is worth copying.
+p2v_logical_links() {
+    local disk="$1" base current type next hops=0 sector
+    sector=$(blockdev --getss "$disk" 2>/dev/null) || return 0    # the table counts in sectors of the disk
+    base=$(sfdisk -d "$disk" 2>/dev/null | sed -nE 's/.*start= *([0-9]+),.*type=(5|f|85)(,.*)?$/\1/p' | head -n 1)
+    [ -n "$base" ] || return 0
+    current=$base
+    while [ $hops -lt 128 ]; do
+        echo "$((current * sector))"
+        type=$(od -An -tx1 -j "$((current * sector + 466))" -N 1 "$disk" | tr -d ' ')
+        next=$(od -An -tu4 -j "$((current * sector + 470))" -N 4 "$disk" | tr -d ' ')
+        case "$type" in 05|0f|85) ;; *) break ;; esac
+        [ "${next:-0}" -gt 0 ] || break
+        current=$((base + next)); hops=$((hops + 1))
+    done
+}
+
+# What is outside the partitions, FIRST to END. A short stretch is copied whole: it can hold the
+# boot code. So is what comes before the first partition, where GRUB lives, up to 1 GiB. Of a long
+# one, the space nobody has given to a partition, only the two ends: the rest is what was left
+# there by partitions deleted long ago, and would fill the image.
+P2V_GAP_WHOLE=$((64 * 1024 * 1024))
+P2V_GAP_FIRST=$((1024 * 1024 * 1024))
+P2V_GAP_END=$((16 * 1024 * 1024))
+
+# p2v_gap_bytes FIRST END: how many bytes of that stretch are copied
+p2v_gap_bytes() {
+    local size=$(($2 - $1)) limit=$P2V_GAP_WHOLE
+    [ "$1" -ne 0 ] || limit=$P2V_GAP_FIRST
+    if [ "$size" -le "$limit" ]; then echo "$size"; else echo $((2 * P2V_GAP_END)); fi
+}
+
+p2v_copy_outside() {
+    local source="$1" target="$2" first="$3" end="$4" size=$(($4 - $3))
+    if [ "$(p2v_gap_bytes "$first" "$end")" -eq "$size" ]; then
+        log "Copying what is outside the partitions: bytes $first to $end"
+        copy_range "$source" "$target" "$first" "$size" sparse
+        return
+    fi
+    log "Free space from byte $first to $end, in no partition: $((size / 1048576)) MiB not copied"
+    copy_range "$source" "$target" "$first" "$P2V_GAP_END" sparse &&
+        copy_range "$source" "$target" "$((end - P2V_GAP_END))" "$P2V_GAP_END" sparse
+}
+
+# The table of a disk without the names of its devices, to compare two of them. Fails when it
+# cannot be read: two tables that cannot be read are not two equal tables.
+p2v_table() {
+    local table
+    table=$(sfdisk -d "$1" 2>/dev/null) && [ -n "$table" ] || return 1
+    grep -v '^device:' <<< "$table" | sed -E 's#^/dev/[^ ]*[^0-9 ]([0-9]+) *:#\1:#'
+}
+p2v_same_table() {
+    local one other
+    one=$(p2v_table "$1") && other=$(p2v_table "$2") && [ "$one" = "$other" ]
+}
+
+# About how much the image being built takes: the used blocks where the tool of the filesystem
+# knows them, else the whole partition; everything, for a disk that is copied whole.
+p2v_bytes_to_copy() {
+    local total=0 name first bytes used cursor=0 size
+    size=$(blockdev --getsize64 "$1")
+    if p2v_why_whole "$1" >/dev/null; then echo "$size"; return; fi
+    while read -r name first bytes; do
+        [ "$first" -le "$cursor" ] || total=$((total + $(p2v_gap_bytes "$cursor" "$first")))
+        [ "$((first + bytes))" -le "$cursor" ] || cursor=$((first + bytes))
+        case "$(get_filesystem_type "$name")" in
+            ext2|ext3|ext4|ntfs) used=$(get_filesystem_used_space "$name"); total=$((total + ${used:-$bytes})) ;;
+            swap) ;;
+            *) total=$((total + bytes)) ;;
+        esac
+    done < <(p2v_data_partitions "$1")
+    [ "$size" -le "$cursor" ] || total=$((total + $(p2v_gap_bytes "$cursor" "$size")))
+    echo "$total"
 }
 
 # Smart mode: an image as large as the disk in which only what is used takes space.
 # Every partition is copied with the tool of its filesystem (only the used blocks) or byte by
-# byte, skipping the zeros; what is outside the partitions (boot code, partition table, the space
-# where GRUB lives, the links to the logical partitions) is copied as it is. The source is only
-# read. One piece that cannot be copied and there is no image: never a clone with a hole in it.
+# byte, skipping the zeros; of what is outside the partitions, the boot code, the partition table,
+# the space where GRUB lives and the links to the logical partitions. The source is only read. One piece that cannot be copied and there is no image: never a clone with a hole in it.
 clone_physical_to_virtual_optimized() {
     local source_device="$1" dest_file="$2" dest_format="$3"
 
@@ -209,7 +401,7 @@ clone_physical_to_virtual_optimized() {
     mapfile -t partitions < <(p2v_data_partitions "$source_device")
 
     if [ "$DRY_RUN" = true ]; then
-        log "🧪 DRY RUN - Would build ${dest_file}.partial.raw ($device_size bytes, sparse) and copy:"
+        log "🧪 DRY RUN - Would build ${dest_file}.raw ($device_size bytes, sparse) and copy:"
         local line
         for line in "${partitions[@]}"; do
             log "🧪 DRY RUN -   partition ${line%% *} ($(get_filesystem_type "${line%% *}"))"
@@ -219,8 +411,8 @@ clone_physical_to_virtual_optimized() {
     fi
 
     # beside the destination, where the space for an image is: /tmp is often memory
-    P2V_TEMP_IMAGE="${dest_file}.partial.raw"
-    if [ -e "$P2V_TEMP_IMAGE" ]; then
+    P2V_TEMP_IMAGE="${dest_file}.raw"
+    if ! reserve_file "$P2V_TEMP_IMAGE"; then
         log_with_level ERROR "$P2V_TEMP_IMAGE is already there (an interrupted clone?): remove it and try again"
         P2V_TEMP_IMAGE=""
         return 1
@@ -230,24 +422,45 @@ clone_physical_to_virtual_optimized() {
         p2v_release; return 1
     fi
     chmod 600 "$P2V_TEMP_IMAGE"
-    if ! P2V_LOOP=$(losetup -P --find --show "$P2V_TEMP_IMAGE"); then
+    # with the sectors of the disk: on one of 4096 bytes the table would not be read
+    if ! P2V_LOOP=$(losetup -P --sector-size "$(blockdev --getss "$source_device")" --find --show "$P2V_TEMP_IMAGE"); then
         log_with_level ERROR "Cannot attach $P2V_TEMP_IMAGE to a loop device"
         P2V_LOOP=""; p2v_release; return 1
     fi
     log "Building the image on $P2V_LOOP"
 
-    # 1. everything that is outside the partitions
-    local cursor=0 line name first bytes
-    for line in "${partitions[@]}" "end $device_size 0"; do
-        read -r name first bytes <<< "$line"
-        if [ "$first" -gt "$cursor" ]; then
-            log "Copying what is outside the partitions: bytes $cursor to $first"
-            if ! copy_range "$source_device" "$P2V_LOOP" "$cursor" "$((first - cursor))" sparse; then
+    # 1. what counts outside the partitions. A disk that is not laid out the plain way, or whose
+    # table does not come out the same in the image, is copied whole: nothing of it is left out.
+    local cursor=0 line name first bytes reason whole=no
+    if reason=$(p2v_why_whole "$source_device"); then
+        whole=yes
+    else
+        for line in "${partitions[@]}" "end $device_size 0"; do
+            read -r name first bytes <<< "$line"
+            if [ "$first" -gt "$cursor" ]; then
+                if ! p2v_copy_outside "$source_device" "$P2V_LOOP" "$cursor" "$first"; then
+                    p2v_release; return 1
+                fi
+            fi
+            [ "$((first + bytes))" -gt "$cursor" ] && cursor=$((first + bytes))
+        done
+        for first in $(p2v_logical_links "$source_device"); do
+            if ! copy_range "$source_device" "$P2V_LOOP" "$first" "$(blockdev --getss "$source_device")"; then
                 p2v_release; return 1
             fi
+        done
+        if ! p2v_same_table "$P2V_LOOP" "$source_device"; then
+            reason="its partition table is not one that can be rebuilt a piece at a time"
+            whole=yes
         fi
-        [ "$((first + bytes))" -gt "$cursor" ] && cursor=$((first + bytes))
-    done
+    fi
+    if [ "$whole" = yes ]; then
+        log "⚠ $source_device is copied whole, zeros apart: $reason"
+        if ! copy_range "$source_device" "$P2V_LOOP" 0 "$device_size" sparse; then
+            p2v_release; return 1
+        fi
+        partitions=()
+    fi
 
     # 2. the partitions, now that the image has the table
     partprobe "$P2V_LOOP" 2>/dev/null || true
@@ -268,8 +481,8 @@ clone_physical_to_virtual_optimized() {
         log "Cloning $name -> $target (${fs_type:-no known filesystem}, $bytes bytes)"
         status=0
         case "$fs_type" in
-            ext2|ext3|ext4) clone_ext_filesystem "$name" "$target" "$fs_type" || status=1 ;;
-            ntfs)           clone_ntfs_filesystem "$name" "$target" || status=1 ;;
+            ext2|ext3|ext4) clone_ext_filesystem "$name" "$target" "$fs_type" sparse || status=1 ;;
+            ntfs)           clone_ntfs_filesystem "$name" "$target" sparse || status=1 ;;
             swap)           create_swap_partition "$name" "$target" true || status=1 ;;
             *)              copy_partition_exact "$name" "$target" "$bytes" sparse || status=1 ;;
         esac
@@ -284,20 +497,35 @@ clone_physical_to_virtual_optimized() {
     done
 
     sync
-    losetup -d "$P2V_LOOP" 2>/dev/null || true; P2V_LOOP=""
-
-    # 3. to the format that was asked for
-    log "Converting to $dest_format format..."
-    local convert_opts=()
-    case "$dest_format" in
-        qcow2) convert_opts=(-c -o cluster_size=65536) ;;
-        vmdk)  convert_opts=(-o adapter_type=lsilogic) ;;
-        vdi)   convert_opts=(-o static=off) ;;
-    esac
-    P2V_OUTPUT="$dest_file"
-    if ! run_log qemu-img convert -p "${convert_opts[@]}" -f raw -O "$dest_format" "$P2V_TEMP_IMAGE" "$dest_file"; then
-        log_with_level ERROR "Conversion failed"
+    # the partitions were written through the table: it is looked at again, now that all is there
+    if [ "$whole" = no ] && ! p2v_same_table "$P2V_LOOP" "$source_device"; then
+        log_with_level ERROR "The image no longer has the partition table of $source_device: no image is made"
         p2v_release; return 1
+    fi
+    p2v_detach_loop
+
+    # 3. to the format that was asked for. A raw image is the one that was built: it takes the name.
+    P2V_OUTPUT="$dest_file"
+    if [ "$dest_format" = raw ]; then
+        mv -f -- "$P2V_TEMP_IMAGE" "$dest_file" || { p2v_release; return 1; }
+        P2V_TEMP_IMAGE=""
+    else
+        log "Converting to $dest_format format..."
+        local convert_opts=()
+        case "$dest_format" in
+            qcow2) convert_opts=(-c -o cluster_size=65536) ;;
+            vmdk)  convert_opts=(-o adapter_type=lsilogic) ;;
+            vdi)   convert_opts=(-o static=off) ;;
+        esac
+        if ! run_log qemu-img convert -p "${convert_opts[@]}" -f raw -O "$dest_format" "$P2V_TEMP_IMAGE" "$dest_file"; then
+            log_with_level ERROR "Conversion failed"
+            p2v_release; return 1
+        fi
+        log "Comparing the image with what was copied..."
+        if ! run_log qemu-img compare -f raw -F "$dest_format" "$P2V_TEMP_IMAGE" "$dest_file"; then
+            log_with_level ERROR "The image is not equal to what was copied: no image is made"
+            p2v_release; return 1
+        fi
     fi
 
     log "Verifying cloned image..."

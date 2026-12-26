@@ -76,43 +76,10 @@ clone_partitions_with_uuid_preservation() {
 
         case "$fs_type" in
             "ext2"|"ext3"|"ext4")
-                log "Using e2image for ext filesystem"
-                # The source is only read: it is the copy that gets checked, after.
-                if [ "$DRY_RUN" = true ]; then
-                    log "🧪 DRY RUN - Would run: e2image -ra -p '$source_partition' '$target_partition'"
-                    log "🧪 DRY RUN - Would check the copy with: e2fsck -fy '$target_partition'"
-                else
-                    e2image -ra -p "$source_partition" "$target_partition" 2>/dev/null \
-                        || { log "Error: the copy of $source_partition to $target_partition failed"; return 1; }
-                    # e2fsck answers 1 when it found something and fixed it (a journal to replay):
-                    # that is not a failure. From 4 up the copy is not a sound filesystem.
-                    local fsck_status=0
-                    e2fsck -fy "$target_partition" >/dev/null 2>&1 || fsck_status=$?
-                    if [ "$fsck_status" -gt 1 ]; then
-                        log "Error: the copy on $target_partition is not a sound filesystem (e2fsck status $fsck_status)"
-                        return 1
-                    fi
-                    if [[ $target_size -gt $source_size ]]; then
-                        resize2fs "$target_partition" 2>/dev/null || true
-                    fi
-                fi
+                clone_ext_filesystem "$source_partition" "$target_partition" "$fs_type" || return 1
                 ;;
             "ntfs")
-                if command -v ntfsclone >/dev/null 2>&1; then
-                    log "Using ntfsclone for NTFS filesystem"
-                    if [ "$DRY_RUN" = true ]; then
-                        log "🧪 DRY RUN - Would run: ntfsclone -f --overwrite '$target_partition' '$source_partition'"
-                    else
-                        ntfsclone -f --overwrite "$target_partition" "$source_partition" 2>/dev/null \
-                            || { log "Error: the copy of $source_partition to $target_partition failed"; return 1; }
-                        if [[ $target_size -gt $source_size ]]; then
-                            ntfsresize -f "$target_partition" 2>/dev/null || true
-                        fi
-                    fi
-                else
-                    log "ntfsclone not available: copying the partition as it is"
-                    copy_partition_exact "$source_partition" "$target_partition" "$source_size" || return 1
-                fi
+                clone_ntfs_filesystem "$source_partition" "$target_partition" || return 1
                 ;;
             "crypto_LUKS")
                 log "Copying the LUKS container as it is"

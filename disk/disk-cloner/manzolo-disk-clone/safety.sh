@@ -48,13 +48,29 @@ imported_zfs_devices() {
     zpool status -LP 2>/dev/null | grep -o '/dev/[^[:space:]]*' || true
 }
 
-# What still holds a device: mounted filesystems, active swap, ZFS pools, LVM/LUKS/RAID volumes
-# built on it.
+# The devices of the Btrfs filesystems that are mounted, one name per line. A filesystem on
+# several disks is mounted from one of them: the others show no mount point, and are as much in use.
+mounted_btrfs_members() {
+    local link
+    for link in "${SYS_FS_BTRFS:-/sys/fs/btrfs}"/*/devices/*; do
+        [ -e "$link" ] && echo "${link##*/}"
+    done
+    return 0
+}
+
+# What still holds a device: mounted filesystems, active swap, ZFS pools, Btrfs filesystems on
+# several disks, LVM/LUKS/RAID volumes built on it.
 device_holders() {
-    local device="$1" zfs name
+    local device="$1" zfs name btrfs
     lsblk -nro NAME,TYPE,MOUNTPOINT "$device" 2>/dev/null | awk '
         $3 != ""                      { print "/dev/" $1 " mounted on " $3 }
         $2 != "disk" && $2 != "part" && $3 == "" { print "/dev/" $1 " (" $2 ") is active" }'
+    btrfs=$(mounted_btrfs_members)
+    if [ -n "$btrfs" ]; then
+        lsblk -nro NAME,MOUNTPOINT "$device" 2>/dev/null | while read -r name mounted; do
+            [ -z "$mounted" ] && grep -qxF "$name" <<< "$btrfs" && echo "/dev/$name is part of a mounted Btrfs filesystem"
+        done
+    fi
     zfs=$(imported_zfs_devices)
     [ -n "$zfs" ] || return 0
     lsblk -nrpo NAME "$device" 2>/dev/null | while IFS= read -r name; do
@@ -62,10 +78,29 @@ device_holders() {
     done
 }
 
-# What can still write on a device that is about to be read: a volume that is only active writes
-# nothing (udev activates LVM by itself), one that is mounted does.
+# What can still write on a device that is about to be read. A mounted filesystem does. A volume
+# that udev activated by itself (LVM, LUKS) and nobody has open writes nothing; one that somebody
+# has open does, and so do a RAID that is rebuilding and a bcache with its cache.
 device_writers() {
-    device_holders "$1" | grep -v ') is active$' || true
+    local device="$1" name kname type open action
+    device_holders "$device" | grep -v ') is active$' || true
+    lsblk -nro NAME,KNAME,TYPE "$device" 2>/dev/null | while read -r name kname type; do
+        case "$type" in
+            disk|part)
+                [ ! -d "/sys/class/block/$kname/bcache" ] || echo "/dev/$name is a bcache device in use"
+                ;;
+            raid*|md)
+                action=$(cat "/sys/class/block/$kname/md/sync_action" 2>/dev/null || echo idle)
+                [ "$action" = idle ] || echo "/dev/$name (RAID) is busy: $action"
+                ;;
+            *)
+                # one that only carries other volumes is open by them: they are looked at in their turn
+                [ -z "$(ls "/sys/class/block/$kname/holders" 2>/dev/null)" ] || continue
+                open=$(dmsetup info -c --noheadings -o open "$name" 2>/dev/null | tr -d ' ')
+                [ "${open:-0}" = 0 ] || echo "/dev/$name ($type) is open by somebody"
+                ;;
+        esac
+    done | sort -u
 }
 
 # 0 when PATH is on the disk DEVICE, through partitions, LVM, LUKS and RAID
@@ -131,4 +166,57 @@ ensure_source_quiet() {
         return 1
     fi
     return 0
+}
+
+
+# --- which disk is which -----------------------------------------------------------------------
+# /dev/sdb is a name the kernel gives again: a USB disk that falls off and another one that takes
+# its name, between the question and the writing, would be written in its place.
+
+# device_identity DEVICE: what tells this disk from any other that may get its name
+device_identity() {
+    local name="${1##*/}"
+    echo "$(cat "/sys/class/block/$name/diskseq" 2>/dev/null) $(cat "/sys/class/block/$name/dev" 2>/dev/null)" \
+        "$(lsblk -bdnro SIZE,WWN,SERIAL "$1" 2>/dev/null)"
+}
+
+# still_the_device DEVICE IDENTITY: to call right before the first write
+still_the_device() {
+    [ "$DRY_RUN" = true ] && return 0
+    [ "$(device_identity "$1")" = "$2" ] && return 0
+    log "❌ $1 is no longer the disk that was chosen (was: $2, is: $(device_identity "$1"))"
+    dialog --title "Error" --msgbox "ERROR: $1 is no longer the disk that was chosen: it was unplugged, or another one took its name.\n\nNothing was written. Start again." 11 70
+    return 1
+}
+
+# 0 when two names are the same storage: the two paths of a SAN disk, for example
+same_storage() {
+    local a b
+    a=$(lsblk -dnro WWN "$1" 2>/dev/null); b=$(lsblk -dnro WWN "$2" 2>/dev/null)
+    [ -n "$a" ] && [ "$a" = "$b" ]
+}
+
+# refuse_other_sectors SOURCE TARGET: a partition table counts in sectors. Copied on a disk whose
+# sectors have another size it points nowhere, even if every byte is equal.
+refuse_other_sectors() {
+    local a b
+    a=$(blockdev --getss "$1" 2>/dev/null); b=$(blockdev --getss "$2" 2>/dev/null)
+    [ -n "$a" ] && [ "$a" = "$b" ] && return 0
+    log "❌ $1 has sectors of ${a:-?} bytes, $2 of ${b:-?}"
+    dialog --title "Error" --msgbox "ERROR: $1 has sectors of ${a:-?} bytes and $2 of ${b:-?}.\n\nA partition table copied between the two would not be read: not cloned." 11 70
+    return 1
+}
+
+# wipe_beyond DEVICE BYTES: what a larger target had after the place where the copy ends (the
+# backup of an old GPT, the labels of a RAID or of ZFS at the end of the disk) would be found
+# again by who looks for it. The last MiB is zeroed, and the signatures wipefs knows.
+wipe_beyond() {
+    local device="$1" from="$2" size
+    size=$(blockdev --getsize64 "$device") || return 1
+    [ "$size" -gt "$from" ] || return 0
+    log "Removing old signatures from $device (it is larger than what is copied on it)"
+    dry_run_cmd wipefs -af "$device" || return 1
+    [ "$DRY_RUN" = true ] && return 0
+    local tail=$((1024 * 1024)); [ $((size - from)) -ge $tail ] || tail=$((size - from))
+    dd if=/dev/zero of="$device" bs=1M seek=$((size - tail)) oflag=seek_bytes count="$tail" iflag=count_bytes conv=notrunc,fsync status=none
 }

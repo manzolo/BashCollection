@@ -38,6 +38,16 @@ clone_physical_to_physical_simple() {
     if ! check_device_safety "$target_device"; then
         return 1
     fi
+    if same_storage "$source_device" "$target_device"; then
+        dialog --title "Error" --msgbox "$source_device and $target_device are the same disk, seen twice (same WWN).\n\nNothing was written." 9 70
+        return 1
+    fi
+    if ! refuse_other_sectors "$source_device" "$target_device"; then
+        return 1
+    fi
+    local source_identity target_identity
+    source_identity=$(device_identity "$source_device")
+    target_identity=$(device_identity "$target_device")
 
     local warning_msg="This operation will COMPLETELY DESTROY ALL DATA on the target device!\n\nSource: $source_device ($((source_size / 1073741824)) GB)\nTarget: $target_device ($((target_size / 1073741824)) GB)\n\nThis action is IRREVERSIBLE!"
     if [ "$DRY_RUN" = true ]; then
@@ -86,6 +96,14 @@ clone_physical_to_physical_simple() {
         return 1
     fi
     if ! ensure_source_quiet "$source_device"; then
+        return 1
+    fi
+    # the names are the ones of the disks that were chosen, still
+    if ! still_the_device "$source_device" "$source_identity" || ! still_the_device "$target_device" "$target_identity"; then
+        return 1
+    fi
+    if ! wipe_beyond "$target_device" "$source_size"; then
+        log "Error: the old signatures of $target_device could not be removed"
         return 1
     fi
 
@@ -198,6 +216,16 @@ clone_physical_to_physical_with_uuid() {
     if ! check_device_safety "$target_device"; then
         return 1
     fi
+    if same_storage "$source_device" "$target_device"; then
+        dialog --title "Error" --msgbox "$source_device and $target_device are the same disk, seen twice (same WWN).\n\nNothing was written." 9 70
+        return 1
+    fi
+    if ! refuse_other_sectors "$source_device" "$target_device"; then
+        return 1
+    fi
+    local source_identity target_identity
+    source_identity=$(device_identity "$source_device")
+    target_identity=$(device_identity "$target_device")
 
     # Get partitions info with UUIDs
     local source_partitions=()
@@ -293,6 +321,14 @@ clone_physical_to_physical_with_uuid() {
     if ! ensure_source_quiet "$source_device"; then
         return 1
     fi
+    # the names are the ones of the disks that were chosen, still
+    if ! still_the_device "$source_device" "$source_identity" || ! still_the_device "$target_device" "$target_identity"; then
+        return 1
+    fi
+    if ! wipe_beyond "$target_device" "$source_size"; then
+        log "Error: the old signatures of $target_device could not be removed"
+        return 1
+    fi
 
     # Create partitions with UUID preservation
     log "Step 1/2: Creating partition table and partitions..."
@@ -348,6 +384,7 @@ clone_physical_to_physical_with_uuid() {
             local new_part_uuid=$(get_partition_uuid "$target_partition")
 
             verify_text+="• $(basename $target_partition): ${fs_type:-unknown}"
+            [[ -z "$part_uuid" || "$part_uuid" == "$new_part_uuid" ]] || { verify_text+=" ⚠ PARTUUID changed"; uuid_mismatches=$((uuid_mismatches + 1)); }
 
             if [[ -n "$fs_uuid" && "$fs_uuid" == "$new_fs_uuid" ]]; then
                 verify_text+=" ✓ UUID"
@@ -383,6 +420,7 @@ clone_physical_to_physical_with_uuid() {
             verify_text+="\n✓ Disk UUID preserved"
         elif [[ -n "$source_disk_uuid" ]]; then
             verify_text+="\n⚠ Disk UUID changed"
+            uuid_mismatches=$((uuid_mismatches + 1))
         fi
     fi
 

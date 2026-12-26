@@ -34,6 +34,8 @@ get_partitions_info_with_uuids() {
 
     while IFS= read -r partition_name; do
         local partition_path="/dev/$partition_name"
+        # its links to the logical partitions were written with the table, for the target
+        is_extended_partition "$partition_path" && continue
 
         if [[ ! -b "$partition_path" ]]; then
             log "Error: partition $partition_path does not exist"

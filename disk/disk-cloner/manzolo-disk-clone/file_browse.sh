@@ -33,7 +33,7 @@ get_directory_content() {
             items+=("$item" "$icon File ($size)")
         elif [[ -L "$full_path" ]]; then
             local target=$(readlink "$full_path")
-            items+=("$item@" "🔗 Link → $target")
+            items+=("$item" "🔗 Link → $target")
         else
             items+=("$item" "❓ Special")
         fi
@@ -83,7 +83,6 @@ show_file_browser() {
 
     if [ $exit_status -eq 0 ] && [ -n "$selected" ]; then
         local clean_name="${selected%/}"
-        clean_name="${clean_name%@}"
         
         if [ "$selected" = ".." ]; then
             show_file_browser "$(dirname "$current")" "$select_type"

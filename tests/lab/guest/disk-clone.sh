@@ -80,8 +80,30 @@ same_partitions() {    # NAME SOURCE TARGET
     sgdisk -v "$3" | grep -q 'No problems found'; result "$1: the table is sound, backup included" $?
 }
 # image NAME IMAGE FORMAT SOURCE: an image of a disk has the partitions of the disk
+# nbd_on FORMAT IMAGE / nbd_off: the image as /dev/nbd7, read only. The device is let go of all
+# the way before it is taken again: one still closing answers I/O errors to who reads the next image.
+nbd_off() {
+    local n m
+    for m in $(lsblk -nro MOUNTPOINT /dev/nbd7 2>/dev/null); do umount "$m" 2>/dev/null; done
+    # an LVM in the image is activated by the system, and holds the device after the image is gone
+    for m in /sys/block/nbd7/nbd7p*/holders/*/dm/name; do
+        [ -r "$m" ] || continue
+        echo "  --   a volume of the image was active: $(cat "$m")" >&2; dmsetup remove "$(cat "$m")" >&2
+    done
+    qemu-nbd -d /dev/nbd7 >/dev/null 2>&1
+    for ((n = 0; n < 50; n++)); do [ -e /sys/block/nbd7/pid ] || break; sleep 0.2; done
+    blockdev --flushbufs /dev/nbd7 2>/dev/null; udevadm settle
+}
+nbd_on() {
+    local n
+    modprobe nbd max_part=32; nbd_off
+    qemu-nbd -r -f "$1" -c /dev/nbd7 "$2" || echo "  --   qemu-nbd could not open $2"
+    for ((n = 0; n < 50; n++)); do [ "$(blockdev --getsize64 /dev/nbd7 2>/dev/null || echo 0)" -gt 0 ] && break; sleep 0.2; done
+    settle /dev/nbd7
+    head -c 512 /dev/nbd7 >/dev/null 2>&1 || { echo "  --   /dev/nbd7 does not read: $(dmesg | tail -n 5 | tr '\n' '|')" >&2; }
+}
 same_image() {
-    modprobe nbd max_part=32; qemu-nbd -r -f "$3" -c /dev/nbd7 "$2"; sleep 1; settle /dev/nbd7
+    nbd_on "$3" "$2"
     local n s t kind
     for n in $(lsblk -lnpo NAME,TYPE "$4" | awk '$2 == "part" { print $1 }'); do
         s=$n; t=/dev/nbd7p${n##*[!0-9]}; kind=$(blkid -p -o value -s TYPE "$s")
@@ -91,7 +113,7 @@ same_image() {
             *) is "$1: $t (${kind:-raw}), every byte" "$(hash "$t" 2>/dev/null)" "$(hash "$s")" ;;
         esac
     done
-    qemu-nbd -d /dev/nbd7 >/dev/null; sleep 0.5
+    nbd_off
 }
 
 . "$HERE/disk-clone.cases"

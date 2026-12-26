@@ -160,6 +160,40 @@ qemu-img compare -q --image-opts "driver=qcow2,file.driver=file,file.filename=${
 [ -z "$(find / -xdev -name run -newer "$TWO" -type f -path '*odd*' 2>/dev/null)" ] && [ ! -e /work/run ]; result "what is in a name is not run" $?
 fi
 
+# table_of DEVICE: its partition table, without the names of the devices
+table_of() { sfdisk -d "$1" 2>/dev/null | grep -v '^device:' | sed -E 's#^/dev/[^ ]*[^0-9 ]([0-9]+) *:#\1:#'; }
+# small_image NAME IMAGE SOURCE: the image has the table of the disk, and took little space
+small_image() {
+    is "$1: the image took little space (MB)" "$(( $(stat -c %s "$2") / 1048576 < 400 ))" 1
+    nbd_on qcow2 "$2"
+    is "$1: the partition table" "$(table_of /dev/nbd7)" "$(table_of "$3")"
+    is "$1: where the disk starts" "$(hash /dev/nbd7 1048576)" "$(hash "$3" 1048576)"
+    is "$1: where the disk ends" "$(tail -c 1048576 /dev/nbd7 | sha256sum)" "$(tail -c 1048576 "$3" | sha256sum)"
+    nbd_off
+}
+if want junk; then
+section "disk to image, smart: the space in no partition is not copied"
+# as on a disk that had other partitions once: what they held is still there, in nobody's space
+blank "$TWO"; dd if=/dev/urandom of="$TWO" bs=1M status=none 2>/dev/null; settle "$TWO"
+sgdisk -Z "$TWO" >/dev/null 2>&1; sgdisk -n1:2048:+100M -t1:ef00 -n2:0:+300M -t2:8300 "$TWO" >/dev/null; settle "$TWO"
+mkfs.vfat -F32 "$(part "$TWO" 1)" >/dev/null; mkfs.ext4 -qF "$(part "$TWO" 2)"; m=$(mktemp -d); mount "$(part "$TWO" 2)" "$m"; fill "$m"; umount "$m"; rmdir "$m"; before=$(hash "$TWO")
+to_image optimized "QCOW2" junk.qcow2 "$TWO"; same_image junk /work/junk.qcow2 qcow2 "$TWO"; small_image junk /work/junk.qcow2 "$TWO"
+nbd_on qcow2 /work/junk.qcow2; sgdisk -v /dev/nbd7 | grep -q 'No problems found'; result "junk: the table is sound, backup included" $?; nbd_off
+grep -q "in no partition: .* MiB not copied" /var/log/clone_script.log; result "and it says what it left out" $?
+grep -q "Comparing the image with what was copied" /var/log/clone_script.log; result "the image was compared with what was copied" $?
+[ -z "$(ls /work/*.partial* 2>/dev/null)" ]; result "no work file is left" $?
+is "the source is as before" "$(hash "$TWO")" "$before"; rm -f /work/junk.qcow2
+section "the same, MBR with logical partitions far from one another"
+blank "$TWO"; dd if=/dev/urandom of="$TWO" bs=1M status=none 2>/dev/null; settle "$TWO"
+printf 'label: dos\nlabel-id: 0x0badcafe\n start=2048, size=204800, type=83, bootable\n start=409600, type=5\n start=1024000, size=204800, type=83\n start=2457600, size=204801, type=83\n' | sfdisk -q "$TWO"; settle "$TWO"
+for n in 1 5 6; do mkfs.ext4 -qF "$(part "$TWO" $n)"; m=$(mktemp -d); mount "$(part "$TWO" $n)" "$m"; seq $n 300000 > "$m/file$n"; umount "$m"; rmdir "$m"; done; before=$(hash "$TWO")
+to_image optimized "QCOW2" junk-mbr.qcow2 "$TWO"; same_image junk-mbr /work/junk-mbr.qcow2 qcow2 "$TWO"; small_image junk-mbr /work/junk-mbr.qcow2 "$TWO"
+is "the source is as before" "$(hash "$TWO")" "$before"; rm -f /work/junk-mbr.qcow2
+section "a disk with no partitions is copied whole"
+blank "$TWO"; mkfs.ext4 -qF "$TWO"; m=$(mktemp -d); mount "$TWO" "$m"; fill "$m"; umount "$m"; rmdir "$m"; before=$(hash "$TWO")
+to_image optimized "QCOW2" bare.qcow2 "$TWO"; qemu-img compare -q -f qcow2 -F raw /work/bare.qcow2 "$TWO"; result "bare: the image is the disk" $?; rm -f /work/bare.qcow2
+fi
+
 if want inuse; then
 section "a source that is in use"
 back() { local n; for ((n = 0; n < 8; n++)); do screen | grep -q "Select cloning type" && return; keys Enter; sleep 1; done; }    # closes the messages, up to the menu
@@ -179,6 +213,57 @@ kill -0 $holder; result "who uses it is not killed" $?; is "and its files are th
 section "interrupted half way"
 blank "$TWO"; head -c 1500M /dev/urandom > "$TWO"; settle "$TWO"
 clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$TWO " && see "Cloning Mode" 60 && pick "Full Mode"; see "Select a directory" && pick "Select this directory" && see "File Name" && line cut.qcow2 && see "Select format" && pick QCOW2 && see "Confirm Cloning" && yes
-for ((n = 0; n < 200; n++)); do [ -s /work/cut.qcow2 ] && break; sleep 0.1; done; [ -s /work/cut.qcow2 ]; result "(it had begun)" $?; is "the image is only of its owner" "$(stat -c %a /work/cut.qcow2)" 600; keys C-c; sleep 3
-[ ! -e /work/cut.qcow2 ]; result "the half image is not left" $?; ! screen | grep -q Success; result "it is not called a success" $?; keys C-c; tmux -L lab kill-session -t clone
+for ((n = 0; n < 200; n++)); do [ -s /work/cut.qcow2.partial ] && break; sleep 0.1; done; [ -s /work/cut.qcow2.partial ]; result "(it had begun)" $?; is "the image is only of its owner" "$(stat -c %a /work/cut.qcow2.partial)" 600
+[ ! -e /work/cut.qcow2 ]; result "and has not its name before it is whole" $?; keys C-c; sleep 3
+[ ! -e /work/cut.qcow2 ] && [ ! -e /work/cut.qcow2.partial ]; result "the half image is not left" $?; ! screen | grep -q Success; result "it is not called a success" $?; keys C-c; tmux -L lab kill-session -t clone
+fi
+
+if want hard; then
+# image_part N IMAGE: the hash of partition N of a qcow2 image
+image_part() { local h; nbd_on qcow2 "$2"; h=$(hash "/dev/nbd7p$1"); nbd_off; echo "$h"; }
+back() { local n; for ((n = 0; n < 8; n++)); do screen | grep -q "Select cloning type" && return; keys Enter; sleep 1; done; }
+section "a Btrfs on two disks: the one that shows no mount point is in use as well"
+blank "$NVA" "$NVB"; mkfs.btrfs -qf -d single -m single "$NVA" "$NVB"; udevadm settle; mkdir -p /mnt/two; mount "$NVA" /mnt/two; fill /mnt/two; sync
+quiet=$NVB; [ -z "$(lsblk -dno MOUNTPOINT "$NVB")" ] || quiet=$NVA
+is "(one of the two shows no mount point)" "$(lsblk -dno MOUNTPOINT "$quiet")" ""
+blank "$LIT"; mkfs.ext4 -qF "$LIT"
+p2p DESTROY "(Simple)" "$LIT" "$quiet" btrfs-member; grep -q "still in use" "$SCREENS/btrfs-member.txt"; result "it is refused as a target" $? "$(grep -v '^ *$' "$SCREENS/btrfs-member.txt" | head -5 | tr -s ' \n' ' ')"
+grep -q "part of a mounted Btrfs" /var/log/clone_script.log; result "and the log says why" $?; back; leave btrfs-member
+btrfs scrub start -Bq /mnt/two; result "the filesystem is whole" $?; umount /mnt/two; blank "$NVA" "$NVB"
+
+section "an ext4 that was not closed well is copied whole, and not touched"
+blank "$TWO"; sgdisk -n1:2048:+100M -t1:ef00 -n2:0:+300M -t2:8300 "$TWO" >/dev/null; settle "$TWO"; mkfs.vfat -F32 "$(part "$TWO" 1)" >/dev/null
+# the copy of a filesystem taken while it is mounted: its journal is still to replay
+truncate -s 300M /work/j.img; mkfs.ext4 -qF /work/j.img; mkdir -p /mnt/j; mount -o loop /work/j.img /mnt/j; fill /mnt/j; sync
+dd if=/work/j.img of="$(part "$TWO" 2)" bs=1M conv=fsync status=none; umount /mnt/j; rm -f /work/j.img; settle "$TWO"
+dumpe2fs -h "$(part "$TWO" 2)" 2>/dev/null | grep -q needs_recovery; result "(its journal is to replay)" $?; before=$(hash "$TWO")
+to_image optimized "QCOW2" dirty.qcow2 "$TWO"
+grep -q "is copied whole, not only its used blocks: it was not closed well" /var/log/clone_script.log; result "the log says it is copied whole" $?
+is "the partition in the image is the one of the disk, byte by byte" "$(image_part 2 /work/dirty.qcow2)" "$(hash "$(part "$TWO" 2)")"
+is "the source is as before, journal included" "$(hash "$TWO")" "$before"; rm -f /work/dirty.qcow2
+
+section "a GPT with an MBR of its own (hybrid) is copied whole"
+blank "$TWO"; sgdisk -n1:2048:+100M -t1:0700 -n2:0:+300M -t2:8300 "$TWO" >/dev/null; printf 'r\nh\n1\nn\n0c\nn\nn\nw\ny\n' | gdisk "$TWO" >/dev/null 2>&1; settle "$TWO"
+mkfs.vfat -F32 "$(part "$TWO" 1)" >/dev/null; mkfs.ext4 -qF "$(part "$TWO" 2)"; printf 'OUTSIDE' | dd of="$TWO" bs=1M seek=900 conv=notrunc status=none; before=$(hash "$TWO")
+to_image optimized "QCOW2" hybrid.qcow2 "$TWO"
+grep -q "copied whole, zeros apart: it has a GPT and an MBR with partitions of its own" /var/log/clone_script.log; result "the log says why" $?
+qemu-img compare -q -f qcow2 -F raw /work/hybrid.qcow2 "$TWO"; result "the image is the disk, what is in no partition included" $?
+is "the source is as before" "$(hash "$TWO")" "$before"; rm -f /work/hybrid.qcow2
+
+section "a folder where an empty file takes all its size"
+blank "$LIT"; mkfs.vfat -F32 "$LIT" >/dev/null; mkdir -p /mnt/fat; mount "$LIT" /mnt/fat
+ui clone "cd /mnt/fat; bash $TOOL"; see "Select cloning type" 30; pick "Physical to Virtual" && see "Select SOURCE" && pick "$TWO " && see "Cloning Mode" 60 && pick "Smart Mode"
+see "Select a directory" && pick "Select this directory" && see "File Name" && line fat.qcow2
+see "takes all its size" 30; result "Smart Mode is refused there, before the work" $?; back; leave fat
+is "and nothing is left there" "$(ls -A /mnt/fat | wc -l)" 0; umount /mnt/fat; blank "$LIT"
+
+section "a source with a volume somebody has open"
+mixed_disk "$MIX" open; vgchange -qq -ay vgopen; udevadm settle
+clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$MIX " && see "Cloning Mode" 60 && pick "Full Mode"; see "Select a directory" && pick "Select this directory" && see "File Name" && line lv.qcow2 && see "Select format" && pick QCOW2 && see "Confirm Cloning" && yes
+for ((n = 0; n < 1500; n++)); do screen | grep -qE 'Success|Error|not completed|would change' && break; sleep 0.2; done
+screen | grep -q Success; result "a volume that is only active does not stop the copy" $?; keys Enter; leave lv-idle; rm -f /work/lv.qcow2
+sleep 900 < /dev/vgopen/data & holder=$!; sleep 1
+clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$MIX " && see "Cloning Mode" 60 && pick "Full Mode"; see "Select a directory" && pick "Select this directory" && see "File Name" && line lv.qcow2 && see "Select format" && pick QCOW2 && see "Confirm Cloning" && yes
+see "open by somebody" 30; result "one that somebody has open does" $?; back; [ ! -e /work/lv.qcow2 ] && [ ! -e /work/lv.qcow2.partial ]; result "and there is no image" $?; leave lv-open
+kill -0 $holder; result "who has it open is not killed" $?; kill $holder; vgchange -qq -an vgopen
 fi
