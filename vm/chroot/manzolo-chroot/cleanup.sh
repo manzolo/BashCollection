@@ -1,5 +1,6 @@
 cleanup() {
     local exit_code=$?
+    screen_close
     debug "Starting cleanup process"
 
     # Rimuovo file temporanei di lock/pid

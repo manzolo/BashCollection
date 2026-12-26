@@ -73,18 +73,6 @@ check_system_requirements() {
         fi
     fi
     
-    # Install dialog if needed for interactive mode
-    if [[ "$QUIET_MODE" == false ]] && ! command -v dialog &> /dev/null; then
-        log "Installing dialog package for interactive mode"
-        if command -v apt &> /dev/null; then
-            run_with_privileges apt update && run_with_privileges apt install -y dialog
-        elif command -v yum &> /dev/null; then
-            run_with_privileges yum install -y dialog
-        elif command -v pacman &> /dev/null; then
-            run_with_privileges pacman -S --noconfirm dialog
-        fi
-    fi
-    
     log "System requirements check completed"
 }
 

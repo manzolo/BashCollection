@@ -21,7 +21,7 @@ echo old-server > "$TMP/debian/etc/hostname"
 printf '# a comment /boot\nUUID=r1 / ext4 defaults 0 1\nUUID=b1 /boot ext4 defaults 0 2\nPARTUUID=pe1 /boot/efi vfat umask=0077 0 1\n' > "$TMP/debian/etc/fstab"
 printf "PRETTY_NAME='Fedora Linux 43'\n" > "$TMP/fedora/root/usr/lib/os-release"; ln -s ../usr/lib/os-release "$TMP/fedora/root/etc/os-release"
 printf 'PRETTY_NAME="Ubuntu 26.04"\n' > "$TMP/here/usr/lib/os-release"; ln -s /usr/lib/os-release "$TMP/here/etc/os-release"
-: > "$TMP/boot/vmlinuz-6.9.1"; : > "$TMP/boot/vmlinuz-6.12.3"
+: > "$TMP/data/DumpStack.log.tmp"; : > "$TMP/data/pagefile.sys"; : > "$TMP/boot/vmlinuz-6.9.1"; : > "$TMP/boot/vmlinuz-6.12.3"
 
 part() { # name parent type size fstype label parttype mountpoint uuid partuuid
     printf 'NAME="%s" PATH="/dev/%s" PKNAME="%s" TYPE="%s" SIZE="%s" FSTYPE="%s" LABEL="%s" PARTLABEL="" PARTTYPENAME="%s" MOUNTPOINT="%s" TRAN="%s" VENDOR="%s" MODEL="%s" UUID="%s" PARTUUID="%s"\n' \
@@ -52,54 +52,103 @@ part() { # name parent type size fstype label parttype mountpoint uuid partuuid
     part loop0 "" loop 60M squashfs "" "" /snap/x "" ""
 } > "$TMP/lsblk"
 
-run() { # CODE: with the functions of mchroot; "dialog" writes its menu and answers $ANSWER
+ask() { printf '%s\n' "$@" > "$TMP/answers"; echo 0 > "$TMP/count"; }
+look() { cp "$TMP/menu$1" "$TMP/menu"; }    # the menu the next checks are about
+ask
+
+run() { # CODE: with the functions of mchroot; ui_menu writes its menu and answers $ANSWER
     TMP="$TMP" MODULES="$MODULES" bash -c '
         set -euo pipefail
         QUIET_MODE=false DEBUG_MODE=false; ACTIVATED_VGS=()
         debug() { :; }; error() { echo "error: $*" >&2; }
-        source "$MODULES/inspect.sh"; source "$MODULES/device.sh"
+        source "$MODULES/screen.sh"; source "$MODULES/inspect.sh"; source "$MODULES/device.sh"
         lsblk() { cat "$TMP/lsblk"; }
         eval "real_$(declare -f look_inside)"
         look_inside() { if [ "$3" = / ]; then real_look_inside "$1" "$2" "$TMP/here"; else real_look_inside "$@"; fi; }
-        dialog() {
-            case " $* " in *" --menu "*) ;; *) return 0 ;; esac
-            { printf "default=%s\n" "$4"; shift 10; while [ $# -gt 0 ]; do printf "%s|%s\n" "$1" "$2"; shift 3; done; } > "$TMP/menu"
-            sed -n 1p "$TMP/answers" >&2; sed -i 1d "$TMP/answers"
+        # one file for each menu shown: menu1, menu2...
+        ui_menu() {
+            n=$(($(cat "$TMP/count") + 1)); echo $n > "$TMP/count"
+            printf "default=%s\n" "$3" > "$TMP/menu$n"; shift 3
+            while [ $# -gt 0 ]; do printf "%s|%s|%s\n" "$1" "$2" "$3" | tr "\t" " "; shift 3; done >> "$TMP/menu$n"
+            sed -n 1p "$TMP/answers"; sed -i 1d "$TMP/answers"
         }
         '"$1" 2>"$TMP/err"
 }
 
-echo "root"
-printf '[sda]\n/dev/sda3\n' > "$TMP/answers"
+echo "the systems"
+ask all /dev/sda3
 got=$(run 'select_device Root false')
-same "the name of a disk is not an answer, a partition is" "$got" /dev/sda3
-has "the disk has its name" '^\[sda\]\|--- Samsung SSD 850, 232\.9G, SATA ---$'
-has "an external one says so" '^\[sdb\]\|--- Maker Box, 1T, USB ---$'
-has "a system: its name, the PC, the label" '^/dev/sda3\|\* +200G ext4 +Debian GNU/Linux 13 \(trixie\) "old-server".* \[MY ROOT\]'
-has "a system in a btrfs subvolume" '^/dev/sdb3\|\* +100G btrfs Fedora Linux 43'
-has "Windows" '^/dev/sdb2\|  +500G ntfs +Windows, '
-has "an EFI partition, with what starts from it" '^/dev/sda1\|.*boot files \(EFI\): debian \[EFI\]'
-has "a /boot, with its newest kernel" '^/dev/sda2\|.*kernel 6\.12\.3'
-has "data, by the first names" '^/dev/sdb4\|.*Foto, Musica'
-has "an encrypted one" '^/dev/sdb5\|.*encrypted \(LUKS\)'
-has "one that is open, by what is in it" '^/dev/opened\|.*Foto, Musica.*\[SECRET\]'
+same "every partition is one entry further" "$got" /dev/sda3
+look 1
+has "a system by its name and that of the PC, and where it is" '^/dev/sda3\|Debian GNU/Linux 13 \(trixie\) "old-server" +sda3, 200G\|'
+has "the details in the line at the bottom" '\|/dev/sda3, ext4, "MY ROOT", .*used, .*on Samsung SSD 850, 232\.9G, SATA$'
+has "a system in a btrfs subvolume" '^/dev/sdb3\|Fedora Linux 43 '
+has "an encrypted one" '^/dev/sdb5\|Encrypted \(LUKS\)'
+has "LVM" '^/dev/sdb7\|LVM volumes'
+hasnt "nothing else: no Windows, data, boot files, nor the system in use" 'sdb2|sdb4|sda1|sda2|nvme|md0'
+has "the first one is proposed" '^default=/dev/sda3$'
+
+echo "every partition"
+look 2
+has "the disk has its name, and is not an answer" '^\|Samsung SSD 850, 232\.9G, SATA\|'
+has "an external one says so" '^\|Maker Box, 1T, USB\|'
+has "Windows" '^/dev/sdb2\| +sdb2 +500G +Windows\|'
+has "an EFI partition, with what starts from it" '^/dev/sda1\|.*EFI boot files: debian\|'
+has "a /boot, with its newest kernel" '^/dev/sda2\|.*/boot, kernel 6\.12\.3\|'
+has "data, by its folders" '^/dev/sdb4\|.*  Foto, Musica\|'
+hasnt "not by the files of the system" 'DumpStack|pagefile'
+has "one that is open, by what is in it" '^/dev/opened\|.*SECRET: Foto, Musica\|'
 hasnt "and not a second time as encrypted" '^/dev/sdb6'
-has "LVM" '^/dev/sdb7\|.*LVM volumes, not active'
 same "a RAID is there once" "$(grep -c '^/dev/md0' "$TMP/menu")" 1
-has "the system in use" '^/dev/nvme0n1p1\|  .*THIS PC, running now'
+has "the system in use" '^/dev/nvme0n1p1\|.*This PC, running now: '
 hasnt "no swap, reserved partition, zram, snap" 'sda4|sdb1\||zram|loop0'
-has "the first Linux that is not this one is proposed" '^default=\[sda\]$'
-echo /dev/sda3 > "$TMP/answers"; run 'select_device Root false' > /dev/null
-has "(before any answer)" '^default=/dev/sda3$'
 
 echo "what the fstab says"
 same "its /boot" "$(run 'fstab_partition /dev/sda3 boot')" /dev/sda2
 same "its EFI partition" "$(run 'fstab_partition /dev/sda3 efi')" /dev/sda1
 same "nothing for a system with no /boot" "$(run 'fstab_partition /dev/sdb3 boot || echo none')" none
-echo None > "$TMP/answers"
+ask None
 same "skip" "$(run 'select_device EFI true /dev/sda1 || echo skipped')" skipped
-hasnt "only FAT for the EFI partition" 'ext4|ntfs|btrfs'
-has "and the one of the system is proposed" '^default=/dev/sda1$'
+look 1
+has "the EFI partition of the system is proposed" '^default=/dev/sda1$'
+hasnt "and nothing that is not one" 'sda2|sda3|sdb'
+
+echo "a closed disk before the systems"
+sed 's#^\(NAME="sda1".*\)FSTYPE="vfat"#\1FSTYPE="LVM2_member"#' "$TMP/lsblk" > "$TMP/lsblk2"; mv "$TMP/lsblk2" "$TMP/lsblk"
+ask /dev/sda1; run 'select_device Root false' > /dev/null; look 1
+has "it is the first of the list" '^/dev/sda1\|LVM'
+has "but the system is proposed" '^default=/dev/sda3$'
+
+echo "no system on the disks"
+sed -i -E '/sda1|sda3|sdb3|sdb5|sdb7/d' "$TMP/lsblk"
+ask /dev/sdb4
+same "every partition at once" "$(run 'select_device Root false')" /dev/sdb4
+
+echo "the keys"
+if command -v tmux >/dev/null; then
+    cat > "$TMP/keys.sh" <<'END'
+source "$MODULES/menu.sh"
+ui_menu Disks help "" "" "Disk 1" "" a1 "first" "" a2 "second" "" "" "" "" "" "Disk 2" "" b1 "third" "" > "$TMP/answer" || echo left > "$TMP/answer"
+END
+    keys() { # KEYS...: what the menu answers to them
+        rm -f "$TMP/answer"
+        tmux -L "mch$$" -f /dev/null new-session -d -x 90 -y 30 "TMP='$TMP' MODULES='$MODULES' bash '$TMP/keys.sh'"
+        sleep 0.6
+        local key
+        for key in "$@"; do tmux -L "mch$$" send-keys "$key"; sleep 0.2; done
+        sleep 0.4
+        tmux -L "mch$$" kill-server 2>/dev/null || true
+        cat "$TMP/answer" 2>/dev/null || echo nothing
+    }
+    same "Enter: the first that is not a title" "$(keys Enter)" a1
+    same "down goes past a title" "$(keys Down Down Enter)" b1
+    same "and up" "$(keys End Up Enter)" a2
+    same "it stops at the ends" "$(keys Up Up Down Enter)" a2
+    same "Home, End" "$(keys End Home Enter)" a1
+    same "Esc" "$(keys Escape)" left
+else
+    echo "  tmux is not here: not tried"
+fi
 
 echo "commands run as root"
 cat > "$TMP/id.sh" <<'S'

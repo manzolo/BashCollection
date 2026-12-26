@@ -19,10 +19,11 @@ Advanced interactive chroot tool for accessing and working inside physical disks
 - **Multiple Partitions**: Support for separate /boot, /boot/efi, and / partitions
 - **GPT and MBR**: Works with both partition table types
 
-- **What is on each partition**: the menu groups the partitions by disk (maker, model, size) and says what
-  they hold: the Linux installed there with the name of the PC and when it was last used, Windows, EFI boot
-  files, a /boot, data. They are looked at read-only, without replaying the journal. The `/boot` and EFI
-  partitions that the chosen system has in its `fstab` are proposed
+- **The systems first**: the menu shows the Linux installed on the disks, with the name of the PC, and the
+  encrypted or LVM ones; the details (last used, space, label, disk) are in the line at the bottom. One entry
+  further is every partition, disk by disk: Windows, EFI boot files, a /boot, data. They are looked at
+  read-only, without replaying the journal
+- **Its own /boot and EFI partition**: those that the chosen system has in its `fstab` are proposed
 
 ### Chroot Environment
 - **Automatic Bind Mounting**: Properly mounts /dev, /proc, /sys, /dev/pts
@@ -32,7 +33,7 @@ Advanced interactive chroot tool for accessing and working inside physical disks
 - **Environment Preservation**: Optional environment variable preservation
 
 ### User Experience
-- **Interactive Dialog Interface**: User-friendly TUI with dialog
+- **Interactive Dialog Interface**: menus with the keyboard, drawn by mchroot itself
 - **Quiet Mode**: Non-interactive mode for scripting
 - **Configuration Files**: Save frequently used configurations
 - **Automatic Cleanup**: Proper unmounting and cleanup on exit
@@ -66,7 +67,7 @@ sudo mchroot -v /path/to/disk.qcow2
 # Use a configuration file
 sudo mchroot -c /path/to/config.conf
 
-# Quiet mode (no dialog)
+# Quiet mode (no menus)
 sudo mchroot -q
 
 # Debug mode
@@ -162,7 +163,6 @@ sudo mchroot
 
 ### Required
 - bash >= 4.0
-- dialog (interactive TUI)
 - qemu-utils (qemu-nbd for virtual disk support)
 - util-linux (mount, umount, etc.)
 - Root/sudo privileges
@@ -179,10 +179,10 @@ sudo mchroot
 
 ```bash
 # Ubuntu/Debian
-sudo apt install dialog qemu-utils util-linux cryptsetup lvm2 kpartx x11-xserver-utils
+sudo apt install qemu-utils util-linux cryptsetup lvm2 kpartx x11-xserver-utils
 
 # Fedora/RHEL
-sudo dnf install dialog qemu-img util-linux cryptsetup lvm2 kpartx xorg-x11-server-utils
+sudo dnf install qemu-img util-linux cryptsetup lvm2 kpartx xorg-x11-server-utils
 ```
 
 ## How It Works
@@ -223,7 +223,9 @@ chroot/
     ├── device.sh              # Device detection and handling
     ├── gui.sh                 # X11/GUI support
     ├── help.sh                # Help text
-    ├── interactive_mode.sh    # Dialog TUI interface
+    ├── interactive_mode.sh    # The questions
+    ├── menu.sh                # How the menus are drawn
+    ├── screen.sh              # Their screen, and leaving it
     ├── log.sh                 # Logging functions
     ├── mount.sh               # Mounting operations
     ├── nbd.sh                 # NBD device management
@@ -457,7 +459,7 @@ systemctl start service_name  # Won't work (no systemd in chroot)
 | NBD mounting | Manual | ✅ Automatic |
 | Bind mounts | Manual | ✅ Automatic |
 | GUI/X11 support | Manual | ✅ One-click |
-| Interactive interface | ❌ | ✅ Dialog TUI |
+| Interactive interface | ❌ | ✅ menus |
 | Automatic cleanup | ❌ | ✅ Trap-based |
 | Multi-partition | Manual | ✅ Interactive |
 

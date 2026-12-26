@@ -6,7 +6,7 @@ Usage: sudo mchroot [OPTIONS]
 
 Options:
     -c, --config FILE    Use configuration file
-    -q, --quiet          Quiet mode (no interactive dialogs)
+    -q, --quiet          Quiet mode (no menus)
     -d, --debug          Enable debug mode
     -v, --virtual FILE   Direct virtual image mode
     -V, --version        Show the version

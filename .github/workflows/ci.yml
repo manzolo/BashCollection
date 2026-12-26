@@ -151,7 +151,9 @@ jobs:
         run: bash tests/root-required/test.sh
 
       - name: mchroot says what is on each partition
-        run: bash tests/manzolo-chroot/device-menu-test.sh
+        run: |
+          command -v tmux || { sudo apt-get update -q; sudo apt-get install -y -q tmux; }    # for the keys of the menus
+          bash tests/manzolo-chroot/device-menu-test.sh
 
       - name: vm-create-disk gives qemu-img the name of the disk as it is
         run: bash tests/vm-create-disk/name-test.sh

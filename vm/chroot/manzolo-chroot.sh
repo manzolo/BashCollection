@@ -1,10 +1,10 @@
 #!/bin/bash
 # PKG_NAME: manzolo-chroot
-# PKG_VERSION: 3.1.0
+# PKG_VERSION: 3.2.0
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
-# PKG_DEPENDS: bash (>= 4.0), dialog, qemu-utils, util-linux
+# PKG_DEPENDS: bash (>= 4.0), qemu-utils, util-linux
 # PKG_RECOMMENDS: cryptsetup, lvm2, kpartx
 # PKG_SUGGESTS: xhost
 # PKG_MAINTAINER: Manzolo <manzolo@libero.it>
@@ -27,7 +27,7 @@
 # Usage: sudo mchroot [OPTIONS]
 # Options:
 #   -c, --config FILE    Use configuration file
-#   -q, --quiet          Quiet mode (no dialog)
+#   -q, --quiet          Quiet mode (no menus)
 #   -d, --debug          Debug mode
 #   -v, --virtual FILE   Direct virtual image mode
 #   -V, --version        Show the version
@@ -185,8 +185,8 @@ main() {
             error "Interactive mode failed"
             exit 1
         fi
-        # dialog leaves its last box on screen: without this the log is printed over it
-        clear
+        # before the log, which would be printed over the last menu
+        screen_close
     fi
     
     # Validate we have what we need

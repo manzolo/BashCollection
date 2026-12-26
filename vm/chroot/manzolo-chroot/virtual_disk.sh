@@ -166,17 +166,17 @@ select_image_file() {
         local menu_items=()
 
         if [[ "$current_dir" != "/" ]]; then
-            menu_items+=(".." "Go to parent directory")
+            menu_items+=(".." "../" "")
         fi
 
         # Find directories and image files
         while IFS= read -r -d '' item; do
             local name=$(basename "$item")
             if [[ -d "$item" ]]; then
-                menu_items+=("📁 $name" "Directory")
+                menu_items+=("$name" "$name/" "")
             elif [[ "$name" == *.vhd || "$name" == *.vtoy || "$name" == *.qcow2 || \
                     "$name" == *.img || "$name" == *.raw || "$name" == *.vmdk ]]; then
-                menu_items+=("💾 $name" "Disk image")
+                menu_items+=("$name" "$name"$'\t'"$(du -h --apparent-size "$item" 2>/dev/null | cut -f1)" "")
             fi
         done < <(find "$current_dir" -maxdepth 1 \( -type d -o -type f \) \
                  -not -path "$current_dir" \
@@ -188,11 +188,9 @@ select_image_file() {
             return 1
         fi
 
-        selected=$(dialog --title "Select image file or directory" \
-                         --menu "Current: $current_dir" 20 60 12 \
-                         "${menu_items[@]}" 2>&1 >/dev/tty) || return 1
+        selected=$(ui_menu "Virtual disk" "$current_dir" "" "${menu_items[@]}") || return 1
 
-        local raw_name=$(echo "$selected" | sed 's/^[📁💾] //')
+        local raw_name=$selected
 
         if [[ "$selected" == ".." ]]; then
             current_dir=$(dirname "$current_dir")

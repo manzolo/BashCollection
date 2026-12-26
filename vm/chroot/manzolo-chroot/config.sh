@@ -13,7 +13,11 @@ load_config() {
             exit 1
         fi
     elif [[ -f "$CONFIG_FILE" ]] && [[ "$QUIET_MODE" == false ]]; then
-        if command -v dialog &> /dev/null && dialog --title "Configuration" --yesno "Found config file. Load it?" 8 40; then
+        local use=false
+        screen_open
+        ! ui_yes "Configuration" "There is a configuration file. Use it?" yes "$CONFIG_FILE" || use=true
+        screen_close
+        if [[ "$use" == true ]]; then
             debug "Loading default configuration file"
             source "$CONFIG_FILE"
             
