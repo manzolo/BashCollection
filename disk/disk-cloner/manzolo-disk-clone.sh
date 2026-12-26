@@ -1,11 +1,11 @@
 #!/bin/bash
 # PKG_NAME: manzolo-disk-clone
-# PKG_VERSION: 2.5.13
+# PKG_VERSION: 2.6.0
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
 # PKG_DEPENDS: bash (>= 4.0), dialog, partclone, qemu-utils, parted, gdisk, pv
-# PKG_RECOMMENDS: cryptsetup, lvm2
+# PKG_RECOMMENDS: cryptsetup, lvm2, manzolo-dialog
 # PKG_SUGGESTS: pv
 # PKG_MAINTAINER: Manzolo <manzolo@libero.it>
 # PKG_DESCRIPTION: Clone disks between physical and virtual formats
@@ -39,6 +39,9 @@ DRY_RUN=false
 TEMP_PREFIX="/tmp/manzolo_clone_$$"
 
 SCRIPT_DIR=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+
+# The menus in the style of the Manzolo tools, when manzolo-dialog is installed
+eval "$(manzolo-dialog --functions 2>/dev/null || true)"
 readonly SCRIPT_DIR
 SCRIPT_VERSION=$(grep '^# PKG_VERSION:' "${BASH_SOURCE[0]}" | awk '{print $3}') || true
 readonly SCRIPT_VERSION

@@ -15,6 +15,9 @@
 mchroot:
   cmd: ["--help"]
 
+manzolo-dialog:
+  cmd: ["--help"]
+
 mcleaner:
   cmd: ["--help"]
 

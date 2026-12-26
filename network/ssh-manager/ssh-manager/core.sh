@@ -485,7 +485,7 @@ select_server_fzf() {
 
     clear >/dev/tty
     local selected
-    selected=$(echo "$fzf_input" | fzf \
+    selected=$(echo "$fzf_input" | fzf --color='bg+:236,fg+:215:bold,hl:215,hl+:215,pointer:215,marker:215,prompt:215,header:246,info:246,border:240' \
         --delimiter=$'\t' \
         --with-nth=2,3,4 \
         --nth=2,3,4 \

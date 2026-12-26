@@ -150,6 +150,11 @@ jobs:
       - name: a tool that needs root says so, with the command to run
         run: bash tests/root-required/test.sh
 
+      - name: manzolo-dialog answers as dialog and whiptail do
+        run: |
+          sudo apt-get update -q; sudo apt-get install -y -q tmux dialog whiptail
+          bash tests/manzolo-dialog/test.sh
+
       - name: mchroot says what is on each partition
         run: |
           command -v tmux || { sudo apt-get update -q; sudo apt-get install -y -q tmux; }    # for the keys of the menus

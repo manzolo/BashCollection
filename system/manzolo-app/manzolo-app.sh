@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: manzolo-app
-# PKG_VERSION: 2.1.2
+# PKG_VERSION: 2.1.3
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all

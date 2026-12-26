@@ -1,11 +1,11 @@
 #!/bin/bash
 # PKG_NAME: vm-disk-manager
-# PKG_VERSION: 4.0.7
+# PKG_VERSION: 4.1.0
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
 # PKG_DEPENDS: bash (>= 4.0), qemu-utils, whiptail, gdisk, parted
-# PKG_RECOMMENDS: qemu-system-x86, gparted, libguestfs-tools
+# PKG_RECOMMENDS: qemu-system-x86, gparted, libguestfs-tools, manzolo-dialog
 # PKG_MAINTAINER: Manzolo <manzolo@libero.it>
 # PKG_DESCRIPTION: Comprehensive virtual disk management tool with TUI
 # PKG_LONG_DESCRIPTION: Advanced tool for managing QEMU/KVM virtual disk images
@@ -31,6 +31,9 @@
 # Determine the directory where the script is located (resolving symlinks)
 SCRIPT_PATH="$(readlink -f "$0")"
 SCRIPT_DIR="$(dirname "$SCRIPT_PATH")"
+
+# The menus in the style of the Manzolo tools, when manzolo-dialog is installed
+eval "$(manzolo-dialog --functions 2>/dev/null || true)"
 
 # These two answer without root
 case "${1:-}" in

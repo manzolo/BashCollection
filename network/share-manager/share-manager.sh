@@ -1,12 +1,12 @@
 #!/bin/bash
 
 # PKG_NAME: share-manager
-# PKG_VERSION: 1.0.13
+# PKG_VERSION: 1.1.0
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
 # PKG_DEPENDS: bash (>= 4.0), coreutils, util-linux, cifs-utils
-# PKG_RECOMMENDS: nfs-common, sshfs, dialog
+# PKG_RECOMMENDS: nfs-common, sshfs, dialog, manzolo-dialog
 # PKG_MAINTAINER: Manzolo <manzolo@libero.it>
 # PKG_DESCRIPTION: Manage CIFS/NFS/SSHFS shares with an interactive dialog TUI
 # PKG_HOMEPAGE: https://github.com/manzolo/BashCollection
@@ -14,7 +14,10 @@
 # readlink: the installer links this file into /usr/local/bin, and the modules live
 # next to the real file, not next to the link
 SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
-SCRIPT_VERSION="1.0.13"
+
+# The menus in the style of the Manzolo tools, when manzolo-dialog is installed
+eval "$(manzolo-dialog --functions 2>/dev/null || true)"
+SCRIPT_VERSION="1.1.0"
 
 # Colors — used by sourced modules in share-manager/*.sh
 # shellcheck disable=SC2034

@@ -1,11 +1,11 @@
 #!/bin/bash
 # PKG_NAME: usb-boot-test
-# PKG_VERSION: 2.7.2
+# PKG_VERSION: 2.8.0
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
 # PKG_DEPENDS: bash (>= 4.0), qemu-system-x86, whiptail, jq, util-linux
-# PKG_RECOMMENDS: ovmf, qemu-utils, socat
+# PKG_RECOMMENDS: ovmf, qemu-utils, socat, manzolo-dialog
 # PKG_PROVIDES: ventoy-usb-test
 # PKG_REPLACES: ventoy-usb-test
 # PKG_CONFLICTS: ventoy-usb-test
@@ -72,6 +72,9 @@ readonly COMMAND="usb-boot-test"
 SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
 readonly SCRIPT_PATH
 SCRIPT_DIR="$(dirname "$SCRIPT_PATH")"
+
+# The menus in the style of the Manzolo tools, when manzolo-dialog is installed
+eval "$(manzolo-dialog --functions 2>/dev/null || true)"
 readonly SCRIPT_DIR
 
 # Runtime state: per-run OVMF VARS copy, monitor socket and log files.

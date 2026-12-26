@@ -124,6 +124,7 @@ every tool lives under one of these seven domains:
 - `cleaner/manzolo-cleaner.sh`, `systemd/systemd-manager.sh`, `server-monitor/`, `system-tools/mprocmon.sh`
 - `ufw/mfirewall.sh`, `nvidia/nvidia-manager.sh` (menu, plus sub-commands without dialogs: `install-driver`, `install-toolkit`…), `gnome/`
 - `manzolo-app/`: the panel (fzf) that installs and removes the tools of this collection and third-party software through recipes (`manzolo-app/recipes/*.sh`: a `RECIPE_*` header and `recipe_check`/`install`/`verify`/`uninstall`; every command through `run`, so `--dry-run` is the preview). The NVIDIA recipes call `nvidia-manager`. Recipe format and tests: `system/manzolo-app/README.md`; after changing a recipe run `tests/manzolo-app/test.sh` (`UPDATE_EXPECTED=1` rewrites `expected/`)
+- `manzolo-dialog/`: the look of the menus. A tool gets it with one line after `SCRIPT_DIR` (`eval "$(manzolo-dialog --functions 2>/dev/null || true)"`) and `manzolo-dialog` in `PKG_RECOMMENDS`: without the package it keeps `dialog`/`whiptail`. After a change run `tests/manzolo-dialog/test.sh`, which compares status and answers with the real programs
 
 **`network/`** — Networking and network services:
 - `network-viewer.sh`, `dns/`, `ssh-manager/`, `share-manager/` (Samba), `wordpress/`

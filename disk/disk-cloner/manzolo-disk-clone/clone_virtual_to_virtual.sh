@@ -161,7 +161,7 @@ clone_virtual_to_virtual() {
         log "✅ DRY RUN - Virtual to virtual cloning simulation completed!"
         
         dialog --title "✅ Dry Run Success" \
-            --msgbox "DRY RUN simulation completed!\n\nWould have cloned:\nSource: $(basename \"$source_file\") ($src_format)\nDestination: $(basename \"$dest_file\") ($dest_format)" 12 70
+            --msgbox "DRY RUN simulation completed!\n\nWould have cloned:\nSource: $(basename "$source_file") ($src_format)\nDestination: $(basename "$dest_file") ($dest_format)" 12 70
         return 0
     else
         run_log "set -o pipefail; $convert_cmd -O '$dest_format' '$source_file' '$dest_file'"
@@ -180,7 +180,7 @@ clone_virtual_to_virtual() {
             local saved=$(echo "scale=2; $src_gb - $dst_gb" | bc)
             
             dialog --title "✅ Success" \
-                --msgbox "Cloning completed!\n\nSource: $(basename \"$source_file\") ($src_gb GB)\nDestination: $(basename \"$dest_file\") ($dst_gb GB)\n\nSpace saved: $saved GB" 12 70
+                --msgbox "Cloning completed!\n\nSource: $(basename "$source_file") ($src_gb GB)\nDestination: $(basename "$dest_file") ($dst_gb GB)\n\nSpace saved: $saved GB" 12 70
             return 0
         else
             dialog --title "❌ Error" --msgbox "Error during cloning!" 8 50

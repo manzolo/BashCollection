@@ -1,11 +1,11 @@
 #!/bin/bash
 # PKG_NAME: ssh-manager
-# PKG_VERSION: 2.8.3
+# PKG_VERSION: 2.9.0
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
 # PKG_DEPENDS: bash (>= 4.0), openssh-client, jq
-# PKG_RECOMMENDS: sshpass, autossh, fzf
+# PKG_RECOMMENDS: sshpass, autossh, fzf, manzolo-dialog
 # PKG_MAINTAINER: Manzolo <manzolo@libero.it>
 # PKG_DESCRIPTION: Enhanced SSH connection manager with profiles and automation
 # PKG_LONG_DESCRIPTION: Comprehensive SSH management tool for managing
@@ -31,6 +31,9 @@
 # next to the real file, not next to the link
 SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 
+# The menus in the style of the Manzolo tools, when manzolo-dialog is installed
+eval "$(manzolo-dialog --functions 2>/dev/null || true)"
+
 # Configuration
 CONFIG_DIR="$HOME/.config/manzolo/ssh-manager"
 # shellcheck disable=SC2034
@@ -38,7 +41,7 @@ export CONFIG_FILE="$CONFIG_DIR/config.json"
 # shellcheck disable=SC2034
 export LOG_FILE="$CONFIG_DIR/ssh-manager.log"
 # shellcheck disable=SC2034
-export VERSION="2.8.3"
+export VERSION="2.9.0"
 
 # Source all modules
 for module in "$SCRIPT_DIR/ssh-manager/"*.sh; do
@@ -158,7 +161,7 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
                         _fzf_list=$(jq -r '.servers | to_entries[] |
                             "\(.key)\t\(.value.name)\t\(.value.user)@\(.value.host):\(.value.port // 22)\t\(.value.description // "")"' \
                             "$CONFIG_FILE")
-                        _selected=$(echo "$_fzf_list" | fzf \
+                        _selected=$(echo "$_fzf_list" | fzf --color='bg+:236,fg+:215:bold,hl:215,hl+:215,pointer:215,marker:215,prompt:215,header:246,info:246,border:240' \
                             --delimiter=$'\t' \
                             --with-nth=2,3,4 \
                             --query="$1" \

@@ -122,6 +122,7 @@ each tool lives under one of seven domain directories.
 - **systemd-manager**, **server-monitor**, **manzolo-process-monitor (mprocmon)**
 - **manzolo-firewall (mfirewall)** (UFW), **nvidia-manager**, **gnome-backup**
 - **manzolo-app**: Panel (fzf) to install and remove the tools of this collection and my favourite software through versioned recipes — Docker, libvirt, Multipass, NVIDIA driver and container toolkit ([README](system/manzolo-app/README.md))
+- **manzolo-dialog**: The menus of these tools: takes the command lines of `dialog` and `whiptail` and draws them in one modern style, on a screen of their own ([README](system/manzolo-dialog/README.md))
 
 ### [network/](network/) — Networking & services
 - **network-viewer**, **dns-info**, **ssh-manager**

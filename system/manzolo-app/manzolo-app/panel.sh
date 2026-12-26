@@ -32,7 +32,7 @@ panel_count() {
 # stdin: "key<TAB>text" lines. Prints the key chosen; returns 1 on Esc.
 panel_pick() {
     local prompt="$1" header="$2" out
-    out="$(fzf --ansi --no-multi --delimiter=$'\t' --with-nth=2 --layout=reverse \
+    out="$(fzf --color='bg+:236,fg+:215:bold,hl:215,hl+:215,pointer:215,marker:215,prompt:215,header:246,info:246,border:240' --ansi --no-multi --delimiter=$'\t' --with-nth=2 --layout=reverse \
         --height=100% --prompt="$prompt" --header="$header")" || return 1
     [ -n "$out" ] || return 1
     printf '%s' "${out%%$'\t'*}"
@@ -82,7 +82,7 @@ panel_items() {
         [ "${#ver}" -gt 18 ] && ver="${ver:0:17}…"
         printf '%s\t%s %-24s %s%-18s%s %s%s\n' "$id" "$icon" "$name" "$C_DIM" "$ver" "$C_NC" "$desc" "$tail"
     done <<< "$PANEL_ITEMS" |
-        fzf --ansi --multi --delimiter=$'\t' --with-nth=2 --layout=reverse --height=100% \
+        fzf --color='bg+:236,fg+:215:bold,hl:215,hl+:215,pointer:215,marker:215,prompt:215,header:246,info:246,border:240' --ansi --multi --delimiter=$'\t' --with-nth=2 --layout=reverse --height=100% \
             --prompt="$title > " \
             --header="Enter: install ○ / update ↑ / uninstall ✓ · Tab: select more · Esc: back" \
             --preview="$(printf '%q' "$SELF") show {1}" --preview-window=right:50%:wrap |
