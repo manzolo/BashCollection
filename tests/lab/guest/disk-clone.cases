@@ -1,0 +1,184 @@
+want() { [ -z "${ONLY:-}" ] || [[ " $ONLY " == *" $1 "* ]]; }
+
+if want simple; then
+section "disk to disk, simple: a Debian that starts"
+before=$(hash "$DEB")
+p2p DESTROY "(Simple)" "$DEB" "$OUT" simple; grep -q Success "$SCREENS/simple.txt"; result "it says it is done" $?
+keys Enter; leave simple
+is "the target is the source, every byte" "$(hash "$OUT" "$(blockdev --getsize64 "$DEB")")" "$before"
+is "the source is as before" "$(hash "$DEB")" "$before"
+boots "the simple clone" "$OUT" bios; boots "the simple clone" "$OUT" uefi
+fi
+
+if want uuid; then
+section "disk to disk, identifiers kept: a Debian that starts, on a larger disk"
+blank "$OUT"
+uuid_clone uuid "$DEB" "$OUT"; grep -q "All UUIDs successfully" "$SCREENS/uuid.txt"; result "it says it is done" $?
+keys Enter; leave uuid; settle "$OUT"
+same_partitions uuid "$DEB" "$OUT"
+boots "the clone with identifiers" "$OUT" bios; boots "the clone with identifiers" "$OUT" uefi
+fi
+
+if want mixed; then
+section "disk to disk, identifiers kept: every filesystem, sizes that are not round"
+mixed_disk "$MIX" one; before=$(hash "$MIX"); blank "$TWO"
+uuid_clone mixed "$MIX" "$TWO"; grep -q "All UUIDs successfully" "$SCREENS/mixed.txt"; result "it says it is done" $?
+keys Enter; leave mixed; settle "$TWO"
+is "the source is as before" "$(hash "$MIX")" "$before"
+same_partitions mixed "$MIX" "$TWO"
+is "swap: label" "$(blkid -p -o value -s LABEL "$(part "$TWO" 7)")" myswap
+echo -n secret | cryptsetup open --test-passphrase "$(part "$TWO" 8)" -; result "LUKS: the password opens the clone" $?
+m=$(mktemp -d); mount -o ro,subvol=@home "$(part "$TWO" 6)" "$m" 2>/dev/null && is "btrfs: a subvolume by name" "$(tail -n 1 "$m/h")" 5000 || bad "btrfs: the subvolume @home does not mount"
+umount "$m" 2>/dev/null; rmdir "$m"
+fi
+
+if want nvme; then
+section "disk to disk, identifiers kept: NVMe, and a target in use"
+mixed_disk "$NVA" nv; blank "$NVB"; sgdisk -n1:0:+100M "$NVB" >/dev/null; settle "$NVB"; mkfs.ext4 -q "$(part "$NVB" 1)"
+m=$(mktemp -d); mount "$(part "$NVB" 1)" "$m"
+uuid_clone nvme "$NVA" "$NVB"; grep -q "All UUIDs successfully" "$SCREENS/nvme.txt"; result "it says it is done" $? "$(grep -E 'rror|rong|not ' "$SCREENS/nvme.txt" | head -2 | tr -s ' ')"
+keys Enter; leave nvme; settle "$NVB"
+! mountpoint -q "$m"; result "the mounted target was unmounted first" $?; umount "$m" 2>/dev/null
+same_partitions nvme "$NVA" "$NVB"
+fi
+
+mbr_disk() {
+    blank "$1"
+    printf 'label: dos\nlabel-id: 0x1234abcd\n start=2048, size=102401, type=c, bootable\n start=106496, size=204803, type=83\n start=313344, type=5\n start=315392, size=102403, type=83\n start=421888, size=61443, type=82\n' | sfdisk -q "$1"; settle "$1"
+    mkfs.vfat -F32 "$(part "$1" 1)" >/dev/null; mkfs.ext4 -q "$(part "$1" 2)"; mkfs.ext4 -q "$(part "$1" 5)"; mkswap "$(part "$1" 6)" >/dev/null
+    local m n; m=$(mktemp -d); for n in 1 2 5; do mount "$(part "$1" $n)" "$m"; seq $n 200000 > "$m/file$n"; umount "$m"; done; rmdir "$m"
+    printf 'BOOT CODE' | dd of="$1" conv=notrunc status=none
+    head -c 60000 /src/README.md | dd of="$1" bs=512 seek=1 conv=notrunc status=none; settle "$1"    # where GRUB puts itself
+}
+if want mbr; then
+section "disk to disk, identifiers kept: MBR with logical partitions"
+mbr_disk "$MIX"; blank "$TWO"
+uuid_clone mbr "$MIX" "$TWO"; grep -q "All UUIDs successfully" "$SCREENS/mbr.txt"; result "it says it is done" $?
+keys Enter; leave mbr; settle "$TWO"
+is "the table" "$(sfdisk -d "$TWO" | sed "s#$TWO#X#g")" "$(sfdisk -d "$MIX" | sed "s#$MIX#X#g")"
+for n in 1 2 5; do is "partition $n, files" "$(contents_of "$(part "$TWO" $n)")" "$(contents_of "$(part "$MIX" $n)")"; done
+is "boot code" "$(hash "$TWO" 440)" "$(hash "$MIX" 440)"
+is "what GRUB keeps after the table" "$(dd if="$TWO" bs=512 skip=1 count=2047 status=none | sha1sum)" "$(dd if="$MIX" bs=512 skip=1 count=2047 status=none | sha1sum)"
+section "disk to image, from the MBR disk"
+for mode in full optimized; do
+    clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$MIX " && see "Cloning Mode" 60
+    [ $mode = full ] && pick "Full Mode" || pick "Smart Mode"
+    see "Select a directory" && pick "Select this directory" && see "File Name" && line "mbr-$mode.qcow2" && see "Select format" && pick "QCOW2"
+    see "Confirm Cloning" && yes
+    for ((n = 0; n < 600; n++)); do screen | grep -qE 'Success|Error|not completed' && break; sleep 0.2; done; screen > "$SCREENS/mbr-$mode.txt"
+    grep -q Success "$SCREENS/mbr-$mode.txt"; result "$mode: it says it is done" $?; keys Enter; leave "$mode"
+    same_image "mbr $mode" /work/mbr-$mode.qcow2 qcow2 "$MIX"; rm -f /work/mbr-$mode.qcow2
+done
+fi
+
+if want refuse; then
+section "what must not be done"
+mixed_disk "$MIX" one; blank "$TWO"; before=$(hash "$MIX"); two=$(hash "$TWO"); lit=$(hash "$LIT")
+sys=$(lsblk -nro PKNAME "$(findmnt -no SOURCE /)"); sys=/dev/$sys
+clone; to_disks "(Simple)" "$MIX" "$sys"; see "running system"; result "the system disk is refused as a target" $?
+keys Enter; see "not completed" && keys Enter; leave system
+clone; to_disks "(Simple)" "$MIX" "$LIT"; see "too small"; result "a target too small is refused (simple)" $?; keys Enter; see "not completed" && keys Enter; leave small
+clone; to_disks "UUID Pres" "$MIX" "$LIT"; see "too small"; result "a target too small is refused (identifiers)" $?; keys Enter; see "not completed" && keys Enter; leave small-uuid
+is "the small disk was not written" "$(hash "$LIT")" "$lit"
+clone; to_disks "(Simple)" "$MIX" "$TWO"; see "ontinue?" && yes; see "type exactly" && line destroy; see "Cancelled"; result "the wrong word cancels (simple)" $?; keys Enter; see "not completed" && keys Enter; leave word
+clone; to_disks "UUID Pres" "$MIX" "$TWO"; see "WITH UUID" && yes; see "type exactly" && line clone; see "Cancelled"; result "the wrong word cancels (identifiers)" $?; keys Enter; see "not completed" && keys Enter; leave word-uuid
+clone; to_disks "(Simple)" "$MIX" "$TWO"; see "ontinue?" && no; see "not completed" && keys Enter; leave no
+is "a cancelled clone writes nothing" "$(hash "$TWO")" "$two"
+mkswap "$TWO" >/dev/null; swapon "$TWO"
+clone; pick "(Simple)" && see SOURCE && pick "$MIX " && see DESTINATION && pick "$TWO "; see "running system"; result "active swap is refused" $?; keys Enter; see "not completed" && keys Enter; leave swap
+swapoff "$TWO"; wipefs -qa "$TWO"
+vgchange -qq -ay vgone; blank "$TWO"; two=$(hash "$TWO")
+clone; to_disks "UUID Pres" "$TWO" "$MIX"; for ((n = 0; n < 50; n++)); do screen | grep -qE 'Error|in use|not completed|WITH UUID' && break; sleep 0.2; done
+screen | grep -q "WITH UUID"; [ $? = 1 ]; result "a source with no partitions is refused" $?; keys Enter; sleep 1; screen | grep -q "not completed" && keys Enter; leave empty
+clone; to_disks "(Simple)" "$TWO" "$MIX"; see "ontinue?" && yes; see "type exactly" && line DESTROY; see "still in use" 20; result "a target with an active LVM is refused" $?; keys Enter; see "not completed" && keys Enter; leave lvm
+vgchange -qq -an vgone
+is "and was not written" "$(hash "$MIX")" "$before"
+ui clone "cd /work; bash $TOOL --dry-run"; see "DRY RUN" 30
+to_disks "(Simple)" "$MIX" "$TWO"; see "ontinue?" && yes; see "SIMULATE" && line SIMULATE; see "Dry Run Complete" 20 && keys Enter; leave dry
+ui clone "cd /work; bash $TOOL --dry-run"; see "DRY RUN" 30
+to_disks "UUID Pres" "$MIX" "$TWO"; see "WITH UUID" && yes; see "SIMULATE" && line SIMULATE; see "Dry Run Complete" 20 && keys Enter; leave dry-uuid
+is "a dry run writes nothing" "$(hash "$TWO") $(hash "$MIX")" "$two $before"
+fi
+
+if want broken; then
+section "a disk that cannot be read: never a success"
+modprobe scsi_debug dev_size_mb=64 num_tgts=1 opts=2 2>/dev/null; sleep 2; udevadm settle
+BAD=/dev/$(lsblk -dno NAME,MODEL | awk '/scsi_debug/ { print $1 }')
+if [ -b "$BAD" ]; then
+    dd if="$BAD" of=/dev/null bs=1M status=none 2>/dev/null; [ $? != 0 ]; result "(the disk of the test does give read errors)" $?
+    blank "$TWO"
+    p2p DESTROY "(Simple)" "$BAD" "$TWO" broken; ! grep -q Success "$SCREENS/broken.txt"; result "simple: it does not say success" $?
+    keys Enter; sleep 1; screen | grep -q "not completed" && keys Enter; leave broken
+    clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$BAD " && see "Cloning Mode" 60 && pick "Smart Mode"
+    see "Select a directory" && pick "Select this directory" && see "File Name" && line bad.qcow2 && see "Select format" && pick QCOW2 && see "Confirm Cloning" && yes
+    for ((n = 0; n < 600; n++)); do screen | grep -qE 'Success|Error|not completed' && break; sleep 0.2; done; screen > "$SCREENS/broken-image.txt"
+    ! grep -q Success "$SCREENS/broken-image.txt"; result "to an image: it does not say success" $?
+    [ ! -e /work/bad.qcow2 ]; result "and leaves no half image" $?
+    keys Enter; sleep 1; screen | grep -q "not completed" && keys Enter; leave broken-image
+else echo "  --   scsi_debug is not in this kernel"; fi
+fi
+
+# to_image MODE FORMAT-ROW FILE SOURCE
+to_image() {
+    clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$4 " && see "Cloning Mode" 60
+    [ "$1" = full ] && pick "Full Mode" || pick "Smart Mode"
+    see "Select a directory" && pick "Select this directory" && see "File Name" && line "$3" && see "Select format" && pick "$2"
+    see "Confirm Cloning" && yes
+    for ((n = 0; n < 1500; n++)); do screen | grep -qE 'Success|Error|not completed' && break; sleep 0.2; done; screen > "$SCREENS/$3.txt"
+    grep -q Success "$SCREENS/$3.txt"; result "$3: it says it is done" $?; keys Enter; leave "$3"
+}
+if want image; then
+section "disk to image"
+mixed_disk "$MIX" one; before=$(hash "$MIX")
+while IFS='|' read -r row ext format; do
+    to_image full "$row" "full.$ext" "$MIX" < /dev/null
+    qemu-img compare -q -f "$format" -F raw "/work/full.$ext" "$MIX" < /dev/null; result "full.$ext is the disk" $?
+    [ $ext = qcow2 ] || rm -f "/work/full.$ext"
+done <<< $'QCOW2|qcow2|qcow2\nVMDK|vmdk|vmdk\nVDI|vdi|vdi\nRAW|raw|raw\nVHD|vhd|vpc'
+to_image optimized "QCOW2" smart.qcow2 "$MIX"; same_image smart /work/smart.qcow2 qcow2 "$MIX"
+is "the source is as before" "$(hash "$MIX")" "$before"
+to_image optimized "QCOW2" debian-smart.qcow2 "$DEB"
+boots "the image of the Debian" /work/debian-smart.qcow2 bios qcow2; boots "the image of the Debian" /work/debian-smart.qcow2 uefi qcow2
+is "nothing is left behind" "$(losetup -a | wc -l) $(ls /tmp | grep -c clone_)" "0 0"
+section "image to disk, image to image"
+blank "$TWO"
+clone; pick "Virtual to Physical" && see "File Browser" && pick "full.qcow2" && see "DESTINATION" && pick "$TWO " && see "SURE" && yes; see Success 120; keys Enter; leave v2p
+is "the disk is the image" "$(hash "$TWO")" "$before"
+clone; pick "Virtual to Physical" && see "File Browser" && pick "full.qcow2" && see "DESTINATION" && pick "$LIT "; see "too small"; result "a disk too small is refused" $?; keys Enter; see "not completed" && keys Enter; leave v2p-small
+while IFS='|' read -r row ext format; do
+    { clone; pick "Virtual to Virtual" && see "File Browser" && pick "full.qcow2" && see "Destination Virtual" && pick "Create new"
+    see "Select a directory" && pick "Select this directory" && see "File Name" && line "v2v.$ext" && see "Select format" && pick "$row" && see "Confirm" && yes; see "Cloning completed" 120 && keys Enter; leave "v2v.$ext"; } < /dev/null
+    qemu-img compare -q -f "$format" -F qcow2 "/work/v2v.$ext" /work/full.qcow2 < /dev/null; result "v2v.$ext is the image" $?; rm -f "/work/v2v.$ext"
+done <<< $'QCOW2 - Best|a.qcow2|qcow2\nMaximum|b.qcow2|qcow2\nVMDK|vmdk|vmdk\nVDI|vdi|vdi\nRAW|raw|raw\nVHD|vhd|vpc'
+cp full.qcow2 there.qcow2; h=$(hash there.qcow2 1000000)
+clone; pick "Virtual to Virtual" && see "File Browser" && pick "smart.qcow2" && see "Destination Virtual" && pick "Create new" && see "Select a directory" && pick "Select this" && see "File Name" && line there.qcow2; see "already exists"; result "a file that is there is not overwritten" $?; keys Enter; see "not completed" && keys Enter; leave exists
+is "and it is as before" "$(hash there.qcow2 1000000)" "$h"
+section "names that are hard to write"
+odd="/work/odd dir"; mkdir -p "$odd"; name="it's, \$(touch run) \"mine\".qcow2"; mv smart.qcow2 "$odd/$name"; blank "$TWO"
+ui clone "cd '$odd'; bash $TOOL"; see "Select cloning type" 30; pick "Virtual to Physical" && see "File Browser" && pick "it's" && see "DESTINATION" && pick "$TWO " && see "SURE" && yes; see Success 120; result "$name: written on a disk" $?; keys Enter; leave odd
+qemu-img compare -q --image-opts "driver=qcow2,file.driver=file,file.filename=${odd//,/,,}/${name//,/,,}" "driver=raw,file.driver=host_device,file.filename=$TWO"; result "and the disk is the image" $?
+[ -z "$(find / -xdev -name run -newer "$TWO" -type f -path '*odd*' 2>/dev/null)" ] && [ ! -e /work/run ]; result "what is in a name is not run" $?
+fi
+
+if want inuse; then
+section "a source that is in use"
+back() { local n; for ((n = 0; n < 8; n++)); do screen | grep -q "Select cloning type" && return; keys Enter; sleep 1; done; }    # closes the messages, up to the menu
+blank "$TWO"; printf 'label: gpt\n size=1200M\n' | sfdisk -q "$TWO"; settle "$TWO"; mkfs.ext4 -q "$(part "$TWO" 1)"; mkdir -p /mnt/src; mount "$(part "$TWO" 1)" /mnt/src; fill /mnt/src
+for mode in "Smart Mode" "Full Mode"; do
+    ui clone "cd /mnt/src; bash $TOOL"; see "Select cloning type" 30; pick "Physical to Virtual" && see "Select SOURCE" && pick "$TWO " && see "Cloning Mode" 60 && pick "$mode"; see "Select a directory" && pick "Select this directory"
+    see "the disk of this same operation" 20; result "$mode: an image on the disk it is made from is refused" $?; mountpoint -q /mnt/src; result "$mode: before anything is unmounted" $?; back; leave same-disk
+done
+(cd /mnt/src && exec sleep 900) & holder=$!; h=$(hash /mnt/src/readme 3000)
+for mode in "Smart Mode" "Full Mode"; do
+    clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$TWO " && see "Cloning Mode" 60 && pick "$mode"; see "Select a directory" && pick "Select this directory" && see "File Name" && line used.qcow2 && see "Select format" && pick QCOW2 && see "Confirm Cloning" && yes
+    for ((n = 0; n < 300; n++)); do screen | grep -qE 'would change|Success|Error|not completed' && break; sleep 0.2; done; ! screen | grep -q Success; result "$mode: a source somebody uses is not copied" $? "$(screen | grep -v '^ *$' | head -4 | tr -s ' \n' ' ')"
+    [ ! -e /work/used.qcow2 ]; result "$mode: and there is no image" $?; back; leave used
+done
+p2p DESTROY "(Simple)" "$TWO" "$NVA" used-simple; ! grep -q Success "$SCREENS/used-simple.txt"; result "simple: nor on another disk" $?; back; leave used-simple
+kill -0 $holder; result "who uses it is not killed" $?; is "and its files are there" "$(hash /mnt/src/readme 3000 2>/dev/null)" "$h"; kill $holder; umount /mnt/src 2>/dev/null
+section "interrupted half way"
+blank "$TWO"; head -c 1500M /dev/urandom > "$TWO"; settle "$TWO"
+clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$TWO " && see "Cloning Mode" 60 && pick "Full Mode"; see "Select a directory" && pick "Select this directory" && see "File Name" && line cut.qcow2 && see "Select format" && pick QCOW2 && see "Confirm Cloning" && yes
+for ((n = 0; n < 200; n++)); do [ -s /work/cut.qcow2 ] && break; sleep 0.1; done; [ -s /work/cut.qcow2 ]; result "(it had begun)" $?; is "the image is only of its owner" "$(stat -c %a /work/cut.qcow2)" 600; keys C-c; sleep 3
+[ ! -e /work/cut.qcow2 ]; result "the half image is not left" $?; ! screen | grep -q Success; result "it is not called a success" $?; keys C-c; tmux -L lab kill-session -t clone
+fi

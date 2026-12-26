@@ -227,6 +227,8 @@ tests/
 
 The test script is invoked by `.github/scripts/smoke-test-pkg.sh` after the basic `cmd` succeeds. It receives `$PKG_BIN` pointing at the installed wrapper (usually `/usr/local/bin/<pkg>`) and must exit 0 on success. Nothing under `tests/` is in the catalogue — these are CI fixtures, not tools. `tests/vm-create-disk/matrix-test.sh` is the exception to "run by CI": it creates real images through NBD with sudo, so it is run by hand.
 
+`tests/lab/` is the other thing run by hand: real virtual machines, thrown away at the end, in which `manzolo-disk-clone`, `vm-disk-manager`, `manzolo-chroot`, `share-manager`, `ssh-manager` and `usb-boot-test` work on real disks and servers through their menus (`tests/lab/lab.sh run [SUITE]`, about twenty minutes, no root). Run the suite of a tool before releasing it, and read `tests/lab/README.md` before adding a check. Two rules these suites guard: a tool detaches, deactivates or stops only what it attached, activated or started itself (NBD, LVM, LUKS, tunnels), and a copy on a disk is called done only after the disk was read back and compared with the source.
+
 ### CI helper scripts
 
 Under `.github/scripts/`:

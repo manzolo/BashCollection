@@ -105,7 +105,7 @@ jobs:
         # update first: the package index of the runner image can name versions the archive no longer has
         run: |
           sudo apt-get update
-          sudo apt-get install -y gdisk parted dpkg-dev iproute2 whiptail util-linux file qemu-utils
+          sudo apt-get install -y gdisk parted dpkg-dev iproute2 whiptail util-linux file qemu-utils jq
 
       - name: vm-disk-manager cleanup only touches what it owns
         run: bash tests/vm-disk-manager/test.sh
@@ -128,6 +128,12 @@ jobs:
 
       - name: vm-disk-manager says when what a progress bar shows has failed
         run: bash tests/vm-disk-manager/gauge-status-test.sh
+
+      - name: share-manager keeps its configuration, and touches only its own mounts
+        run: bash tests/share-manager/config-test.sh
+
+      - name: ssh-manager runs no host name, and stops only its own tunnels
+        run: bash tests/ssh-manager/safety-test.sh
 
       - name: manzolo-disk-clone system-disk guard
         run: bash tests/manzolo-disk-clone/safety-test.sh
