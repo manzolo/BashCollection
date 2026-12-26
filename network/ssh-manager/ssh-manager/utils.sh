@@ -2,13 +2,23 @@
 # Utility functions for SSH Manager
 # Provides: prerequisite installation, dependency checking
 
-# Install prerequisites
+# Changes a JSON file with jq: the new version takes its place only when it is complete
 jq_inplace() {
     local file="$1"; shift
     local tmp
-    tmp=$(mktemp "${file}.XXXXXX")
+    tmp=$(mktemp "${file}.XXXXXX") || return 1
     jq "$@" "$file" > "$tmp" && mv "$tmp" "$file" || { rm -f "$tmp"; return 1; }
 }
+
+# The same on the configuration, for what the user asked: a change that was not written is said
+change_config() {
+    jq_inplace "$CONFIG_FILE" "$@" && return 0
+    log_message "ERROR" "The configuration could not be written: $CONFIG_FILE"
+    dialog --title "Error" --msgbox "The change was NOT saved: the configuration could not be written.\n\n$CONFIG_FILE\n\nIs the disk full, or read-only?" 11 70
+    return 1
+}
+
+# Install prerequisites
 
 install_prerequisites() {
     print_message "$BLUE" "🔧 Installing prerequisites..."

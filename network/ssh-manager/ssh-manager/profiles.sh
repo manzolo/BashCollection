@@ -34,10 +34,10 @@ toggle_favorite_server() {
 
     backup_config
     if [[ "$current_state" == "true" ]]; then
-        jq_inplace "$CONFIG_FILE" --argjson i "$index" 'del(.servers[$i].favorite)'
+        change_config --argjson i "$index" 'del(.servers[$i].favorite)' || return 1
         dialog --title "Favorite Updated" --msgbox "'$choice' removed from favorites" 8 50
     else
-        jq_inplace "$CONFIG_FILE" --argjson i "$index" '(.servers[$i].favorite) = true'
+        change_config --argjson i "$index" '(.servers[$i].favorite) = true' || return 1
         dialog --title "Favorite Updated" --msgbox "'$choice' added to favorites" 8 50
     fi
 }
@@ -141,7 +141,7 @@ import_from_ssh_config() {
         fi
 
         description="Imported from ~/.ssh/config"
-        jq_inplace "$CONFIG_FILE" \
+        change_config \
             --arg name "$alias" --arg host "$host" --arg user "$user" \
             --argjson port "$port" --arg alias "$alias" --arg desc "$description" \
             --arg jump "$proxy_jump" '
@@ -154,7 +154,7 @@ import_from_ssh_config() {
                 "description": $desc
             }] |
             if $jump != "" then (.servers[-1].jump_host) = $jump else . end
-        '
+        ' || break
 
         ((imported++))
     done <<< "$selected"

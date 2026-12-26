@@ -368,6 +368,12 @@ run_server_health_check() {
         return 1
     fi
 
+    # a name is letters, digits and .-_:% (IPv6 too): anything else is a mistake of typing
+    if [[ ! "$RESOLVED_HOST" =~ ^[][A-Za-z0-9._:%-]+$ ]]; then
+        print_message "$RED" "❌ '$RESOLVED_HOST' is not the name or the address of a server"
+        return 1
+    fi
+
     print_message "$BLUE" "🔎 Health check: $RESOLVED_SERVER_NAME"
     print_message "$BLUE" "   Target: $RESOLVED_DISPLAY_TARGET"
 
@@ -375,7 +381,7 @@ run_server_health_check() {
     [[ "$tunnel_count" == "null" || -z "$tunnel_count" ]] && tunnel_count=0
     print_message "$BLUE" "   Port forward profiles: $tunnel_count"
 
-    if timeout 3 bash -c "</dev/tcp/$RESOLVED_HOST/$RESOLVED_PORT" 2>/dev/null; then
+    if timeout 3 bash -c '</dev/tcp/$1/$2' - "$RESOLVED_HOST" "$RESOLVED_PORT" 2>/dev/null; then
         print_message "$GREEN" "   ✓ TCP port $RESOLVED_PORT reachable on $RESOLVED_HOST"
         tcp_status=0
     else
@@ -439,7 +445,12 @@ test_ssh_connection() {
 
 # Check for SSH key existence
 check_ssh_key() {
-    if [[ ! -f "$HOME/.ssh/id_rsa.pub" ]]; then
+    # any key ssh-copy-id would send: ssh-keygen has made ed25519 ones by default for years
+    local key found=false
+    for key in "$HOME"/.ssh/id_*.pub; do
+        [[ -f "$key" ]] && { found=true; break; }
+    done
+    if [[ "$found" == false ]] && ! ssh-add -L >/dev/null 2>&1; then
         print_message "$RED" "❌ No SSH public key found. Generate one with 'ssh-keygen'."
         return 1
     fi

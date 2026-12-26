@@ -78,6 +78,19 @@ execute_ssh_action() {
 
     clear
 
+    # Checked here, so that a status after this point is the one of the connection: with a log that
+    # cannot be opened, or without the program, nothing is started at all
+    local error_log="$CONFIG_DIR/ssh_error.log"
+    if ! : 2>/dev/null > "$error_log"; then
+        error_log=$(mktemp "${TMPDIR:-/tmp}/ssh-manager-error.XXXXXX") || error_log=/dev/null
+    fi
+    # sshfs-mc has its own check, below
+    if [[ "$action" != "sshfs-mc" ]] && ! command -v "$action" >/dev/null 2>&1; then
+        print_message "$RED" "❌ $action is not installed"
+        pause_for_key
+        return 127
+    fi
+
     case "$action" in
         "ssh")
             print_message "$BLUE" "🚀 Connecting to: $RESOLVED_DISPLAY_TARGET ($RESOLVED_SERVER_NAME)..."
@@ -85,7 +98,7 @@ execute_ssh_action() {
             ssh_cmd=(ssh)
             append_resolved_connection_options ssh_cmd
             ssh_cmd+=(-t "$RESOLVED_SSH_TARGET")
-            "${ssh_cmd[@]}" 2> "$CONFIG_DIR/ssh_error.log"
+            "${ssh_cmd[@]}" 2> "$error_log"
             status=$?
             ;;
         "ssh-copy-id")
@@ -98,7 +111,7 @@ execute_ssh_action() {
             ssh_cmd=(ssh-copy-id)
             append_resolved_connection_options ssh_cmd
             ssh_cmd+=("$RESOLVED_SSH_TARGET")
-            "${ssh_cmd[@]}" 2> "$CONFIG_DIR/ssh_error.log"
+            "${ssh_cmd[@]}" 2> "$error_log"
             status=$?
             ;;
         "sftp")
@@ -115,7 +128,7 @@ execute_ssh_action() {
                 ssh_cmd+=("${PARSED_SSH_OPTIONS[@]}")
             fi
             ssh_cmd+=("$RESOLVED_SSH_TARGET")
-            "${ssh_cmd[@]}" 2> "$CONFIG_DIR/ssh_error.log"
+            "${ssh_cmd[@]}" 2> "$error_log"
             status=$?
             ;;
         "sshfs-mc")
@@ -133,11 +146,16 @@ execute_ssh_action() {
     if [[ $status -eq 130 || "$INTERRUPTED" -eq 1 ]]; then
         print_message "$YELLOW" "⚠️  Operation cancelled, returning to main menu"
         log_message "INFO" "Operation $action interrupted by user"
-        rm -f "$CONFIG_DIR/ssh_error.log"
+        [[ "$error_log" == /dev/null ]] || rm -f "$error_log"
+    elif [[ "$action" == "ssh" && $status -ne 0 && $status -ne 255 ]]; then
+        # ssh answers 255 for its own failures; any other number is the one of the last command
+        # typed on the server before leaving, and the connection went well
+        print_message "$GREEN" "✅ SSH connection terminated (the last command on the server answered $status)"
+        [[ "$error_log" == /dev/null ]] || rm -f "$error_log"
     elif [[ $status -ne 0 ]]; then
-        print_message "$RED" "❌ Error during $action: $(cat "$CONFIG_DIR/ssh_error.log" 2>/dev/null || echo 'Unknown error')"
-        log_message "ERROR" "$action failed on $RESOLVED_DISPLAY_TARGET - $(cat "$CONFIG_DIR/ssh_error.log" 2>/dev/null || echo 'Unknown error')"
-        rm -f "$CONFIG_DIR/ssh_error.log"
+        print_message "$RED" "❌ Error during $action: $(cat "$error_log" 2>/dev/null || echo 'Unknown error')"
+        log_message "ERROR" "$action failed on $RESOLVED_DISPLAY_TARGET - $(cat "$error_log" 2>/dev/null || echo 'Unknown error')"
+        [[ "$error_log" == /dev/null ]] || rm -f "$error_log"
     else
         case "$action" in
             "ssh") print_message "$GREEN" "✅ SSH connection terminated successfully" ;;
@@ -153,6 +171,21 @@ execute_ssh_action() {
         pause_for_key
     fi
     return "$status"
+}
+
+# Unmounts a folder of sshfs: with fuse 3 the program is fusermount3, and the old name may not be
+# there. The answer is the one of the mount table, not of the program.
+unmount_sshfs() {
+    local mount_point="$1" program attempt
+    for attempt in 1 2 3; do
+        for program in fusermount3 fusermount; do
+            command -v "$program" >/dev/null 2>&1 || continue
+            "$program" -u "$mount_point" && break
+        done
+        mountpoint -q "$mount_point" || return 0
+        sleep 1
+    done
+    return 1
 }
 
 # Execute SSHFS + MC
@@ -206,17 +239,15 @@ execute_sshfs_mc() {
 
         # Unmount the filesystem
         print_message "$BLUE" "🔌 Unmounting remote filesystem..."
-        if fusermount -u "$mount_point" 2> "$CONFIG_DIR/unmount_error.log"; then
-            print_message "$GREEN" "✅ Remote filesystem unmounted successfully"
-            log_message "INFO" "SSHFS unmount successful: $mount_point"
-        else
-            print_message "$YELLOW" "⚠️  Warning during unmount: $(cat "$CONFIG_DIR/unmount_error.log")"
-            log_message "WARNING" "SSHFS unmount warning: $(cat "$CONFIG_DIR/unmount_error.log")"
-            # Try force unmount
-            if fusermount -uz "$mount_point" 2>/dev/null; then
-                print_message "$GREEN" "✅ Force unmount successful"
-            fi
+        if ! unmount_sshfs "$mount_point" 2> "$CONFIG_DIR/unmount_error.log"; then
+            print_message "$RED" "❌ $mount_point is still mounted: $(cat "$CONFIG_DIR/unmount_error.log")"
+            print_message "$YELLOW" "   Close what is using it, then: fusermount3 -u $mount_point"
+            log_message "ERROR" "SSHFS still mounted: $mount_point - $(cat "$CONFIG_DIR/unmount_error.log")"
+            rm -f "$CONFIG_DIR/sshfs_error.log" "$CONFIG_DIR/mc_error.log"
+            return 1
         fi
+        print_message "$GREEN" "✅ Remote filesystem unmounted successfully"
+        log_message "INFO" "SSHFS unmount successful: $mount_point"
 
         # Clean up mount point
         rmdir "$mount_point" 2>/dev/null

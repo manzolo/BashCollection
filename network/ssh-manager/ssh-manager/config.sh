@@ -52,7 +52,12 @@ EOF
 
 # Backup configuration
 backup_config() {
-    cp "$CONFIG_FILE" "${CONFIG_FILE}.backup-$(date +%Y%m%d%H%M%S)"
+    cp -p "$CONFIG_FILE" "${CONFIG_FILE}.backup-$(date +%Y%m%d%H%M%S)"
+    # the last twenty are kept: one more file for every change, for ever, is not a backup policy
+    local old
+    while IFS= read -r old; do
+        rm -f -- "$old"
+    done < <(ls -1t -- "${CONFIG_FILE}".backup-* 2>/dev/null | tail -n +21)
     log_message "INFO" "Configuration backed up"
 }
 
@@ -98,14 +103,16 @@ check_duplicate_server() {
     local host="$1"
     local user="$2"
     local exclude_name="$3"
+    local port="${4:-22}"
 
+    # the same host and user on another port is another server (two machines behind one address)
     local count
-    count=$(jq -r --arg host "$host" --arg user "$user" --arg exclude "$exclude_name" '
-        [.servers[] | select(.host == $host and .user == $user and .name != $exclude)] | length
+    count=$(jq -r --arg host "$host" --arg user "$user" --arg exclude "$exclude_name" --arg port "$port" '
+        [.servers[] | select(.host == $host and .user == $user and ((.port // 22) | tostring) == $port and .name != $exclude)] | length
     ' "$CONFIG_FILE")
 
     if [[ "$count" -gt 0 ]]; then
-        dialog --title "Error" --msgbox "Server with host '$host' and user '$user' already exists!" 8 50
+        dialog --title "Error" --msgbox "Server with host '$host', user '$user' and port $port already exists!" 8 60
         return 1
     fi
     return 0

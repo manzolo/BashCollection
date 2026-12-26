@@ -34,7 +34,7 @@ add_server() {
         return 1
     fi
 
-    if ! check_duplicate_server "$host" "$user"; then
+    if ! check_duplicate_server "$host" "$user" "" "$port"; then
         return 1
     fi
 
@@ -48,7 +48,7 @@ add_server() {
     fi
 
     backup_config
-    jq_inplace "$CONFIG_FILE" \
+    change_config \
         --arg name "$name" --arg host "$host" --arg user "$user" \
         --argjson port "$port" \
         --arg desc "$description" --arg opts "$ssh_options" \
@@ -65,7 +65,7 @@ add_server() {
         if $alias != "" then (.servers[-1].ssh_alias) = $alias else . end |
         if $jump != "" then (.servers[-1].jump_host) = $jump else . end |
         if $fav == "true" then (.servers[-1].favorite) = true else . end
-    '
+    ' || return 1
 
     dialog --title "Success" --msgbox "Server '$name' added successfully!" 8 50
     log_message "INFO" "New server added: $name ($user@$host:$port)"
@@ -136,8 +136,8 @@ edit_server() {
         return 1
     fi
 
-    if [[ "$new_host" != "$host" || "$new_user" != "$user" ]]; then
-        if ! check_duplicate_server "$new_host" "$new_user" "$name"; then
+    if [[ "$new_host" != "$host" || "$new_user" != "$user" || "$new_port" != "$port" ]]; then
+        if ! check_duplicate_server "$new_host" "$new_user" "$name" "$new_port"; then
             return 1
         fi
     fi
@@ -154,7 +154,7 @@ edit_server() {
     fi
 
     backup_config
-    jq_inplace "$CONFIG_FILE" \
+    change_config \
         --argjson idx "$server_index" \
         --arg name "$new_name" --arg host "$new_host" --arg user "$new_user" \
         --argjson port "$new_port" \
@@ -170,7 +170,7 @@ edit_server() {
         if $alias != "" then (.servers[$idx].ssh_alias) = $alias else del(.servers[$idx].ssh_alias) end |
         if $jump != "" then (.servers[$idx].jump_host) = $jump else del(.servers[$idx].jump_host) end |
         if $fav == "true" then (.servers[$idx].favorite) = true else del(.servers[$idx].favorite) end
-    '
+    ' || return 1
 
     dialog --title "Success" --msgbox "Server edited successfully!" 8 50
     log_message "INFO" "Server edited: $new_name"
@@ -210,7 +210,7 @@ remove_server() {
         12 60 || return
 
     backup_config
-    jq_inplace "$CONFIG_FILE" --argjson idx "$server_index" 'del(.servers[$idx])'
+    change_config --argjson idx "$server_index" 'del(.servers[$idx])' || return 1
     dialog --title "Success" --msgbox "Server removed successfully!" 8 50
     log_message "INFO" "Server removed: $name"
 }

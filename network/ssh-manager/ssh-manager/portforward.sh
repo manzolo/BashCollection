@@ -8,6 +8,35 @@ declare -A ACTIVE_TUNNELS
 # Port forward profiles directory
 PF_DIR="$CONFIG_DIR/portforwards"
 PF_PIDS_FILE="$PF_DIR/active_pids"
+# "PID BOOT START" of every tunnel started here. A PID alone is not an identity: after a restart, or
+# after a while, the same number is another program, and "stop" would hit that one.
+PF_IDENTITY_FILE="$PF_DIR/active_identities"
+
+# "BOOT START" of a running process: the boot of the PC and the moment the process started in it
+process_identity() {
+    local stat
+    stat=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
+    stat="${stat##*) }"    # the name of the program, before, may have spaces
+    # shellcheck disable=SC2086  # the fields are what is wanted
+    set -- $stat
+    echo "$(cat /proc/sys/kernel/random/boot_id) ${20}"
+}
+
+remember_tunnel() {
+    local pid="$1" identity kept
+    identity=$(process_identity "$pid") || return 1
+    # those of earlier boots are over
+    kept=$(grep -F " $(cat /proc/sys/kernel/random/boot_id) " "$PF_IDENTITY_FILE" 2>/dev/null | grep -v "^$pid ")
+    printf '%s\n' ${kept:+"$kept"} "$pid $identity" > "$PF_IDENTITY_FILE"
+}
+
+# True when the PID is still the tunnel that was started from here
+tunnel_is_running() {
+    local pid="$1" identity
+    [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+    identity=$(process_identity "$pid") || return 1
+    grep -qxF "$pid $identity" "$PF_IDENTITY_FILE" 2>/dev/null
+}
 
 # Initialize port forward directory
 init_portforward_dir() {
@@ -82,6 +111,18 @@ find_tunnel_pids_by_port() {
     done
 
     echo "${ssh_pids[@]}"
+}
+
+# PID of the process of this user started with exactly these arguments; the newest, if more
+find_tunnel_pid_by_command() {
+    local want pid found=""
+    want=$(printf '%s\0' "$@" | base64 -w0)
+    for pid in $(pgrep -u "$(id -u)" -x 'ssh|autossh' 2>/dev/null); do
+        if [[ "$(base64 -w0 < "/proc/$pid/cmdline" 2>/dev/null)" == "$want" ]]; then
+            found="$pid"
+        fi
+    done
+    [[ -n "$found" ]] && echo "$found"
 }
 
 # Check if autossh is available
@@ -204,7 +245,7 @@ add_portforward() {
     # Build YAML entry
     backup_config
 
-    jq_inplace "$CONFIG_FILE" \
+    change_config \
         --argjson idx "$server_index" \
         --arg pf_name "$pf_name" --arg tunnel_type "$tunnel_type" \
         --argjson local_port "$local_port" \
@@ -220,7 +261,7 @@ add_portforward() {
         if $remote_port != "" then (.servers[$idx].portforwards[-1].remote_port) = ($remote_port | tonumber) else . end |
         if $description != "" then (.servers[$idx].portforwards[-1].description) = $description else . end |
         if $autoreconnect == "true" then (.servers[$idx].portforwards[-1].autoreconnect) = true else . end
-    '
+    ' || return 1
 
     dialog --title "Success" --msgbox "Port forward profile '$pf_name' added successfully!" 8 50
     log_message "INFO" "Port forward profile added: $pf_name (type: $tunnel_type)"
@@ -321,13 +362,13 @@ start_portforward() {
     local pf_name pf_type pf_local_port pf_remote_host pf_remote_port autoreconnect
     readarray -t fields < <(jq -r --argjson si "$server_idx" --argjson pi "$pf_idx" '
         .servers[$si].name,
-        .servers[$si].portforwards[$pi] | (
+        (.servers[$si].portforwards[$pi] | (
             .name, .type,
             (.local_port | tostring),
             (.remote_host // ""),
             (.remote_port // "" | tostring),
             (.autoreconnect // false | tostring)
-        )
+        ))
     ' "$CONFIG_FILE")
     server_name="${fields[0]}"
     pf_name="${fields[1]}" pf_type="${fields[2]}" pf_local_port="${fields[3]}"
@@ -344,7 +385,7 @@ start_portforward() {
     if grep -q "^${server_idx}:${pf_idx}:" "$PF_PIDS_FILE" 2>/dev/null; then
         local existing_pid
         existing_pid=$(grep "^${server_idx}:${pf_idx}:" "$PF_PIDS_FILE" | cut -d: -f3)
-        if ps -p "$existing_pid" &>/dev/null; then
+        if tunnel_is_running "$existing_pid"; then
             dialog --title "Already Running" --msgbox "Port forward '$pf_name' is already active (PID: $existing_pid)" 8 60
             return 0
         else
@@ -408,7 +449,7 @@ start_portforward() {
     # Start the tunnel
     start_time=$(date +%s)
     error_log=$(mktemp "${TMPDIR:-/tmp}/ssh-manager-pf-error.XXXXXX")
-    pidfile="/tmp/${tunnel_marker}.pid"
+    pidfile="$PF_DIR/${tunnel_marker}.pid"
     tunnel_pid=""
 
     local command_status
@@ -433,44 +474,27 @@ start_portforward() {
             rm -f "$pidfile"
         fi
 
-        # Method 2: Find by port if Local or Dynamic
-        if [[ -z "$tunnel_pid" && ("$pf_type" == "L" || "$pf_type" == "D") ]]; then
-            port_pids=$(find_tunnel_pids_by_port "$pf_local_port")
-            if [[ -n "$port_pids" ]]; then
-                # Get the most recent PID
-                for pid in $port_pids; do
-                    local pid_start
-                    pid_start=$(stat -c %Y "/proc/$pid" 2>/dev/null || echo 0)
-                    if [[ $pid_start -ge $start_time ]]; then
-                        tunnel_pid="$pid"
-                        break
-                    fi
-                done
-                # If no recent PID found, just use the first one
-                [[ -z "$tunnel_pid" ]] && tunnel_pid=$(echo "$port_pids" | awk '{print $1}')
-            fi
+        # Method 2: the process started with exactly this command line. The port alone is not
+        # enough: a remote forward listens on the server, not here, and two tunnels to the same
+        # server would be taken for one another.
+        if [[ -z "$tunnel_pid" ]]; then
+            tunnel_pid=$(find_tunnel_pid_by_command "${ssh_cmd[@]}")
         fi
 
-        # Method 3: Search by process command line
-        if [[ -z "$tunnel_pid" ]]; then
-            if [[ "$autoreconnect" == "true" ]] && check_autossh; then
-                # Look for autossh process
-                tunnel_pid=$(pgrep -f "autossh.*-p $port.*$user@$host" 2>/dev/null | head -1)
-            else
-                # Look for ssh process with our specific forward
-                local search_pattern="ssh.*-N.*-p $port.*$user@$host"
-                tunnel_pid=$(pgrep -f "$search_pattern" 2>/dev/null | head -1)
-            fi
+        # Method 3: who listens on the local port (local and dynamic forwards)
+        if [[ -z "$tunnel_pid" && ("$pf_type" == "L" || "$pf_type" == "D") ]]; then
+            tunnel_pid=$(find_tunnel_pids_by_port "$pf_local_port" | awk '{print $1}')
         fi
 
         # Verify PID is valid
         if [[ -n "$tunnel_pid" ]] && ps -p "$tunnel_pid" &>/dev/null; then
             printf '%s\n' "${server_idx}:${pf_idx}:${tunnel_pid}:${pf_name}" >> "$PF_PIDS_FILE"
+            remember_tunnel "$tunnel_pid"
 
             print_message "$GREEN" "✅ Port forward started successfully (PID: $tunnel_pid)"
             case "$pf_type" in
                 "L") print_message "$GREEN" "   Access via: localhost:$pf_local_port" ;;
-                "R") print_message "$GREEN" "   Exposed on remote: $host:$pf_remote_port" ;;
+                "R") print_message "$GREEN" "   Exposed on remote: ${pf_remote_host:-localhost}:$pf_remote_port (as seen from $server_name)" ;;
                 "D") print_message "$GREEN" "   SOCKS proxy: localhost:$pf_local_port" ;;
             esac
             log_message "INFO" "Port forward started: $pf_name (PID: $tunnel_pid)"
@@ -488,6 +512,7 @@ start_portforward() {
                     if [[ -n "$found_pids" ]]; then
                         tunnel_pid=$(echo "$found_pids" | awk '{print $1}')
                         echo "${server_idx}:${pf_idx}:${tunnel_pid}:${pf_name}" >> "$PF_PIDS_FILE"
+                        remember_tunnel "$tunnel_pid"
                         print_message "$GREEN" "   Found PID: $tunnel_pid (saved for tracking)"
                         log_message "INFO" "Port forward started: $pf_name (PID: $tunnel_pid) - found via port"
                     fi
@@ -539,17 +564,15 @@ find_all_ssh_tunnels() {
     local tunnel_info=()
 
     # Find all SSH/autossh processes running with -N flag (no command execution = tunnel)
-    local ssh_pids=$(pgrep -f "ssh.*-N" 2>/dev/null)
-    local autossh_pids=$(pgrep -f "autossh" 2>/dev/null)
-
-    # Combine and deduplicate
-    local all_pids=$(echo "$ssh_pids $autossh_pids" | tr ' ' '\n' | sort -u)
+    # Only programs that are ssh or autossh, and of this user: a pattern over the whole command
+    # line also took an editor open on "notes-ssh -N -L", and the tunnels of other users
+    local all_pids=$(pgrep -u "$(id -u)" -x 'ssh|autossh' 2>/dev/null)
 
     for pid in $all_pids; do
         if ps -p "$pid" &>/dev/null; then
             local cmdline=$(ps -p "$pid" -o args= 2>/dev/null)
             # Check if it's actually a tunnel (has -L, -R, or -D)
-            if echo "$cmdline" | grep -qE -- '-[LRD]'; then
+            if echo "$cmdline" | grep -qE -- '(^| )-[LRD]( |[0-9])' && echo "$cmdline" | grep -qE -- '(^| )-[a-zA-Z]*N'; then
                 # Try to extract port information using sed instead of grep -P
                 local port=$(echo "$cmdline" | sed -n 's/.*-[LRD][[:space:]]*\([0-9]\+\).*/\1/p' | head -1)
                 tunnel_info+=("$pid:$port:$cmdline")
@@ -569,7 +592,7 @@ stop_portforward() {
     if [[ -s "$PF_PIDS_FILE" ]]; then
         local cleaned_entries=()
         while IFS=: read -r server_idx pf_idx pid name; do
-            if ps -p "$pid" &>/dev/null; then
+            if tunnel_is_running "$pid"; then
                 local server_name
                 server_name=$(jq -r --argjson i "$server_idx" '.servers[$i].name // "Unknown"' "$CONFIG_FILE" 2>/dev/null || echo "Unknown")
                 menu_items+=("$server_idx:$pf_idx:$pid" "$name @ $server_name (PID: $pid)")
@@ -587,7 +610,7 @@ stop_portforward() {
         # Check if this PID is already in our tracking file
         if ! grep -q ":$pid:" "$PF_PIDS_FILE" 2>/dev/null; then
             ((orphan_count++))
-            menu_items+=("ORPHAN:$pid" "⚠️  Untracked tunnel (PID: $pid, Port: ${port:-?})")
+            menu_items+=("ORPHAN:$pid" "⚠️  Not started here (PID: $pid, Port: ${port:-?})")
         fi
     done < <(find_all_ssh_tunnels)
 
@@ -597,9 +620,11 @@ stop_portforward() {
     fi
 
     # Add options
-    menu_items+=("ALL" "🛑 Stop all tunnels (tracked + orphaned)")
+    # "All" is all the tunnels started from here. The others (a tunnel opened by hand, an autossh
+    # service) are someone else's work: they are stopped one by one, or with a choice that says so.
+    menu_items+=("ALL" "🛑 Stop all the tunnels started by ssh-manager")
     if [[ $orphan_count -gt 0 ]]; then
-        menu_items+=("ORPHANS" "🧹 Stop all orphaned tunnels only")
+        menu_items+=("ORPHANS" "🧹 Stop the $orphan_count tunnel(s) NOT started by ssh-manager")
     fi
 
     local choice
@@ -621,7 +646,7 @@ stop_portforward() {
             # Stop tracked tunnels
             if [[ -s "$PF_PIDS_FILE" ]]; then
                 while IFS=: read -r server_idx pf_idx pid name; do
-                    if ps -p "$pid" &>/dev/null; then
+                    if tunnel_is_running "$pid"; then
                         kill "$pid" 2>/dev/null
                         print_message "$GREEN" "  ✅ Stopped: $name (PID: $pid)"
                         log_message "INFO" "Port forward stopped: $name (PID: $pid)"
@@ -630,18 +655,15 @@ stop_portforward() {
                 : > "$PF_PIDS_FILE"
             fi
 
-            # Stop orphaned tunnels
-            while IFS=: read -r pid port cmdline; do
-                if ! grep -q ":$pid:" "$PF_PIDS_FILE" 2>/dev/null && ps -p "$pid" &>/dev/null; then
-                    kill "$pid" 2>/dev/null
-                    print_message "$GREEN" "  ✅ Stopped orphaned tunnel (PID: $pid)"
-                fi
-            done < <(find_all_ssh_tunnels)
-
             print_message "$GREEN" "\n✅ All port forwards stopped"
             ;;
 
         "ORPHANS")
+            if ! dialog --title "Tunnels not started here" --defaultno --yesno \
+                "These $orphan_count tunnel(s) were not started by ssh-manager: they may be in use by another program.\n\nStop them anyway?" 10 64; then
+                return 0
+            fi
+            clear
             print_message "$BLUE" "🧹 Stopping orphaned tunnels..."
             local stopped=0
             while IFS=: read -r pid port cmdline; do
@@ -676,7 +698,7 @@ stop_portforward() {
             local pf_idx="${rest%%:*}"
             local pid="${rest#*:}"
 
-            if ps -p "$pid" &>/dev/null; then
+            if tunnel_is_running "$pid"; then
                 kill "$pid" 2>/dev/null
                 grep -v "^${server_idx}:${pf_idx}:${pid}:" "$PF_PIDS_FILE" | rewrite_pf_pids_file
 
@@ -711,20 +733,20 @@ show_active_tunnels() {
     local temp_pids=$(mktemp)
 
     while IFS=: read -r server_idx pf_idx pid name; do
-        if ps -p "$pid" &>/dev/null; then
+        if tunnel_is_running "$pid"; then
             found_active=true
 
             local server_name host fields
             local pf_type local_port remote_host remote_port
             readarray -t fields < <(jq -r --argjson si "$server_idx" --argjson pi "$pf_idx" '
-                .servers[$si].name // "Unknown",
-                .servers[$si].host // "unknown",
-                .servers[$si].portforwards[$pi] | (
+                (.servers[$si].name // "Unknown"),
+                (.servers[$si].host // "unknown"),
+                (.servers[$si].portforwards[$pi] | (
                     .type,
                     (.local_port | tostring),
                     (.remote_host // ""),
                     (.remote_port // "" | tostring)
-                )
+                ))
             ' "$CONFIG_FILE" 2>/dev/null)
             server_name="${fields[0]}" host="${fields[1]}"
             pf_type="${fields[2]}" local_port="${fields[3]}"
@@ -803,8 +825,8 @@ remove_portforward() {
         10 60 || return
 
     backup_config
-    jq_inplace "$CONFIG_FILE" --argjson si "$server_idx" --argjson pi "$pf_idx" \
-        'del(.servers[$si].portforwards[$pi])'
+    change_config --argjson si "$server_idx" --argjson pi "$pf_idx" \
+        'del(.servers[$si].portforwards[$pi])' || return 1
 
     dialog --title "Success" --msgbox "Port forward profile removed successfully!" 8 50
     log_message "INFO" "Port forward profile removed: $pf_name"
