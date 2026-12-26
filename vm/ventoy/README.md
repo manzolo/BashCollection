@@ -205,6 +205,9 @@ without changing anything.
 | QEMU monitor | `/tmp/usb-boot-test-<user>/monitor_<pid>.sock` |
 | OVMF VARS copy | `/tmp/usb-boot-test-<user>/OVMF_VARS_<pid>.fd` (deleted on exit) |
 
+The directory is made private (mode 700). If something with that name is already there and is not
+yours, a new one is made: the messages always say the real path.
+
 `<user>` is the user QEMU runs as: your name for unprivileged CLI runs,
 `root` for the TUI and for block devices. The paths for the current run are
 printed at start-up and in `--help`.

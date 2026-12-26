@@ -15,7 +15,7 @@ log_info() { :; }
 log_warn() { :; }
 
 echo "→ profiles preserve target, boot mode and protection"
-: > "$WORK/target.img"
+echo image > "$WORK/target.img"
 DISK="$WORK/target.img" BIOS_MODE=bios SNAPSHOT=true NETWORK=true SOUND=true
 apply_hardware_profile windows
 [[ "$MEMORY/$VGA_MODE/$MOUSE_MODE/$DISPLAY_SCALE" == 8192/std/tablet/fit ]] || fail 'Windows defaults'

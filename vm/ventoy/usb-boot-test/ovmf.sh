@@ -118,7 +118,10 @@ prepare_ovmf_interactive() {
     _OVMF_COMPILE_PROGRESS_DIR=$(mktemp -d)
     _OVMF_COMPILE_DIR=$(mktemp -d)
     _OVMF_COMPILE_SCRIPT=$(mktemp)
-    trap _ovmf_compile_cleanup EXIT
+    # what the tool had to do on exit is still to be done, during and after this
+    local exit_trap
+    exit_trap=$(trap -p EXIT)
+    trap '_ovmf_compile_cleanup; cleanup_run_artifacts' EXIT
 
     local temp_log="$_OVMF_COMPILE_LOG"
     local progress_dir="$_OVMF_COMPILE_PROGRESS_DIR"
@@ -237,7 +240,8 @@ EOF
 
     # Analyze results
     local final_ovmf_file="/usr/share/OVMF/OVMF.fd"
-    if [[ -f "$final_ovmf_file" ]]; then
+    # the file alone may be the one of before: this compilation says it installed its own
+    if [[ -f "$progress_dir/result" && -f "$final_ovmf_file" ]]; then
         local file_size
         file_size=$(stat -c%s "$final_ovmf_file" 2>/dev/null || echo "0")
         if (( file_size > 1000000 )); then
@@ -267,7 +271,7 @@ EOF
     fi
 
     _ovmf_compile_cleanup
-    trap - EXIT
+    eval "${exit_trap:-trap - EXIT}"
 }
 
 # Download prebuilt OVMF via package manager
@@ -280,7 +284,9 @@ download_ovmf_prebuilt() {
 
     _OVMF_DOWNLOAD_LOG=$(mktemp)
     _OVMF_DOWNLOAD_PROGRESS_DIR=$(mktemp -d)
-    trap _ovmf_download_cleanup EXIT
+    local exit_trap
+    exit_trap=$(trap -p EXIT)
+    trap '_ovmf_download_cleanup; cleanup_run_artifacts' EXIT
 
     local temp_log="$_OVMF_DOWNLOAD_LOG"
     local progress_dir="$_OVMF_DOWNLOAD_PROGRESS_DIR"
@@ -378,7 +384,7 @@ download_ovmf_prebuilt() {
     fi
 
     _ovmf_download_cleanup
-    trap - EXIT
+    eval "${exit_trap:-trap - EXIT}"
 }
 
 # Check and install OVMF build dependencies

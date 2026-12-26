@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: usb-boot-test
-# PKG_VERSION: 2.8.0
+# PKG_VERSION: 2.8.1
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -85,6 +85,12 @@ readonly SCRIPT_DIR
 # unprivileged on image files, and a shared root-owned /tmp/usb-boot-test made
 # the unprivileged run fail to write its log.
 RUN_DIR="${TMPDIR:-/tmp}/usb-boot-test-$(id -un)"
+# In /tmp anybody can make a directory with that name first, with links inside that lead root to
+# write elsewhere: it is used only if it is really a directory and ours, else a new one is made.
+if ! mkdir -m 700 "$RUN_DIR" 2>/dev/null && [[ -L "$RUN_DIR" || ! -d "$RUN_DIR" || ! -O "$RUN_DIR" ]]; then
+    RUN_DIR=$(mktemp -d "$RUN_DIR-XXXXXX") || exit 1
+fi
+chmod 700 "$RUN_DIR"
 readonly RUN_DIR
 # shellcheck disable=SC2034
 readonly LOG_DIR="$RUN_DIR/logs"
@@ -434,6 +440,7 @@ parse_args() {
 run_cli() {
     [[ -n "$DISK" ]] || die "TARGET is required in non-interactive mode (see --help)"
     [[ -b "$DISK" || -f "$DISK" ]] || die "TARGET not found or not a device/regular file: $DISK"
+    [[ -b "$DISK" || -s "$DISK" ]] || die "TARGET is an empty file, there is nothing to start: $DISK"
 
     if [[ -b "$DISK" && "$DRY_RUN" != true && "$EUID" -ne 0 ]]; then
         die "Root is required to boot a block device. Re-run with sudo."

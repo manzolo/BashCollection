@@ -184,10 +184,11 @@ target_has_critical_mounts() {
     local device="$1" mount
     while read -r mount; do
         [[ -z "$mount" ]] && continue
-        if [[ "$mount" =~ ^(/|/boot|/boot/efi|/home|/usr|/var|/opt|/root)$ ]]; then
+        if [[ "$mount" =~ ^(/|/boot|/boot/efi|/efi|/home|/usr|/var|/opt|/root|\[SWAP\])$ ]]; then
             return 0
         fi
-    done < <(lsblk -no MOUNTPOINT "$device" 2>/dev/null)
+    # MOUNTPOINTS has all of them: one btrfs partition is both / and /home (old lsblk: one only)
+    done < <(lsblk -no MOUNTPOINTS "$device" 2>/dev/null || lsblk -no MOUNTPOINT "$device" 2>/dev/null)
     return 1
 }
 
@@ -214,6 +215,13 @@ unmount_target_partitions() {
 ensure_target_unmounted_tui() {
     local device="$1"
     [[ -b "$device" ]] || return 0
+    # Asked again at every start, not only when the target is chosen: the one saved in the
+    # configuration is a name (/dev/sdb), and after a restart it can be another disk.
+    if target_has_critical_mounts "$device"; then
+        whiptail --title "System disk" --msgbox \
+            "$device has the running system on it (/, /boot, /home...).\n\nIt cannot be the target: choose another disk." 11 66 || true
+        return 1
+    fi
     local mounted
     mounted=$(list_target_mounts "$device")
     [[ -n "$mounted" ]] || return 0
