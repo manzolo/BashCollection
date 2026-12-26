@@ -15,7 +15,7 @@ trap 'rm -rf "$WORK"' EXIT
 fail() { echo "ASSERTION FAILED: $*" >&2; exit 1; }
 
 # Build fixtures with sfdisk (util-linux) — no root needed on plain files.
-truncate -s 64M "$WORK/gpt.img" "$WORK/mbr.img" "$WORK/hybrid.img"
+truncate -s 64M "$WORK/gpt.img" "$WORK/mbr.img" "$WORK/hybrid.img" "$WORK/blank.img"
 : > "$WORK/empty.img"
 printf 'label: gpt\nsize=32M, type=uefi\ntype=linux\n' | sfdisk -q "$WORK/gpt.img"
 printf 'label: dos\ntype=83\n'                           | sfdisk -q "$WORK/mbr.img"
@@ -140,7 +140,8 @@ echo "→ boot-mode auto-detection"
 run 0 --dry-run --auto --vga none "$WORK/gpt.img";    expect "# boot-mode: uefi"
 run 0 --dry-run --auto --vga none "$WORK/mbr.img";    expect "# boot-mode: bios"
 run 0 --dry-run --auto --vga none "$WORK/hybrid.img"; expect "# boot-mode: uefi"
-run 0 --dry-run --auto --vga none "$WORK/empty.img";  expect "# boot-mode: uefi"
+run 0 --dry-run --auto --vga none "$WORK/blank.img";  expect "# boot-mode: uefi"
+run 2 --dry-run --auto --vga none "$WORK/empty.img";  expect "is an empty file"
 run 0 --dry-run --vga none "$WORK/mbr.img";           expect "# boot-mode: bios"   # auto is the default
 
 echo "→ ISO 9660 images boot as a USB CD-ROM (El Torito), hybrid ISOs as a disk"
