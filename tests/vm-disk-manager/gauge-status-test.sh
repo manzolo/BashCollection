@@ -33,9 +33,13 @@ unset -f cp
 handle_backup "$work/disk.img"; check "a good copy goes on" $? 0
 check "the copy is there" "$(cat "$work"/disk.img.backup.*)" data
 
+echo "a name with a space and a comma"
+configure_mbr_boot "/images/My VM, old.qcow2" qcow2 "" 512 none no
+check "is one argument, with the comma written twice" "$(printf '%s\n' "${QEMU_ARGS[@]}" | grep -c '^file=/images/My VM,, old.qcow2,format=qcow2,')" 1
+
 echo "QEMU"
 detect_file_format() { echo raw; }; check_kvm_support() { echo; }; check_file_lock() { return 0; }
-get_user_preferences() { echo "512|user|no"; }; configure_mbr_boot() { echo "-m 512"; }
+get_user_preferences() { echo "512|user|no"; }; configure_mbr_boot() { QEMU_ARGS=(-m 512); }
 qemu-system-x86_64() { echo "gtk initialization failed" >&2; return 1; }
 qemu_window_env() { QEMU_ENV=(); }
 real_sleep() { command sleep "$1"; }; sleep() { real_sleep 0.2; }

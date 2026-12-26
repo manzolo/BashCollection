@@ -146,13 +146,11 @@ check_free_space() {
     local file=$1
     local new_size=$2
     
-    local new_size_bytes=$(echo "$new_size" | awk '
-        /[0-9]+\.[0-9]+[KMGTP]/ {printf "%.0f", $0 * 1024 * 1024 * 1024; exit}
-        /[0-9]+[KMGTP]/ {printf "%.0f", $0 * 1024 * 1024 * 1024; exit}
-        /[0-9]+\.[0-9]+/ {printf "%.0f", $0 * 1024 * 1024 * 1024; exit}
-        {printf "%.0f", $0 * 1024 * 1024 * 1024}
-    ' 2>/dev/null || echo 0)
-    
+    # 700M is 700 MiB, not 700 GiB: the size is read as qemu-img reads it (K, M, G, T by 1024;
+    # no letter, bytes)
+    local new_size_bytes
+    new_size_bytes=$(LC_ALL=C numfmt --from=iec --round=up -- "$new_size" 2>/dev/null) || new_size_bytes=0
+
     local current_size=$(stat -c%s "$file" 2>/dev/null || echo 0)
     local available_space=$(df --output=avail -B1 "$(dirname "$file")" | tail -1)
     

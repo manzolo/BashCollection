@@ -148,10 +148,12 @@ gparted_boot() {
         echo 0
         echo "# Starting QEMU with GParted Live..."
         qemu_window_env
-        "${QEMU_ENV[@]}" qemu-system-x86_64 -drive file="$file",format="$format" -cdrom "$gparted_iso_file" -boot d -m 2048 -enable-kvm </dev/null >/dev/null 2>>"$LOG_FILE" &
-        QEMU_PID=$!
+        "${QEMU_ENV[@]}" qemu-system-x86_64 -drive "file=${file//,/,,},format=$format" -cdrom "$gparted_iso_file" -boot d -m 2048 -enable-kvm </dev/null >/dev/null 2>>"$LOG_FILE" &
+        # Not recorded for cleanup on purpose: it may be moving partitions, and closing this tool
+        # must not cut it in the middle. QEMU has its own lock on the image.
+        local gparted_pid=$!
         sleep 3
-        if kill -0 "$QEMU_PID" 2>/dev/null; then
+        if kill -0 "$gparted_pid" 2>/dev/null; then
             echo 100
             echo "# QEMU started!"
             sleep 1
@@ -166,11 +168,10 @@ gparted_boot() {
     # Status of the work, not of the gauge
     if [ "${PIPESTATUS[0]}" -eq 0 ]; then
         log "GParted QEMU started"
-        whiptail --msgbox "QEMU started with GParted Live ${gparted_iso_version}.\n\nYou can now use GParted Live to resize the partitions inside the VM.\nLogin password: live" 15 80
+        whiptail --msgbox "QEMU started with GParted Live ${gparted_iso_version}.\n\nYou can now use GParted Live to resize the partitions inside the VM.\nLogin password: live\n\nIts window stays open when you leave this tool." 15 80
     else
         log "GParted QEMU start failed"
         whiptail --msgbox "Error starting QEMU.\n\n$(tail -n 2 "$LOG_FILE")" 12 70
-        QEMU_PID=""
         return 1
     fi
     

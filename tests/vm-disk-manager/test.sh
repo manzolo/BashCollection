@@ -49,6 +49,8 @@ reset_world() {
 
 # shellcheck source=/dev/null
 source "$CLEANUP_SH"
+# shellcheck source=/dev/null
+source "$repo_dir/vm/vm-disk-manager/disk/luks.sh"
 
 # Overrides come AFTER sourcing so they win over anything the module defines
 _nbd_is_blockdev() { [ -e "$1" ]; }
@@ -107,6 +109,34 @@ check "foreign temporary NVRAM kept"         test -e "$foreign_nvram"
 check "foreign nbd1 left alone on exit"      not_called "--disconnect $work/dev/nbd1"
 check "nbd module is not unloaded"           not_called "rmmod"
 check "our nbd0 disconnected on exit"        called "qemu-nbd --disconnect $work/dev/nbd0"
+
+# ---- 5. still in use: nothing is pulled away, nothing is forgotten ----
+echo "== our device while somebody writes on it"
+reset_world; MOUNTED_PATHS=(/mnt/ours)
+mountpoint() { grep -q " on ${!#} type " "$work/mounts"; }
+umount() { echo "umount $*" >> "$CALLS"; return 1; }
+cleanup_nbd_devices
+check "the busy device is not disconnected"  bash -c "! grep -q '^qemu-nbd' '$CALLS'"
+check "no lazy or forced unmount hides it"   not_called "umount -"
+check "who is using it is not killed"        not_called "fuser -km"
+check "the user is told"                     grep -q "whiptail.*still in use" "$CALLS"
+check "the device stays recorded"            test "$NBD_DEVICE" = "$work/dev/nbd0"
+check "the mount stays recorded"             test "${MOUNTED_PATHS[*]}" = /mnt/ours
+
+# ---- 6. interrupted while connecting ----------------------------------
+echo "== interrupted between the connection and the end of the gauge"
+reset_world; NBD_DEVICE=""; unset -f umount; umount() { :; }
+: > "$work/mounts"
+bash -c 'exec -a "$0" sleep 30' "$work/disk.img" & server=$!
+command sleep 0.3; echo "$server" > "$work/sys/nbd0/pid"
+NBD_PENDING="$work/dev/nbd0" NBD_PENDING_FILE="$work/disk.img"
+cleanup
+check "our image is on it: disconnected"     called "qemu-nbd --disconnect $work/dev/nbd0"
+reset_world; NBD_DEVICE=""; : > "$work/mounts"; echo "$server" > "$work/sys/nbd0/pid"
+NBD_PENDING="$work/dev/nbd0" NBD_PENDING_FILE="$work/another.img"
+cleanup
+check "another image is on it: left alone"   not_called "--disconnect"
+kill "$server" 2>/dev/null
 
 echo "== $pass ok, $fail failed"
 [ "$fail" -eq 0 ]

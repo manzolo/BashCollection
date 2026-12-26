@@ -15,8 +15,6 @@ mount_with_guestmount() {
     fi
     
     local original_user=${SUDO_USER:-$(who am i | awk '{print $1}')}
-    local original_uid=${SUDO_UID:-$(id -u "$original_user" 2>/dev/null)}
-    local original_gid=${SUDO_GID:-$(id -g "$original_user" 2>/dev/null)}
     
     local mount_point="/mnt/vm_guest_$$"
     mkdir -p "$mount_point"
@@ -25,9 +23,6 @@ mount_with_guestmount() {
         echo 0
         echo "# Mounting with guestmount..."
         local guestmount_opts=(--add "$file" -i --rw)
-        if [ -n "$original_uid" ]; then
-            guestmount_opts+=()
-        fi
         guestmount_opts+=(-o allow_other)
         guestmount "${guestmount_opts[@]}" "$mount_point" 2>>"$LOG_FILE"
         status=$?
@@ -46,10 +41,6 @@ mount_with_guestmount() {
     if [ "${PIPESTATUS[0]}" -eq 0 ]; then
         MOUNTED_PATHS+=("$mount_point")
         sleep 2
-        if [ -n "$original_uid" ]; then
-            chown "$original_uid:$original_gid" "$mount_point" 2>/dev/null || true
-            chmod 755 "$mount_point" 2>/dev/null || true
-        fi
         local access_test="OK"
         if [ -n "$original_user" ]; then
             if ! su - "$original_user" -c "test -r '$mount_point'" 2>/dev/null; then

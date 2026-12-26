@@ -49,8 +49,7 @@ handle_analyze_structure() {
             done
         fi
         
-        safe_nbd_disconnect "$NBD_DEVICE" >/dev/null 2>&1
-        NBD_DEVICE=""
+        release_nbd_session
         
         whiptail --title "Structure Analysis" --msgbox "$analysis$luks_info" 20 80
     else
@@ -69,26 +68,12 @@ cleanup_all_state() {
         QEMU_PID=""
     fi
 
-    # Unmount all active mount points
-    for mount_point in "${MOUNTED_PATHS[@]}"; do
-        if mountpoint -q "$mount_point" 2>/dev/null; then
-            log "Unmounting $mount_point"
-            sudo umount "$mount_point" 2>/dev/null || sudo umount -l "$mount_point" 2>/dev/null
-        fi
-        sudo rmdir "$mount_point" 2>/dev/null
-    done
-    MOUNTED_PATHS=()
-
-    # Disconnect NBD devices
+    # What stands on the NBD device (mounts, volume groups, LUKS mappings), then the device. What
+    # is still in use stays, and stays recorded.
     cleanup_nbd_devices
-    
-    # Reset state variables
+    release_own_mounts || log "Left mounted, still in use: ${MOUNTED_PATHS[*]}"
+
     CLEANUP_DONE=false
-    NBD_DEVICE=""
-    MOUNTED_PATHS=()
-    LUKS_MAPPED=()
-    LVM_ACTIVE=()
-    VG_DEACTIVATED=()
     QEMU_PID=""
 
     log "State cleanup complete."
@@ -130,21 +115,23 @@ handle_mount_menu() {
 handle_image_compression() {
     local file=$1
     local filename=$(basename -- "$file")
-    local extension="${filename##*.}"
     local base="${filename%.*}"
-    local output_file="${base}_compressed.${extension}"
+    # beside the image, and named for what it is: the compressed copy is always a qcow2
+    local output_file
+    output_file="$(dirname -- "$file")/${base}_compressed.qcow2"
 
-    # Mostra il messaggio di conferma
-    if whiptail --title "Compressing Image" --yesno "The compressed file will be saved as:\n\n$output_file\n\nPress OK to continue." 10 60; then
-        # Esegui la compressione
-        compress_image "$file" "$output_file"
-        # Mostra un messaggio di successo
-        whiptail --title "Compression Complete" --msgbox "Image successfully compressed to:\n\n$output_file" 10 60
+    if [ -e "$output_file" ]; then
+        whiptail --title "Compressing Image" --msgbox "There is already a file with this name:\n\n$output_file\n\nMove it or delete it, then try again: nothing was written." 12 70
+        return 1
+    fi
+
+    if whiptail --title "Compressing Image" --yesno "The compressed file will be saved as:\n\n$output_file\n\nPress OK to continue." 12 70; then
+        if compress_image "$file" "$output_file"; then
+            whiptail --title "Compression Complete" --msgbox "Image successfully compressed to:\n\n$output_file" 10 70
+        fi
     else
-        # Se l'utente annulla, mostra un messaggio e torna al menu
         whiptail --title "Compression Cancelled" --msgbox "Compression cancelled. Returning to menu." 8 60
     fi
-    # Non è necessario fare altro; il flusso tornerà automaticamente al menu chiamante
 }
 
 handle_disk_ops_menu() {

@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: vm-disk-manager
-# PKG_VERSION: 4.1.1
+# PKG_VERSION: 4.2.0
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -72,6 +72,8 @@ LUKS_MAPPED=()
 LVM_ACTIVE=()
 # shellcheck disable=SC2034  # read by the sourced modules
 VG_DEACTIVATED=()
+# shellcheck disable=SC2034  # read by the sourced modules
+OWN_VGS=()
 # shellcheck disable=SC2034  # read by the sourced modules
 QEMU_PID=""
 # shellcheck disable=SC2034  # read by the sourced modules

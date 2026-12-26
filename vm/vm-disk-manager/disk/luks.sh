@@ -92,93 +92,63 @@ open_luks() {
     return 1
 }
 
-cleanup_lvm_volumes() {
-    log "Starting comprehensive LVM cleanup..."
-    
-    # Disattiva tutti i volumi logici attivi
-    for lv_path in /dev/mapper/vgubuntu-*; do
-        if [ -b "$lv_path" ]; then
-            local lv_name=$(basename "$lv_path")
-            log "Deactivating logical volume: $lv_name"
-            lvchange -an "$lv_path" &>>"$LOG_FILE" || true
+# The volume groups with a physical volume on what this run attached: the NBD device given, or a
+# LUKS mapping opened from it. Only these are ours: the others on this PC (the running system, the
+# disks of another tool) are never activated nor deactivated here.
+own_volume_groups() {
+    local device=$1 pv vg
+    [ -n "$device" ] || return 0
+    pvs --noheadings -o pv_name,vg_name 2>/dev/null | while read -r pv vg; do
+        [ -n "$vg" ] || continue
+        if lsblk -nspo PATH "$pv" 2>/dev/null | grep -qx "$device"; then
+            echo "$vg"
         fi
-    done
-    
-    # Disattiva tutti i volume groups (SILENZIOSAMENTE)
-    for vg in $(vgs --noheadings -o vg_name 2>/dev/null); do
-        vg=$(echo "$vg" | tr -d ' ')
-        if [ -n "$vg" ]; then
-            log "Deactivating volume group: $vg"
-            vgchange -an "$vg" &>>"$LOG_FILE" || true
-        fi
-    done
-    
-    # Forzatura finale dei device mapper
-    for dm_dev in /dev/mapper/vgubuntu-*; do
-        if [ -b "$dm_dev" ]; then
-            local dm_name=$(basename "$dm_dev")
-            log "Removing device mapper: $dm_name"
-            dmsetup remove "$dm_name" &>>"$LOG_FILE" || true
-        fi
-    done
-    
-    sleep 2
-    log "LVM cleanup completed"
+    done | sort -u
 }
 
-# 2. Miglioramento della funzione di cleanup LUKS
+# Activates the volume groups found on the NBD device of this run, and records them in OWN_VGS
+activate_own_volume_groups() {
+    local vg
+    pvscan --cache &>>"$LOG_FILE" || true
+    while read -r vg; do
+        [ -n "$vg" ] || continue
+        log "Activating volume group of the image: $vg"
+        vgchange -ay "$vg" &>>"$LOG_FILE" || return 1
+        [[ " ${OWN_VGS[*]} " == *" $vg "* ]] || OWN_VGS+=("$vg")
+    done < <(own_volume_groups "$NBD_DEVICE")
+}
+
+# Deactivates the volume groups this run activated (OWN_VGS), and no other. One that does not go
+# (a volume is still in use) stays in the list: it is still ours to close.
+cleanup_lvm_volumes() {
+    local vg left=()
+    for vg in "${OWN_VGS[@]}"; do
+        [ -n "$vg" ] || continue
+        log "Deactivating volume group: $vg"
+        if ! vgchange -an "$vg" &>>"$LOG_FILE"; then
+            log "Volume group $vg is still in use"
+            left+=("$vg")
+        fi
+    done
+    OWN_VGS=("${left[@]}")
+    [ ${#OWN_VGS[@]} -eq 0 ]
+}
+
+# Closes the LUKS mappings this run opened (LUKS_MAPPED), and no other: a mapping named luks_*
+# that is not in the list was opened by someone else
 cleanup_luks_mappings() {
-    log "Starting comprehensive LUKS cleanup..."
-    
-    # Chiudi tutti i mapping LUKS esistenti
+    local luks_map left=()
     for luks_map in "${LUKS_MAPPED[@]}"; do
         if [ -n "$luks_map" ] && [ -b "/dev/mapper/$luks_map" ]; then
             log "Closing LUKS mapping: $luks_map"
-            cryptsetup luksClose "$luks_map" 2>>"$LOG_FILE" || {
-                log "Force closing LUKS mapping: $luks_map"
-                dmsetup remove "$luks_map" 2>>"$LOG_FILE" || true
-            }
+            if ! cryptsetup luksClose "$luks_map" 2>>"$LOG_FILE"; then
+                log "Could not close LUKS mapping $luks_map"
+                left+=("$luks_map")
+            fi
         fi
     done
-    
-    # Cerca e chiudi eventuali mapping LUKS orfani
-    for luks_dev in /dev/mapper/luks_*; do
-        if [ -b "$luks_dev" ]; then
-            local luks_name=$(basename "$luks_dev")
-            log "Found orphaned LUKS mapping: $luks_name"
-            cryptsetup luksClose "$luks_name" 2>>"$LOG_FILE" || {
-                log "Force removing orphaned LUKS mapping: $luks_name"
-                dmsetup remove "$luks_name" 2>>"$LOG_FILE" || true
-            }
-        fi
-    done
-    
-    LUKS_MAPPED=()
-    sleep 2
-    log "LUKS cleanup completed"
-}
-
-# 3. Funzione di cleanup preventivo all'inizio di ogni operazione
-preventive_cleanup() {
-    log "Starting preventive cleanup before NBD operations..."
-    
-    # Pulisci eventuali mount points orfani
-    for mount_dir in /mnt/nbd_mount_*; do
-        if [ -d "$mount_dir" ] && mountpoint -q "$mount_dir" 2>/dev/null; then
-            log "Unmounting orphaned mount point: $mount_dir"
-            umount "$mount_dir" 2>/dev/null || umount -l "$mount_dir" 2>/dev/null
-            rmdir "$mount_dir" 2>/dev/null
-        fi
-    done
-    
-    # Pulisci LVM e LUKS prima di iniziare
-    cleanup_lvm_volumes
-    cleanup_luks_mappings
-    
-    # Pulisci device NBD orfani
-    cleanup_stale_nbd_devices
-    
-    log "Preventive cleanup completed"
+    LUKS_MAPPED=("${left[@]}")
+    [ ${#LUKS_MAPPED[@]} -eq 0 ]
 }
 
 verify_device_state() {

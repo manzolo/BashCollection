@@ -27,6 +27,13 @@ connect_nbd() {
 
     log "Starting connect_nbd for $file (format: $format)"
 
+    # The state of this run is of one device: a second one would make it forget the first
+    if [ -n "$NBD_DEVICE" ]; then
+        log "$NBD_DEVICE is still attached by this session"
+        whiptail --msgbox "This session still has $NBD_DEVICE attached:\n\n${MOUNTED_PATHS[*]:-(nothing mounted)}\n\nLet go of it first: Mount/Unmount > NBD Cleaner." 12 70
+        return 1
+    fi
+
     if ! check_file_lock "$file"; then
         log "File lock check failed"
         return 1
@@ -43,6 +50,9 @@ connect_nbd() {
         return 1
     fi
 
+    # Known before the attempt: interrupted between the connection and the end of the gauge,
+    # cleanup looks here to see whether the device is served from our image
+    NBD_PENDING="$candidate" NBD_PENDING_FILE="$file"
     local retries=3
     (
         for i in $(seq 1 $retries); do
@@ -76,6 +86,7 @@ connect_nbd() {
 
     if [ "$connect_status" -eq 0 ]; then
         NBD_DEVICE="$candidate"
+        NBD_PENDING="" NBD_PENDING_FILE=""
         return 0
     else
         whiptail --msgbox "NBD connection failed after retries. Check log: $LOG_FILE" 8 50
@@ -83,238 +94,6 @@ connect_nbd() {
         return 1
     fi
 }
-
-# Function to safely disconnect NBD
-safe_nbd_disconnect() {
-    local device=$1
-    
-    if [ -z "$device" ]; then
-        log "No NBD device specified for disconnect"
-        return 0
-    fi
-    
-    log "Starting safe disconnect for $device"
-    
-    # Metodo 1: lsof con filtri specifici e warning soppressi
-    check_nbd_usage_filtered() {
-        local nbd_device=$1
-        
-        # Usa lsof con opzioni specifiche per ridurre warning
-        # -w: sopprime warning su filesystem inaccessibili
-        # +D: cerca solo nella directory specifica se necessario
-        local lsof_output
-        lsof_output=$(lsof -w "$nbd_device" 2>/dev/null | tail -n +2)
-        
-        if [ -n "$lsof_output" ]; then
-            log "NBD device $nbd_device is still in use:"
-            log "$lsof_output"
-            return 1
-        fi
-        return 0
-    }
-    
-    # Metodo 2: Controllo alternativo senza lsof usando /proc
-    check_nbd_usage_proc() {
-        local nbd_device=$1
-        local device_major_minor
-        
-        if [ ! -b "$nbd_device" ]; then
-            return 0  # Device non esiste, quindi non è in uso
-        fi
-        
-        # Ottieni major:minor del device
-        device_major_minor=$(stat -c "%t:%T" "$nbd_device" 2>/dev/null)
-        if [ -z "$device_major_minor" ]; then
-            return 0
-        fi
-        
-        # Converti da hex a decimale
-        local major=$(printf "%d" "0x${device_major_minor%:*}")
-        local minor=$(printf "%d" "0x${device_major_minor#*:}")
-        local device_id="${major}:${minor}"
-        
-        # Cerca nei file descriptor aperti
-        local processes_using_device=()
-        for proc_fd in /proc/*/fd/*; do
-            if [ -L "$proc_fd" ]; then
-                local link_target=$(readlink "$proc_fd" 2>/dev/null)
-                if [[ "$link_target" == "$nbd_device" ]] || [[ "$link_target" =~ ${nbd_device}p[0-9]+ ]]; then
-                    local pid=$(echo "$proc_fd" | cut -d'/' -f3)
-                    processes_using_device+=("$pid")
-                fi
-            fi
-        done
-        
-        # Cerca nei mount points
-        if mount | grep -q "$nbd_device"; then
-            log "NBD device $nbd_device has mounted partitions"
-            return 1
-        fi
-        
-        if [ ${#processes_using_device[@]} -gt 0 ]; then
-            log "NBD device $nbd_device is in use by processes: ${processes_using_device[*]}"
-            return 1
-        fi
-        
-        return 0
-    }
-    
-    # Metodo 3: Controllo con fuser (se disponibile)
-    check_nbd_usage_fuser() {
-        local nbd_device=$1
-        
-        if ! command -v fuser &> /dev/null; then
-            return 0  # fuser non disponibile, skip
-        fi
-        
-        # fuser è generalmente più silenzioso di lsof
-        if fuser -s "$nbd_device" 2>/dev/null; then
-            log "NBD device $nbd_device is in use (detected by fuser)"
-            return 1
-        fi
-        return 0
-    }
-    
-    # Funzione principale di controllo con fallback multipli
-    is_nbd_in_use() {
-        local nbd_device=$1
-        
-        # Prova prima con fuser (più pulito)
-        if command -v fuser &> /dev/null; then
-            if ! check_nbd_usage_fuser "$nbd_device"; then
-                return 0  # In uso
-            fi
-        fi
-        
-        # Poi con il metodo /proc (più affidabile)
-        if ! check_nbd_usage_proc "$nbd_device"; then
-            return 0  # In uso
-        fi
-        
-        # Infine con lsof filtrato (come fallback)
-        if ! check_nbd_usage_filtered "$nbd_device"; then
-            return 0  # In uso
-        fi
-        
-        return 1  # Non in uso
-    }
-    
-    # Smonta tutte le partizioni prima della disconnessione
-    unmount_nbd_partitions() {
-        local base_device=$1
-        log "Unmounting partitions for $base_device"
-        
-        # Trova e smonta tutte le partizioni
-        for partition in "${base_device}p"*; do
-            if [ -b "$partition" ]; then
-                log "Checking partition $partition"
-                if mount | grep -q "^$partition "; then
-                    log "Unmounting $partition"
-                    if ! umount "$partition" 2>/dev/null; then
-                        log "Force unmounting $partition"
-                        umount -f "$partition" 2>/dev/null || umount -l "$partition" 2>/dev/null
-                    fi
-                fi
-            fi
-        done
-        
-        # Verifica che il device base non sia montato
-        if mount | grep -q "^$base_device "; then
-            log "Unmounting base device $base_device"
-            if ! umount "$base_device" 2>/dev/null; then
-                log "Force unmounting base device $base_device"
-                umount -f "$base_device" 2>/dev/null || umount -l "$base_device" 2>/dev/null
-            fi
-        fi
-    }
-    
-    # Esecuzione della disconnessione
-    unmount_nbd_partitions "$device"
-    
-    # Attendi un momento per il cleanup
-    sleep 1
-    
-    # Controlla se è ancora in uso
-    local max_attempts=5
-    local attempt=1
-    
-    while [ $attempt -le $max_attempts ]; do
-        if is_nbd_in_use "$device"; then
-            log "NBD device $device is free, proceeding with disconnect (attempt $attempt)"
-            break
-        else
-            log "NBD device $device still in use, waiting... (attempt $attempt/$max_attempts)"
-            if [ $attempt -eq $max_attempts ]; then
-                log "Warning: Forcing NBD disconnect after $max_attempts attempts"
-                # Lista i processi che ancora usano il device per il log
-                if command -v fuser &> /dev/null; then
-                    local using_processes=$(fuser -v "$device" 2>&1 | tail -n +2 || true)
-                    if [ -n "$using_processes" ]; then
-                        log "Processes still using $device: $using_processes"
-                    fi
-                fi
-            fi
-            sleep 2
-            ((attempt++))
-        fi
-    done
-    
-    # Disconnetti il device NBD
-    log "Disconnecting NBD device $device"
-    if qemu-nbd --disconnect "$device" 2>/dev/null; then
-        log "NBD device $device disconnected successfully"
-        
-        # Verifica che sia realmente disconnesso
-        sleep 1
-        if [ ! -b "$device" ] || ! ls -la "$device" &>/dev/null; then
-            log "NBD device $device confirmed disconnected"
-        else
-            log "Warning: NBD device $device still exists after disconnect"
-        fi
-    else
-        log "Error disconnecting NBD device $device, trying alternative methods"
-        
-        # Metodo alternativo: usa nbd-client se disponibile
-        if command -v nbd-client &> /dev/null; then
-            log "Trying nbd-client disconnect"
-            nbd-client -d "$device" 2>/dev/null && log "NBD disconnected via nbd-client"
-        fi
-        
-        # Ultimo tentativo: forza il cleanup del modulo
-        if lsmod | grep -q nbd; then
-            local nbd_num=$(echo "$device" | sed 's/.*nbd//')
-            if [ -n "$nbd_num" ]; then
-                echo "$nbd_num" > /sys/block/nbd${nbd_num}/pid 2>/dev/null || true
-            fi
-        fi
-    fi
-    
-    log "NBD disconnect procedure completed for $device"
-}
-
-# Funzione per il controllo e cleanup preventivo dei device NBD
-cleanup_stale_nbd_devices() {
-    log "Checking for stale NBD devices..."
-    
-    for nbd_dev in /dev/nbd*; do
-        if [ -b "$nbd_dev" ] && [[ "$nbd_dev" =~ /dev/nbd[0-9]+$ ]]; then
-            # Controlla se il device è connesso ma non in uso
-            if qemu-nbd --list 2>/dev/null | grep -q "$nbd_dev" || \
-               [ -r "/sys/block/$(basename "$nbd_dev")/pid" ] && \
-               [ "$(cat "/sys/block/$(basename "$nbd_dev")/pid" 2>/dev/null)" != "0" ]; then
-                
-                log "Found active NBD device: $nbd_dev"
-                
-                # Controlla se è in uso
-                if is_nbd_in_use "$nbd_dev"; then
-                    log "NBD device $nbd_dev is free but still connected, cleaning up"
-                    qemu-nbd --disconnect "$nbd_dev" 2>/dev/null || true
-                fi
-            fi
-        fi
-    done
-}
-
 
 # Function to mount with NBD
 mount_with_nbd() {
@@ -325,8 +104,17 @@ mount_with_nbd() {
         format="raw"
     fi
     
-    preventive_cleanup
-    
+    # One image at a time: the state of this run (device, mounts, LUKS) is of one device, and a
+    # second one would make it forget the first, which would stay attached for ever.
+    if [ -n "$NBD_DEVICE" ]; then
+        if ! whiptail --title "NBD Mount" --yesno "This session already has something mounted:\n\n${MOUNTED_PATHS[*]:-$NBD_DEVICE}\n\nUnmount it and go on?" 13 70 3>&1 1>&2 2>&3; then
+            return 1
+        fi
+        if ! release_nbd_session; then
+            return 1
+        fi
+    fi
+
     if ! connect_nbd "$file" "$format"; then
         whiptail --msgbox "NBD connection error. Check $LOG_FILE for details." 8 50 3>&1 1>&2 2>&3
         return 1
@@ -345,8 +133,7 @@ mount_with_nbd() {
     
     if [ ${#part_items[@]} -eq 0 ]; then
         whiptail --msgbox "No partitions found." 8 50 3>&1 1>&2 2>&3
-        safe_nbd_disconnect "$NBD_DEVICE" >> "$LOG_FILE" 2>&1
-        NBD_DEVICE=""
+        release_nbd_session
         return 1
     fi
     
@@ -356,8 +143,7 @@ mount_with_nbd() {
     local choice=$(whiptail --title "NBD Mount" --menu "Select the partition to mount:" 18 70 10 "${part_items[@]}" 3>&1 1>&2 2>&3)
     
     if [ $? -ne 0 ]; then
-        safe_nbd_disconnect "$NBD_DEVICE" >> "$LOG_FILE" 2>&1
-        NBD_DEVICE=""
+        release_nbd_session
         return 1
     fi
     
@@ -371,8 +157,7 @@ mount_with_nbd() {
                 luks_info="$luks_info$(basename "$part")\n"
             done
         fi
-        safe_nbd_disconnect "$NBD_DEVICE" >> "$LOG_FILE" 2>&1
-        NBD_DEVICE=""
+        release_nbd_session
         whiptail --title "Full Analysis" --msgbox "$analysis$luks_info" 20 80 3>&1 1>&2 2>&3
         return 0
     fi
@@ -389,8 +174,7 @@ mount_with_nbd() {
     
     if [ -z "$selected_part" ]; then
         whiptail --msgbox "Selection error." 8 50 3>&1 1>&2 2>&3
-        safe_nbd_disconnect "$NBD_DEVICE" >> "$LOG_FILE" 2>&1
-        NBD_DEVICE=""
+        release_nbd_session
         return 1
     fi
     
@@ -411,8 +195,7 @@ mount_with_nbd() {
             LUKS_MAPPED+=("$luks_name")
         else
             whiptail --msgbox "Cannot open the LUKS partition. Check $LOG_FILE for details." 8 50 3>&1 1>&2 2>&3
-            safe_nbd_disconnect "$NBD_DEVICE" >> "$LOG_FILE" 2>&1
-            NBD_DEVICE=""
+            release_nbd_session
             return 1
         fi
     fi
@@ -422,14 +205,12 @@ mount_with_nbd() {
     if [ "$fs_type" == "LVM2_member" ]; then
         log "LVM2_member filesystem detected on $selected_part. Activating volume groups..."
         
-        if ! vgchange -ay &>>"$LOG_FILE"; then
+        if ! activate_own_volume_groups; then
             whiptail --msgbox "Failed to activate LVM volume groups.\nCheck log for details." 10 60 3>&1 1>&2 2>&3
-            safe_nbd_disconnect "$NBD_DEVICE" >> "$LOG_FILE" 2>&1
-            NBD_DEVICE=""
+            release_nbd_session
             return 1
         fi
         
-        LVM_ACTIVE+=("$selected_part")
         log "LVM volume groups activated successfully."
         
         # Wait a moment for devices to appear
@@ -440,35 +221,28 @@ mount_with_nbd() {
         local lv_devices=()
         
         # Build list of available logical volumes
-        for lv_path in /dev/mapper/*; do
-            if [ -b "$lv_path" ]; then
-                local basename_lv=$(basename "$lv_path")
-                # Skip LUKS devices and control device
-                if [[ "$basename_lv" != "luks_"* ]] && [[ "$basename_lv" != "control" ]]; then
-                    local lv_fs_type=$(blkid -o value -s TYPE "$lv_path" 2>/dev/null || echo "unknown")
-                    local lv_size=$(lsblk -no SIZE "$lv_path" 2>/dev/null || echo "?")
-                    lv_items+=("$lv_counter" "$basename_lv - $lv_fs_type ($lv_size)")
-                    lv_devices+=("$lv_path")
-                    log "Found LV: $lv_path ($lv_fs_type, $lv_size)"
-                    ((lv_counter++))
-                fi
-            fi
-        done
+        local lv_path
+        while read -r lv_path; do
+            [ -b "$lv_path" ] || continue
+            local basename_lv=$(basename "$lv_path")
+            local lv_fs_type=$(blkid -o value -s TYPE "$lv_path" 2>/dev/null || echo "unknown")
+            local lv_size=$(lsblk -dno SIZE "$lv_path" 2>/dev/null || echo "?")
+            lv_items+=("$lv_counter" "$basename_lv - $lv_fs_type ($lv_size)")
+            lv_devices+=("$lv_path")
+            log "Found LV: $lv_path ($lv_fs_type, $lv_size)"
+            ((lv_counter++))
+        done < <([ ${#OWN_VGS[@]} -eq 0 ] || lvs --noheadings -o lv_dm_path "${OWN_VGS[@]}" 2>/dev/null | tr -d ' ')
         
         if [ ${#lv_items[@]} -eq 0 ]; then
             whiptail --msgbox "No logical volumes found after activating LVM." 10 60 3>&1 1>&2 2>&3
-            vgchange -an &>>"$LOG_FILE" || true
-            safe_nbd_disconnect "$NBD_DEVICE" >> "$LOG_FILE" 2>&1
-            NBD_DEVICE=""
+            release_nbd_session
             return 1
         fi
         
         local lv_choice=$(whiptail --title "LVM Logical Volumes" --menu "Select logical volume to mount:" 18 70 10 "${lv_items[@]}" 3>&1 1>&2 2>&3)
         if [ $? -ne 0 ]; then
             log "User cancelled LVM logical volume selection."
-            vgchange -an &>>"$LOG_FILE" || true
-            safe_nbd_disconnect "$NBD_DEVICE" >> "$LOG_FILE" 2>&1
-            NBD_DEVICE=""
+            release_nbd_session
             return 1
         fi
         
@@ -479,9 +253,7 @@ mount_with_nbd() {
             log "Selected logical volume: $device_to_mount"
         else
             whiptail --msgbox "Invalid selection." 8 50 3>&1 1>&2 2>&3
-            vgchange -an &>>"$LOG_FILE" || true
-            safe_nbd_disconnect "$NBD_DEVICE" >> "$LOG_FILE" 2>&1
-            NBD_DEVICE=""
+            release_nbd_session
             return 1
         fi
     fi
@@ -631,15 +403,9 @@ mount_with_nbd() {
     
     if [ "$mount_success" = true ]; then
         MOUNTED_PATHS+=("$mount_point")
-        if [ -n "$original_user" ]; then
-            local original_uid=$(id -u "$original_user" 2>/dev/null)
-            local original_gid=$(id -g "$original_user" 2>/dev/null)
-            if [ -n "$original_uid" ] && [ -n "$original_gid" ]; then
-                chmod 755 "$mount_point" 2>/dev/null || true
-                chown "$original_uid:$original_gid" "$mount_point" 2>/dev/null || true
-            fi
-        fi
-        
+        # The owner and the mode of the mount point are those of the root directory of the image:
+        # they are not touched, or the system inside gets a / that belongs to the user.
+
         log "Mounted $device_to_mount at $mount_point" >> "$LOG_FILE"
         
         local action_options=(
@@ -684,62 +450,19 @@ mount_with_nbd() {
         
         log "Shell/chroot exited, cleaning up mount and NBD"
         
-                # === START OF IMPROVED CLEANUP LOGIC ===
-        
-        # 1. Unmount all mounted paths
-        for mnt_path in "${MOUNTED_PATHS[@]}"; do
-            if mountpoint -q "$mnt_path" 2>/dev/null; then
-                log "Unmounting $mnt_path"
-                umount "$mnt_path" 2>>"$LOG_FILE" || umount -l "$mnt_path" 2>>"$LOG_FILE"
-                rmdir "$mnt_path" 2>/dev/null
-            fi
-        done
-        MOUNTED_PATHS=()
-        
-        # 2. Comprehensive LVM cleanup
-        cleanup_lvm_volumes
-        LVM_ACTIVE=()
-        
-        # 3. Comprehensive LUKS cleanup
-        cleanup_luks_mappings
-        
-        # 4. Wait for device cleanup
-        sleep 3
-        
-        # 5. Disconnect NBD device
-        if [ -n "$NBD_DEVICE" ] && [ -b "$NBD_DEVICE" ]; then
-            safe_nbd_disconnect "$NBD_DEVICE" >> "$LOG_FILE" 2>&1
-            NBD_DEVICE=""
-            log "Disconnected NBD device"
-        fi
-        
-        # 6. Final cleanup verification
-        sleep 2
-        if lsmod | grep -q nbd; then
-            log "NBD module still loaded - this is normal"
-        fi
-        
-        # === END OF IMPROVED CLEANUP LOGIC ===
-        
+        # The mounts, the volume groups and the LUKS mappings of this run, then the device
+        release_nbd_session || return 1
+
         whiptail --msgbox "Mount and NBD cleaned up successfully." 8 50 3>&1 1>&2 2>&3
         return 0
     else
-        # === START OF FAILED MOUNT CLEANUP LOGIC ===
-        if [ -n "$luks_name" ] && [ -b "/dev/mapper/$luks_name" ]; then
-            log "Closing LUKS mapping $luks_name on mount failure"
-            cryptsetup luksClose "$luks_name" 2>>"$LOG_FILE" || log "Failed to close LUKS $luks_name"
-            LUKS_MAPPED=("${LUKS_MAPPED[@]/$luks_name}")
-        fi
+        # what may be there goes with the rest: one half mounted is a mount of this run
         if mountpoint -q "$mount_point" 2>/dev/null; then
-            umount "$mount_point" 2>>"$LOG_FILE" || umount -l "$mount_point" 2>>"$LOG_FILE"
-            MOUNTED_PATHS=("${MOUNTED_PATHS[@]/$mount_point}")
+            MOUNTED_PATHS+=("$mount_point")
+        else
+            rmdir "$mount_point" 2>/dev/null
         fi
-        rmdir "$mount_point" 2>/dev/null
-        if [ -n "$NBD_DEVICE" ] && [ -b "$NBD_DEVICE" ]; then
-            safe_nbd_disconnect "$NBD_DEVICE" >> "$LOG_FILE" 2>&1
-            NBD_DEVICE=""
-        fi
-        # === END OF FAILED MOUNT CLEANUP LOGIC ===
+        release_nbd_session
         whiptail --msgbox "Mount failed. Check $LOG_FILE for details." 8 50 3>&1 1>&2 2>&3
         return 1
     fi

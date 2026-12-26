@@ -199,11 +199,6 @@ build_partition_info() {
     return 0
 }
 
-# Gestione filesystem XFS
-handle_xfs_filesystem() {
-    local target_dev=$1
-    whiptail --msgbox "XFS detected. The partition has been extended, but the filesystem still needs to be resized.\n\nTo complete, use the 'Advanced Mount (NBD)' option, mount the partition, and run 'xfs_growfs <mount_point>'.\n\nAlternatively, you can boot the image with GParted Live to do it graphically." 20 80
-}
 
 # Gestione filesystem non supportati
 handle_unsupported_filesystem() {

@@ -5,6 +5,110 @@ log() {
     echo "[$(date '+%H:%M:%S')] $1" >> "$LOG_FILE"
 }
 
+# Lets go of what this run put on its NBD device, from the top: the mounts, the volume groups, the
+# LUKS mappings. It stops at the first that is still in use, and what is left stays recorded: a
+# lazy unmount would hide a filesystem that somebody is still writing, not close it.
+release_own_mounts() {
+    local path left=()
+    for path in "${MOUNTED_PATHS[@]}"; do
+        [ -n "$path" ] || continue
+        if mountpoint -q "$path" 2>/dev/null; then
+            log "Unmounting $path"
+            if ! umount "$path" 2>>"$LOG_FILE"; then
+                sleep 2
+                if ! umount "$path" 2>>"$LOG_FILE"; then
+                    log "$path is still in use"
+                    left+=("$path")
+                    continue
+                fi
+            fi
+        fi
+        rmdir "$path" 2>/dev/null
+    done
+    MOUNTED_PATHS=("${left[@]}")
+    [ ${#MOUNTED_PATHS[@]} -eq 0 ] || return 1
+    cleanup_lvm_volumes && cleanup_luks_mappings
+}
+
+# True when something still holds the device or one of its partitions: a mount, a device-mapper
+# target (LVM, LUKS) or a process with it open
+nbd_is_busy() {
+    local device=$1 name pid
+    name=$(basename "$device")
+    _nbd_is_blockdev "$device" || return 1
+    if mount | awk -v d="^${device}(p[0-9]+)?$" '$1 ~ d {found=1} END {exit !found}'; then return 0; fi
+    if ls "$NBD_SYS_DIR/$name"/holders/* "$NBD_SYS_DIR/$name"/"$name"p*/holders/* >/dev/null 2>&1; then return 0; fi
+    # who has it open; qemu-nbd, which serves it, always does
+    if command -v fuser >/dev/null 2>&1; then
+        for pid in $(fuser "$device" "$device"p* 2>/dev/null); do
+            [ "$(ps -o comm= -p "$pid" 2>/dev/null)" = qemu-nbd ] || return 0
+        done
+    fi
+    # What no list shows (a lazy unmount, a mount in the namespace of another program): the kernel
+    # does not read the partitions again while one of them is in use
+    if LC_ALL=C blockdev --rereadpt "$device" 2>&1 | grep -qi busy; then return 0; fi
+    return 1
+}
+
+# Disconnects the NBD device this run connected, and forgets it only when it is gone. If something
+# still holds it, it waits, then fails and leaves it attached: pulling the disk from under who is
+# writing loses the data.
+safe_nbd_disconnect() {
+    local device=$1 mounted attempt busy=true
+
+    if [ -z "$device" ]; then
+        log "No NBD device specified for disconnect"
+        return 0
+    fi
+    log "Starting safe disconnect for $device"
+
+    while read -r mounted; do
+        [ -n "$mounted" ] || continue
+        log "Unmounting $mounted"
+        umount "$mounted" 2>>"$LOG_FILE" || log "$mounted is still in use"
+    done < <(mount | awk -v d="^${device}(p[0-9]+)?$" '$1 ~ d {print $3}')
+
+    for attempt in 1 2 3 4 5; do
+        # asked once each time: the question makes udev look at the partitions, and for a moment
+        # that is somebody who has them open
+        command -v udevadm >/dev/null 2>&1 && udevadm settle -t 5 2>/dev/null
+        nbd_is_busy "$device" || { busy=false; break; }
+        log "NBD device $device still in use, waiting... (attempt $attempt/5)"
+        sleep 1
+    done
+    if $busy; then
+        log "$device is still in use and stays attached: $(lsblk -nro NAME,TYPE,MOUNTPOINT "$device" 2>/dev/null | tr '\n' ';')"
+        return 1
+    fi
+
+    if qemu-nbd --disconnect "$device" >>"$LOG_FILE" 2>&1; then
+        log "NBD device $device disconnected"
+        if [ "$device" = "$NBD_DEVICE" ]; then NBD_DEVICE=""; fi
+        return 0
+    fi
+    log "Error disconnecting NBD device $device"
+    return 1
+}
+
+# Everything this run has on its NBD device, then the device. When something is still in use it
+# tells the user and fails: nothing is forgotten, so it can be tried again.
+release_nbd_session() {
+    local device="$NBD_DEVICE"
+    [ -n "$device" ] || return 0
+    if release_own_mounts && safe_nbd_disconnect "$device"; then
+        return 0
+    fi
+    whiptail --title "Still in use" --msgbox "$device is still in use, and stays attached:\n\n${MOUNTED_PATHS[*]:-$device}\n\nA program has a file of the image open, or a shell is in its folder. Close it, then use Mount/Unmount > NBD Cleaner, or:\n\nsudo qemu-nbd --disconnect $device" 17 72
+    return 1
+}
+
+# True when the NBD device is served by a qemu-nbd that was given that image
+_nbd_serves() {
+    local pid
+    pid=$(cat "$NBD_SYS_DIR/$(basename "$1")/pid" 2>/dev/null)
+    [ -n "$pid" ] && tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null | grep -qxF -- "$2"
+}
+
 # Comprehensive cleanup function
 cleanup() {
     log "Starting cleanup"
@@ -17,45 +121,17 @@ cleanup() {
         kill -9 "$QEMU_PID" 2>/dev/null
     fi
     
-    # Unmount all mounted paths
-    for path in "${MOUNTED_PATHS[@]}"; do
-        if mountpoint -q "$path" 2>/dev/null; then
-            log "Unmounting $path"
-            for i in {1..3}; do
-                if umount "$path" 2>/dev/null || umount -f "$path" 2>/dev/null; then
-                    break
-                fi
-                sleep 1
-            done
-            if mountpoint -q "$path" 2>/dev/null; then
-                umount -l "$path" 2>/dev/null
-            fi
-            rmdir "$path" 2>/dev/null
-        fi
-    done
-    
-    # Deactivate LVM
-    for lv in "${LVM_ACTIVE[@]}"; do
-        log "Deactivating LV $lv"
-        lvchange -an "$lv" 2>/dev/null
-    done
-    
-    # Deactivate VG
-    for vg in "${VG_DEACTIVATED[@]}"; do
-        log "Deactivating VG $vg"
-        vgchange -an "$vg" &>/dev/null
-    done
-    
-    # Close LUKS
-    for luks in "${LUKS_MAPPED[@]}"; do
-        log "Closing LUKS $luks"
-        cryptsetup luksClose "$luks" 2>/dev/null
-    done
-    
+    # Interrupted while it was connecting: the device is ours if our image is on it
+    if [ -z "$NBD_DEVICE" ] && [ -n "${NBD_PENDING:-}" ] && _nbd_serves "$NBD_PENDING" "$NBD_PENDING_FILE"; then
+        NBD_DEVICE="$NBD_PENDING"
+    fi
+
     # Disconnect only the NBD device this run connected. Devices attached by
     # other tools (another vm-disk-manager, manzolo-chroot, a running backup)
-    # are not ours to touch: see cleanup_nbd_devices.
+    # are not ours to touch: see cleanup_nbd_devices. Its mounts, volume groups
+    # and LUKS mappings go first; guestmount has mounts and no device.
     cleanup_nbd_devices
+    release_own_mounts || log "Left mounted, still in use: ${MOUNTED_PATHS[*]}"
 
     # Remove only the temporary NVRAM file this process created
     # (qemu_utils.sh: /tmp/OVMF_VARS_$$.fd). A glob here used to delete the
@@ -170,10 +246,9 @@ cleanup_nbd_devices() {
         return 1
     }
 
-    # The tracked device: always ours
+    # The tracked device: always ours, but who is using it is not killed for it
     if [ -n "$NBD_DEVICE" ] && _nbd_is_blockdev "$NBD_DEVICE"; then
-        _detach_one_nbd "$NBD_DEVICE" || true
-        NBD_DEVICE=""
+        if release_nbd_session; then cleaned=$((cleaned+1)); fi
     fi
 
     # Any other active device: only on explicit request, and only after the

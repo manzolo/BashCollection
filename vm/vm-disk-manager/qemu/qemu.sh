@@ -79,7 +79,8 @@ test_vm_qemu() {
             local audio="${network#*|}"
             network="${network%%|*}"
             
-            qemu_args=($(configure_mbr_boot "$file" "$file_format" "$kvm_option" "$memory" "$network" "$audio"))
+            configure_mbr_boot "$file" "$file_format" "$kvm_option" "$memory" "$network" "$audio"
+            qemu_args=("${QEMU_ARGS[@]}")
             boot_description="Enhanced MBR Boot (${memory}MB RAM, Network: $network, Audio: $audio)"
             ;;
         2)
@@ -95,12 +96,12 @@ test_vm_qemu() {
             local audio="${network#*|}"
             network="${network%%|*}"
             
-            qemu_args=($(configure_uefi_boot "$file" "$file_format" "$kvm_option" "$memory" "$network" "$audio"))
-            if [ $? -ne 0 ]; then
+            if ! configure_uefi_boot "$file" "$file_format" "$kvm_option" "$memory" "$network" "$audio"; then
                 log "UEFI configuration failed" >> "$LOG_FILE"
                 whiptail --msgbox "UEFI configuration failed. Returning to main menu." 8 50
                 return 1
             fi
+            qemu_args=("${QEMU_ARGS[@]}")
             boot_description="UEFI/EFI Boot (${memory}MB RAM, Network: $network, Audio: $audio)"
             ;;
         3)
@@ -116,7 +117,8 @@ test_vm_qemu() {
             local audio="${network#*|}"
             network="${network%%|*}"
             
-            qemu_args=($(configure_headless_boot "$file" "$file_format" "$kvm_option" "$memory" "$network"))
+            configure_headless_boot "$file" "$file_format" "$kvm_option" "$memory" "$network"
+            qemu_args=("${QEMU_ARGS[@]}")
             boot_description="Headless Mode (${memory}MB RAM, Network: $network, Audio: disabled)"
             whiptail --msgbox "Headless mode starting.\n\nSSH Access: ssh -p 2222 user@localhost\nMonitor: telnet localhost 4444\n\nTo exit QEMU:\n- Use 'quit' in monitor console\n- Or press Ctrl+A, then X" 14 60
             ;;
@@ -128,7 +130,7 @@ test_vm_qemu() {
                 whiptail --msgbox "Custom configuration cancelled or empty. Returning to main menu." 8 50
                 return 1
             fi
-            qemu_args=(-drive "file=$file,format=$file_format,if=virtio")
+            qemu_args=(-drive "file=${file//,/,,},format=$file_format,if=virtio")
             IFS=' ' read -ra ADDR <<< "$custom_args"
             qemu_args+=("${ADDR[@]}")
             boot_description="Custom Boot"
@@ -146,7 +148,8 @@ test_vm_qemu() {
             local audio="${network#*|}"
             network="${network%%|*}"
             
-            qemu_args=($(configure_debug_boot "$file" "$file_format" "$kvm_option" "$memory" "$network" "$audio"))
+            configure_debug_boot "$file" "$file_format" "$kvm_option" "$memory" "$network" "$audio"
+            qemu_args=("${QEMU_ARGS[@]}")
             boot_description="Debug Mode (${memory}MB RAM, Network: $network, Audio: $audio)"
             ;;
     esac

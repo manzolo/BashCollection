@@ -13,7 +13,7 @@ check_kvm_support() {
         return 0
     else
         log "KVM acceleration not available, using software emulation" >> "$LOG_FILE"
-        whiptail --msgbox "Warning: KVM acceleration not available.\nVM will be slower." 8 50
+        whiptail --msgbox "Warning: KVM acceleration not available.\nVM will be slower." 8 50 >&2    # stdout is the answer
         echo ""
         return 1
     fi
@@ -176,6 +176,10 @@ setup_network_args() {
     echo "${net_args[@]}"
 }
 
+# The configure_* functions leave the arguments in QEMU_ARGS: printed and read back, a name with a
+# space in it became two. In the options of QEMU a comma in a name is written twice.
+QEMU_ARGS=()
+
 # Configure MBR/Legacy boot
 configure_mbr_boot() {
     local file=$1
@@ -188,11 +192,11 @@ configure_mbr_boot() {
     local qemu_args=()
     local net_args=($(setup_network_args "$network_mode"))
     
-    qemu_args=(-drive "file=$file,format=$file_format,if=virtio,cache=writeback"
+    qemu_args=(-drive "file=${file//,/,,},format=$file_format,if=virtio,cache=writeback"
                -m "$memory"
                $kvm_option
-               -machine "pc-i440fx-4.2"
-               -cpu "host"
+               -machine "pc"
+               -cpu "$([ -n "$kvm_option" ] && echo host || echo max)"
                -smp "2,cores=2,threads=1"
                -vga "virtio"
                -display "gtk,show-cursor=on"
@@ -210,7 +214,7 @@ configure_mbr_boot() {
     fi
     
     log "MBR boot configuration: file=$file, format=$file_format, memory=$memory, network=$network_mode, audio=$audio_enabled" >> "$LOG_FILE"
-    echo "${qemu_args[@]}"
+    QEMU_ARGS=("${qemu_args[@]}")
 }
 
 # Configure UEFI/EFI boot
@@ -241,11 +245,11 @@ configure_uefi_boot() {
     local qemu_args=()
     local net_args=($(setup_network_args "$network_mode"))
 
-    qemu_args=(-drive "file=$file,format=$file_format,if=virtio,cache=writeback"
+    qemu_args=(-drive "file=${file//,/,,},format=$file_format,if=virtio,cache=writeback"
                -m "$memory"
                $kvm_option
                -machine "q35"
-               -cpu "host"
+               -cpu "$([ -n "$kvm_option" ] && echo host || echo max)"
                -smp "$([ "$memory" -gt 2048 ] && echo 4 || echo 2)"
                -vga "virtio"
                -display "gtk,show-cursor=on"
@@ -261,7 +265,7 @@ configure_uefi_boot() {
         if [ $? -eq 0 ] && [ -f "$persistent_nvram" ]; then
             # Use persistent NVRAM for this VM
             qemu_args+=(-drive "if=pflash,format=raw,readonly=on,file=$ovmf_code"
-                       -drive "if=pflash,format=raw,file=$persistent_nvram")
+                       -drive "if=pflash,format=raw,file=${persistent_nvram//,/,,}")
             log "Using persistent NVRAM: $persistent_nvram" >> "$LOG_FILE"
         else
             # Fallback to temporary NVRAM if persistent fails
@@ -285,7 +289,7 @@ configure_uefi_boot() {
     fi
     
     log "UEFI boot configuration: file=$file, format=$file_format, memory=$memory, network=$network_mode, audio=$audio_enabled" >> "$LOG_FILE"
-    echo "${qemu_args[@]}"
+    QEMU_ARGS=("${qemu_args[@]}")
     return 0
 }
 
@@ -300,11 +304,11 @@ configure_headless_boot() {
     local net_args=($(setup_network_args "$network_mode"))
     local qemu_args=()
     
-    qemu_args=(-drive "file=$file,format=$file_format,if=virtio,cache=writeback"
+    qemu_args=(-drive "file=${file//,/,,},format=$file_format,if=virtio,cache=writeback"
                -m "$memory"
                $kvm_option
-               -machine "pc-i440fx-4.2"
-               -cpu "host"
+               -machine "pc"
+               -cpu "$([ -n "$kvm_option" ] && echo host || echo max)"
                -smp "2"
                -nographic
                -serial "stdio"
@@ -312,7 +316,7 @@ configure_headless_boot() {
                "${net_args[@]}")
     
     log "Headless boot configuration: file=$file, format=$file_format, memory=$memory, network=$network_mode, audio=disabled" >> "$LOG_FILE"
-    echo "${qemu_args[@]}"
+    QEMU_ARGS=("${qemu_args[@]}")
 }
 
 # Configure debug boot
@@ -327,11 +331,11 @@ configure_debug_boot() {
     local net_args=($(setup_network_args "$network_mode"))
     local qemu_args=()
     
-    qemu_args=(-drive "file=$file,format=$file_format,if=virtio,cache=writeback"
+    qemu_args=(-drive "file=${file//,/,,},format=$file_format,if=virtio,cache=writeback"
                -m "$memory"
                $kvm_option
                -machine "q35"
-               -cpu "host"
+               -cpu "$([ -n "$kvm_option" ] && echo host || echo max)"
                -smp "2"
                -vga "virtio"
                -display "gtk,show-cursor=on"
@@ -350,7 +354,7 @@ configure_debug_boot() {
     fi
     
     log "Debug boot configuration: file=$file, format=$file_format, memory=$memory, network=$network_mode, audio=$audio_enabled" >> "$LOG_FILE"
-    echo "${qemu_args[@]}"
+    QEMU_ARGS=("${qemu_args[@]}")
 }
 
 # Get user preferences for advanced options
@@ -429,11 +433,22 @@ compress_image() {
     whiptail --title "Compressing Image" --msgbox "Starting compression, be patient..." 8 60
 
     # Esegui la compressione con qemu-img
-    if sudo qemu-img convert -c -O qcow2 -p "$input_image" "$output_image" 2>/dev/null; then
-        #whiptail --title "Compression Complete" --msgbox "Compression successful. New image created at $output_image" 10 60
+    # the format is said, not guessed by qemu-img: a VHD read as raw would be compressed as garbage
+    local input_format
+    input_format=$(detect_format "$input_image")
+    # Under a name of its own until it is whole, then in its place without overwriting: whatever
+    # took that name in the meantime (another run, the user) is not ours to replace or delete.
+    local partial
+    partial=$(mktemp "$output_image.XXXXXX") || return 1
+    if qemu-img convert -c -f "${input_format:-raw}" -O qcow2 "$input_image" "$partial" 2>>"$LOG_FILE" \
+        && mv -nT "$partial" "$output_image" 2>>"$LOG_FILE" && [ ! -e "$partial" ]; then
+        # the copy belongs to who owns the image, not to root
+        chown --reference="$input_image" "$output_image" 2>/dev/null || true
+        chmod --reference="$input_image" "$output_image" 2>/dev/null || true
         return 0
     else
-        whiptail --title "Compression Error" --msgbox "Error: Compression failed." 8 60
+        rm -f "$partial"    # half a copy is not a copy
+        whiptail --title "Compression Error" --msgbox "Error: Compression failed.\n\nCheck log: $LOG_FILE" 10 60
         return 1
     fi
 }
