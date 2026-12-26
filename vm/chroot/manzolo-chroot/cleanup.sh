@@ -15,9 +15,13 @@ cleanup() {
     fi
 
     # Kill lingering chroot processes prima degli smontaggi
-    log "Checking for lingering chroot processes"
-    if ! terminate_chroot_processes; then
-        warning "Some chroot processes may persist, please check manually"
+    # (only in what this run mounted: a chroot on the same folder that was there before is not ours)
+    if [[ ${#MOUNTED_POINTS[@]} -gt 0 ]]; then
+        log "Checking for lingering chroot processes"
+        if ! terminate_chroot_processes; then
+            warning "Some chroot processes may persist, please check manually"
+        fi
+        restore_guest_files
     fi
 
     # Unmount bind mounts (in ordine inverso)
@@ -101,7 +105,10 @@ cleanup() {
     # Virtual disk specific cleanup (solo per virtual mode)
     if [[ "$VIRTUAL_MODE" == true ]]; then
         # Disconnect NBD
-        if [[ -n "$NBD_DEVICE" ]]; then
+        if [[ -n "$NBD_DEVICE" ]] && nbd_is_busy "$NBD_DEVICE"; then
+            error "$NBD_DEVICE is still in use and stays attached: pulling it away would lose what is not written yet"
+            error "When it is free: sudo qemu-nbd --disconnect $NBD_DEVICE"
+        elif [[ -n "$NBD_DEVICE" ]]; then
             log "Disconnecting NBD device: $NBD_DEVICE"
             debug "EXECUTING: qemu-nbd --disconnect $NBD_DEVICE"
             if run_with_privileges qemu-nbd --disconnect "$NBD_DEVICE"; then
@@ -109,9 +116,7 @@ cleanup() {
             else
                 warning "Error disconnecting $NBD_DEVICE"
             fi
-            
-            debug "EXECUTING: modprobe -r nbd"
-            run_with_privileges modprobe -r nbd || warning "Unable to unload nbd module"
+            # the nbd module stays loaded: other tools may be using it
         fi
     fi
 

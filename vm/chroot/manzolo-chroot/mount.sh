@@ -43,8 +43,10 @@ safe_mount() {
     
     debug "Checking if already mounted: mountpoint -q $target"
     if mountpoint -q "$target"; then
-        warning "$target is already mounted"
-        return 0
+        # what is mounted there is someone else's: going on would enter it, and write in it, in
+        # place of what was asked for
+        error "$target already has something mounted: $(findmnt -no SOURCE "$target" 2>/dev/null | head -n 1)"
+        return 1
     fi
     debug "Target is not already mounted"
     
@@ -148,6 +150,47 @@ safe_umount() {
     fi
 }
 
+# The files of the system that is entered are put aside and the ones of this PC take their place,
+# for the names on the network; restore_guest_files gives them back. Only the entry in the folder is
+# changed: a symlink in the guest is moved, never followed (it would be resolved on this PC).
+GUEST_FILES=()
+
+borrow_host_file() {
+    local host_file="$1" guest_file="$ROOT_MOUNT$1"
+    [[ -f "$host_file" ]] || return 0
+    if [[ -L "$ROOT_MOUNT/etc" ]]; then
+        warning "/etc of the system is a symlink: $host_file is not copied"
+        return 0
+    fi
+    # one put aside by a session that was cut short is the original: it goes back first
+    if [[ -e "$guest_file.mchroot-saved" || -L "$guest_file.mchroot-saved" ]]; then
+        run_with_privileges mv -fT "$guest_file.mchroot-saved" "$guest_file" || return 1
+    fi
+    if [[ -e "$guest_file" || -L "$guest_file" ]]; then
+        run_with_privileges mv -T "$guest_file" "$guest_file.mchroot-saved" || return 1
+    fi
+    GUEST_FILES+=("$host_file")
+    run_with_privileges cp --remove-destination "$host_file" "$guest_file"
+}
+
+restore_guest_files() {
+    local host_file guest_file
+    for host_file in "${GUEST_FILES[@]}"; do
+        guest_file="$ROOT_MOUNT$host_file"
+        if [[ -e "$guest_file" || -L "$guest_file" ]] && { [[ -L "$guest_file" ]] || ! cmp -s "$host_file" "$guest_file"; }; then
+            # changed from inside: it is what the user wanted, and the old one stays beside it
+            [[ ! -e "$guest_file.mchroot-saved" && ! -L "$guest_file.mchroot-saved" ]] || \
+                warning "$host_file was changed inside: the one of before is in $host_file.mchroot-saved"
+        elif [[ -e "$guest_file.mchroot-saved" || -L "$guest_file.mchroot-saved" ]]; then
+            run_with_privileges mv -fT "$guest_file.mchroot-saved" "$guest_file" || \
+                warning "Could not give $host_file back to the system"
+        else
+            run_with_privileges rm -f "$guest_file" || true
+        fi
+    done
+    GUEST_FILES=()
+}
+
 mount_partition_btrfs() {
     local partition="$1"
     local mount_point="$2"
@@ -230,6 +273,9 @@ setup_bind_mounts() {
         if safe_mount "$src" "$target" "$mount_opts"; then
             BIND_MOUNTS+=("$target")
             log "Bind mounted: $src -> $target"
+        elif [[ "$rel_target" == proc || "$rel_target" == sys || "$rel_target" == dev ]]; then
+            error "Failed to mount $src on $target: a system without it does not work"
+            return 1
         else
             warning "Failed to bind mount $src to $target"
         fi

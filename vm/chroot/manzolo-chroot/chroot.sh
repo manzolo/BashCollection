@@ -83,6 +83,17 @@ setup_chroot() {
         debug "Post-LUKS system snapshot: $snapshot"
     fi
     
+    # The system goes on a folder that is free: not on "/", not over something already mounted
+    if [[ "$(realpath -m "$ROOT_MOUNT")" == / ]]; then
+        error "The mount point cannot be /"
+        return 1
+    fi
+    if mountpoint -q "$ROOT_MOUNT"; then
+        error "$ROOT_MOUNT already has something mounted: $(findmnt -no SOURCE "$ROOT_MOUNT" 2>/dev/null | head -n 1)"
+        error "Unmount it, or choose another mount point"
+        return 1
+    fi
+
     # Validate and mount root filesystem
     debug "Getting filesystem type for: $ROOT_DEVICE"
     local fs_type=$(run_with_privileges blkid -o value -s TYPE "$ROOT_DEVICE" 2>/dev/null || echo "")
@@ -159,25 +170,8 @@ setup_chroot() {
     
     # Copy network configuration
     debug "Copying network configuration"
-    if [[ -f /etc/resolv.conf ]]; then
-        if run_with_privileges cp --remove-destination /etc/resolv.conf "$ROOT_MOUNT/etc/resolv.conf" 2>/dev/null; then
-            debug "Copied /etc/resolv.conf successfully"
-        else
-            warning "Failed to copy /etc/resolv.conf"
-        fi
-    else
-        debug "/etc/resolv.conf not found on host"
-    fi
-    
-    if [[ -f /etc/hosts ]]; then
-        if run_with_privileges cp /etc/hosts "$ROOT_MOUNT/etc/hosts" 2>/dev/null; then
-            debug "Copied /etc/hosts successfully"
-        else
-            warning "Failed to copy /etc/hosts"
-        fi
-    else
-        debug "/etc/hosts not found on host"
-    fi
+    borrow_host_file /etc/resolv.conf || warning "Failed to copy /etc/resolv.conf"
+    borrow_host_file /etc/hosts || warning "Failed to copy /etc/hosts"
     
     # Final verification
     debug "Final chroot environment verification"
@@ -192,8 +186,8 @@ setup_chroot() {
         return 1
     fi
     
-    if ! run_with_privileges test -d "$ROOT_MOUNT/proc"; then
-        error "Proc bind mount directory missing"
+    if ! mountpoint -q "$ROOT_MOUNT/proc"; then
+        error "/proc is not mounted in the system"
         return 1
     fi
     

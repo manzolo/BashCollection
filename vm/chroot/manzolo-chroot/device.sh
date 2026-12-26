@@ -76,6 +76,12 @@ select_device() {
     echo "$selected"
 }
 
+# True when the volume group already has active volumes: it was activated by someone else (the
+# running system, another tool), and is not ours to deactivate at the end
+vg_has_active_volumes() {
+    [[ -n "$1" ]] && lvs --noheadings -o lv_active "$1" 2>/dev/null | grep -q active
+}
+
 # select_root_device: as select_device, in ROOT_DEVICE. LVM volumes that are
 # not active are activated when chosen (and closed at the end, as the others),
 # then the menu comes back with them in it.
@@ -85,12 +91,15 @@ select_root_device() {
         ROOT_DEVICE=$(select_device "Root" false "$proposed") || return $?
         [[ "$(blkid -o value -s TYPE "$ROOT_DEVICE" 2>/dev/null)" == "LVM2_member" ]] || return 0
         vg=$(pvs --noheadings -o vg_name "$ROOT_DEVICE" 2>/dev/null | tr -d ' ') || vg=""
+        local was_active=false
+        vg_has_active_volumes "$vg" && was_active=true
         if [[ -z "$vg" ]] || ! vgchange -ay "$vg" >/dev/null 2>&1; then
             screen_close
             error "The LVM volumes on $ROOT_DEVICE cannot be activated"
             return 3
         fi
-        ACTIVATED_VGS+=("$vg")
+        # a group that was already active is someone else's to close
+        [[ "$was_active" == true ]] || ACTIVATED_VGS+=("$vg")
         udevadm settle --timeout=5 2>/dev/null || true
         proposed=$(lsblk -nrpo NAME,TYPE "$ROOT_DEVICE" 2>/dev/null | awk '$2 == "lvm" { print $1; exit }') || proposed=""
     done
@@ -167,7 +176,8 @@ detect_and_handle_luks() {
                             debug "Command: vgchange -ay $vg"
                             
                             if run_with_privileges vgchange -ay "$vg" >/dev/null 2>&1; then
-                                # Aggiungere VG all'array GLOBALE
+                                # ours to close: it sits on the LUKS mapping opened a moment ago
+                                # (udev may have activated it before us: it is ours all the same)
                                 ACTIVATED_VGS+=("$vg")
                                 debug "Added $vg to ACTIVATED_VGS array"
                                 debug "ACTIVATED_VGS now contains: ${ACTIVATED_VGS[*]}"
