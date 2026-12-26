@@ -1,10 +1,11 @@
 #!/bin/bash
 # PKG_NAME: vm-create-disk
-# PKG_VERSION: 2.0.3
+# PKG_VERSION: 2.0.4
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
-# PKG_DEPENDS: bash (>= 4.0), qemu-utils
+# PKG_DEPENDS: bash (>= 4.0), qemu-utils, parted, e2fsprogs, bc, psmisc, udev, whiptail
+# PKG_RECOMMENDS: dosfstools, ntfs-3g, xfsprogs, btrfs-progs
 # PKG_MAINTAINER: Manzolo <manzolo@libero.it>
 # PKG_DESCRIPTION: Interactive virtual disk creation wizard
 # PKG_LONG_DESCRIPTION: User-friendly tool for creating QEMU virtual disk images
@@ -89,6 +90,8 @@ SCRIPT_PATH="$(readlink -f "$0")"
 SCRIPT_DIR="$(dirname "$SCRIPT_PATH")"
 
 export LC_ALL=C
+# On Debian these are not in the PATH of a user: parted and mkfs looked as if they were missing
+PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"
 
 shopt -s globstar
 

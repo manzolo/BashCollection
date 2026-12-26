@@ -27,7 +27,7 @@ cleanup_device() {
     # Check for mounted partitions and unmount them
     for part in "${device}"p*; do
         if [ -b "$part" ]; then
-            if mount | grep -q "$part"; then
+            if findmnt -rno TARGET -S "$part" >/dev/null 2>&1; then
                 log "Unmounting partition $part..." >&2
                 sudo umount "$part" >/dev/null 2>&1 || {
                     log_error "Failed to unmount $part" >&2
@@ -54,12 +54,6 @@ cleanup_device() {
                 return 0
             fi
 
-            if lsof "$device" >/dev/null 2>&1 || fuser "$device" >/dev/null 2>&1; then
-                warning "Device $device is in use, attempting to terminate processes..." >&2
-                sudo fuser -k "$device" >/dev/null 2>&1
-                sleep 1
-            fi
-
             if [ $attempt -lt $max_attempts ]; then
                 warning "Failed to cleanup NBD device $device, retrying in 2 seconds..." >&2
                 sleep 2
@@ -68,7 +62,7 @@ cleanup_device() {
             ((attempt++))
         done
 
-        error "Failed to cleanup NBD device $device after $max_attempts attempts" >&2
+        error "Failed to cleanup NBD device $device after $max_attempts attempts: is somebody using it? It stays attached" >&2
         return 1
     fi
 
@@ -82,15 +76,6 @@ cleanup_device() {
 
         while [ $attempt -le $max_attempts ]; do
             log "Disconnecting loop device ${device} (attempt $attempt/$max_attempts)..." >&2
-            # Ensure partitions are not in use
-            for part in "${device}"p*; do
-                if [ -b "$part" ] && { lsof "$part" >/dev/null 2>&1 || fuser "$part" >/dev/null 2>&1; }; then
-                    warning "Partition $part is in use, attempting to terminate processes..." >&2
-                    sudo fuser -k "$part" >/dev/null 2>&1
-                    sleep 1
-                fi
-            done
-
             if [ "$VERBOSE" -eq 1 ]; then
                 sudo losetup -d "$device" 2>&1 | tee -a /dev/stderr
             else
@@ -104,12 +89,6 @@ cleanup_device() {
                 return 0
             fi
 
-            if lsof "$device" >/dev/null 2>&1 || fuser "$device" >/dev/null 2>&1; then
-                warning "Device $device is in use, attempting to terminate processes..." >&2
-                sudo fuser -k "$device" >/dev/null 2>&1
-                sleep 1
-            fi
-
             if [ $attempt -lt $max_attempts ]; then
                 warning "Failed to cleanup loop device $device, retrying in 2 seconds..." >&2
                 sleep 2
@@ -118,7 +97,7 @@ cleanup_device() {
             ((attempt++))
         done
 
-        error "Failed to cleanup loop device $device after $max_attempts attempts" >&2
+        error "Failed to cleanup loop device $device after $max_attempts attempts: is somebody using it? It stays attached" >&2
         return 1
     fi
 

@@ -46,4 +46,11 @@ for verbose in 0 1; do
     [ $rc -ne 0 ] && ok "VERBOSE=$verbose: the failure is reported (exit $rc)" || bad "VERBOSE=$verbose: exit 0 after a failed qemu-img"
 done
 
+echo "a user of Debian, who has no sbin in the PATH"
+out=$(env PATH=/usr/bin:/bin bash "$SCRIPT" --info "$TMP/none.qcow2" 2>&1)
+if [ -x /usr/sbin/parted ] && [ -x /usr/sbin/mkfs.ext4 ]; then
+    grep -q "Missing required" <<< "$out" && bad "parted and mkfs.ext4 are called missing" || ok "the tools in /usr/sbin are found"
+fi
+grep -q "fuser -k" "$ROOT"/vm/vm-create-disk/*.sh && bad "a process that uses the device is killed" || ok "nobody is killed to free a device"
+
 if [ $fail -eq 0 ]; then echo "vm-create-disk disk name: PASS"; else echo "vm-create-disk disk name: FAIL"; exit 1; fi

@@ -252,7 +252,12 @@ create_single_partition() {
             
             # Controlla se supera lo spazio disponibile
             if [ $end_sectors -gt $((total_sectors - 34)) ]; then
-                warning "Partition ${partition_number} size exceeds remaining disk space, adjusting to fit"
+                # up to 3 MiB are the partition table and the alignment: nothing to worry about
+                if [ $((end_sectors - (total_sectors - 34))) -gt 6144 ]; then
+                    warning "Partition ${partition_number} size exceeds remaining disk space, adjusting to fit"
+                else
+                    log "Partition ${partition_number} takes all the space that is left"
+                fi
                 end_sectors=$((total_sectors - 34))
                 size_sectors=$((end_sectors - start_sectors + 1))
             fi
