@@ -49,11 +49,14 @@ check_and_install_dependencies() {
                 echo 50
                 echo "# Installing essential dependencies..."
                 apt-get install -y "${unique_essential[@]}" >/dev/null 2>&1
+                status=$?
                 echo 100
                 echo "# Done!"
                 sleep 1
+                exit $status
             ) | whiptail --gauge "Installing essential dependencies..." 8 50 0
-            if [ $? -eq 0 ]; then
+            # Status of the work, not of the gauge
+            if [ "${PIPESTATUS[0]}" -eq 0 ]; then
                 INSTALLED_PACKAGES+=("${unique_essential[@]}")
                 whiptail --msgbox "Essential dependencies installed successfully." 8 60
             else
@@ -75,11 +78,14 @@ check_and_install_dependencies() {
                 echo 0
                 echo "# Installing optional dependencies..."
                 apt-get install -y "${unique_optional[@]}" >/dev/null 2>&1
+                status=$?
                 echo 100
                 echo "# Done!"
                 sleep 1
+                exit $status
             ) | whiptail --gauge "Installing optional dependencies..." 8 50 0
-            if [ $? -eq 0 ]; then
+            # Status of the work, not of the gauge
+            if [ "${PIPESTATUS[0]}" -eq 0 ]; then
                 INSTALLED_PACKAGES+=("${unique_optional[@]}")
                 whiptail --msgbox "Optional dependencies installed." 8 60
             else

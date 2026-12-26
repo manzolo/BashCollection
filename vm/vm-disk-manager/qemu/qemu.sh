@@ -184,7 +184,8 @@ test_vm_qemu() {
         return $qemu_exit_code
     else
         # GUI mode - run in background
-        qemu-system-x86_64 "${qemu_args[@]}" </dev/null 2>"$error_log" &
+        qemu_window_env
+        "${QEMU_ENV[@]}" qemu-system-x86_64 "${qemu_args[@]}" </dev/null 2>"$error_log" &
         QEMU_PID=$!
         log "QEMU started with PID: $QEMU_PID, Error log: $error_log" >> "$LOG_FILE"
     fi
@@ -215,7 +216,8 @@ test_vm_qemu() {
         fi
     ) | whiptail --gauge "Starting QEMU..." 8 50 0
     
-    if [ $? -eq 0 ]; then
+    # Status of the work, not of the gauge
+    if [ "${PIPESTATUS[0]}" -eq 0 ]; then
         log "QEMU started successfully: PID $QEMU_PID, Mode: $boot_description" >> "$LOG_FILE"
         
         # Success message with relevant information

@@ -88,15 +88,20 @@ handle_backup() {
         (
             echo 0
             echo "# Creating backup..."
-            cp "$file" "$file.backup.$(date +%Y%m%d_%H%M%S)"
+            backup="$file.backup.$(date +%Y%m%d_%H%M%S)"
+            if ! cp "$file" "$backup" 2>>"$LOG_FILE"; then
+                rm -f "$backup"    # half a copy is not a backup
+                exit 1
+            fi
             echo 100
             echo "# Backup created!"
             sleep 1
         ) | whiptail --gauge "Creating backup..." 8 50 0
         
-        if [ $? -ne 0 ]; then
+        # Status of the work, not of the gauge
+        if [ "${PIPESTATUS[0]}" -ne 0 ]; then
             log "Error creating backup"
-            whiptail --msgbox "Error creating backup." 8 50
+            whiptail --msgbox "Error creating backup.\n\n$(tail -n 2 "$LOG_FILE")" 12 70
             return 1
         fi
     fi

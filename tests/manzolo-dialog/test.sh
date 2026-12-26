@@ -96,6 +96,7 @@ show after xterm-256color "Enter" "echo before; '$MD' whiptail --msgbox hello 10
 show killed xterm-256color "C-c" "trap : INT; '$MD' dialog --yesno 'Sure?' 10 40" &
 show typed xterm-256color "" "sleep 0.6; '$MD' dialog --yesno 'Sure?' 10 40" &
 sleep 0.4; tmux -L "md$$typed" send-keys Enter 2>/dev/null
+show disks xterm-256color "Enter" "'$MD' dialog --menu 'Which one\n       DEVICE       │ SIZE    │ MODEL' 22 98 12 0 '/dev/sda     │ 232,9G  │ Fast 850' 1 '/dev/nvme0n1 │ 1,8T    │ Big 990'" &
 show folder xterm-256color "Enter" "'$MD' dialog --menu Pick 15 50 5 1 '📁 Musica' 2 '⚠️ party🎉.img' 3 'ok ✅'" &
 show unknown xterm-256color "Enter" "'$MD' dialog --calendar 'A day' 0 0 5 6 2026 2>'$TMP/unknown.out'" &
 wait
@@ -110,7 +111,10 @@ on_screen "the columns of a table stay" table 'sdb1    20G'
 on_screen "no control characters from a name" bad 'evil\?\[2Jname'
 on_screen "no emoji before the words" console '^[^0-9]*1   Copy it'
 grep -q before "$TMP/after.screen2" && ! grep -q hello "$TMP/after.screen2"; result "the terminal is as it was" $?
-on_screen "an emoji in a name stays" folder "party🎉.img"
+on_screen "the emoji are there in a window" folder '1   📁 Musica'
+on_screen "each row ends at the frame, with them too" folder '2   ⚠️ party🎉.img +│$'
+on_screen "the names of the columns are over them" disks '^ *│ +DEVICE +SIZE +MODEL +│$'
+r=$(grep -oE '^.*SIZE' "$TMP/disks.screen"); d=$(grep -oE '^.*1,8T' "$TMP/disks.screen"); [ $((${#r} - 4)) = $((${#d} - 4)) ]; result "in the same place" $?
 is "Ctrl-C is not an answer" killed "status 130~"
 is "an Enter pressed before the question does not answer it" typed ""
 is "what it does not know is done by the real one" unknown "05/06/2026status 0~"

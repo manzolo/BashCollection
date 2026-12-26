@@ -30,8 +30,9 @@ mount_with_guestmount() {
         fi
         guestmount_opts+=(-o allow_other)
         guestmount "${guestmount_opts[@]}" "$mount_point" 2>>"$LOG_FILE"
+        status=$?
         echo 100
-        if [ $? -eq 0 ]; then
+        if [ $status -eq 0 ]; then
             echo "# Mounted successfully!"
             sleep 1
         else
@@ -41,7 +42,8 @@ mount_with_guestmount() {
         fi
     ) | whiptail --gauge "Mounting with guestmount..." 8 50 0
     
-    if [ $? -eq 0 ]; then
+    # Status of the work, not of the gauge
+    if [ "${PIPESTATUS[0]}" -eq 0 ]; then
         MOUNTED_PATHS+=("$mount_point")
         sleep 2
         if [ -n "$original_uid" ]; then

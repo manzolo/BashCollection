@@ -75,18 +75,20 @@ def parse():
 
 UTF8 = True
 CONSOLE = os.environ.get("TERM", "") == "linux"
-PICTURE = "[\U0001F000-\U0001FAFF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF\u2139][\uFE0F\u200D\U0001F3FB-\U0001F3FF]*"
+# An emoji: with its colours by itself, or because U+FE0F says so
+PICTURE = ("(?:[\U0001F000-\U0001FAFF][\uFE0F\U0001F3FB-\U0001F3FF]*(?:\u200D[\u2600-\u27BF\U0001F000-\U0001FAFF]\uFE0F?)*"
+           "|[\u2139\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF]\uFE0F"
+           "|[\u231A\u231B\u23E9-\u23EC\u23F0\u23F3\u25FD\u25FE\u2614\u2615\u2648-\u2653\u267F\u2693\u26A1\u26AA\u26AB"
+           "\u26BD\u26BE\u26C4\u26C5\u26CE\u26D4\u26EA\u26F2\u26F3\u26F5\u26FA\u26FD\u2705\u270A\u270B\u2728\u274C\u274E"
+           "\u2753-\u2755\u2757\u2795-\u2797\u27B0\u27BF\u2B1B\u2B1C\u2B50\u2B55])")
 
 
 def no_pictures(text):
-    """Without the emoji put before the words: each terminal gives them a width of
-    its own, and the frames come out broken; the console has none at all. Those
-    inside a word stay, they may be the name of a file."""
-    text = re.sub("[\u2705\u2713\u2714]\uFE0F?", "✓" if UTF8 and not CONSOLE else "+", text)
-    text = re.sub("[\u274C\u2717\u2718]\uFE0F?", "✗" if UTF8 and not CONSOLE else "x", text)
-    text = re.sub("(?:%s)+ *\u2192 *(?:%s)+ *" % (PICTURE, PICTURE), "", text)    # "disk -> file Real to virtual"
-    keep = "(?![✓✗])"
-    return re.sub(r"(^|(?<=\s))(?:%s%s)+(?: +|(?=\n)|$)" % (keep, PICTURE), "", text, flags=re.M)
+    """For the console: its font has no emoji."""
+    text = re.sub("[\u2705\u2713\u2714]\uFE0F?", "+", text)
+    text = re.sub("[\u274C\u2717\u2718]\uFE0F?", "x", text)
+    text = re.sub("%s+ *\u2192 *%s+ *" % (PICTURE, PICTURE), "", text)    # "disk -> file Real to virtual"
+    return re.sub(r"%s+ *" % PICTURE, "", text)
 
 
 def clean(text, lines=False):
@@ -94,31 +96,39 @@ def clean(text, lines=False):
     if lines:
         text = text.replace("\\n", "\n").replace("\\t", "\t")
     text = text.replace("\t", "    ")
-    text = no_pictures(text)
+    if CONSOLE or not UTF8:
+        text = no_pictures(text)
+    else:    # some have two blanks after, for the terminals that draw them narrow
+        text = re.sub("(%s) {2,}" % PICTURE, r"\1 ", re.sub("([\U0001F000-\U0001FAFF])\uFE0F? {2,}", "\\1\uFE0F ", text))
     text = "".join(c if c == "\n" and lines or c == "\u200D" or unicodedata.category(c)[0] != "C" else "?" for c in text)
     return text if UTF8 else text.encode("ascii", "replace").decode()
 
 
+def parts(text):
+    """The text as (piece, columns): an emoji with all that belongs to it is one piece."""
+    at = 0
+    for m in re.finditer(PICTURE, text):
+        for c in text[at:m.start()]:
+            yield c, 0 if unicodedata.combining(c) or c in "\u200D\uFE0F" else 2 if unicodedata.east_asian_width(c) in "WF" else 1
+        yield m.group(), 2
+        at = m.end()
+    for c in text[at:]:
+        yield c, 0 if unicodedata.combining(c) or c in "\u200D\uFE0F" else 2 if unicodedata.east_asian_width(c) in "WF" else 1
+
+
 def width(text):
-    total = last = 0
-    for c in text:
-        if c == "\uFE0F":    # "as an emoji": the character before is wide
-            total += 2 - last if last else 0
-            last = 2
-        elif c == "\u200D" or unicodedata.combining(c):
-            continue
-        else:
-            last = 2 if unicodedata.east_asian_width(c) in "WF" else 1
-            total += last
-    return total
+    return sum(columns for _, columns in parts(text))
 
 
 def fit(text, size):
     """The text in exactly size columns."""
     if width(text) > size:
-        while text and width(text) > size - 1:
-            text = text[:-1]
-        text += "…" if UTF8 else "."
+        kept, used = "", 0
+        for piece, columns in parts(text):
+            if used + columns > size - 1:
+                break
+            kept, used = kept + piece, used + columns
+        text = kept + ("…" if UTF8 else ".")
     return text + " " * (size - width(text))
 
 
@@ -263,33 +273,40 @@ class Box:
         left = max(1, (columns - inner - 2) // 2 + 1)
         head = "alarm" if self.alarm else "title"
         title = fit(self.title, inner - 5).rstrip() if width(self.title) > inner - 5 else self.title
-        out = ["\x1b[?25l\x1b[0m\x1b[2J\x1b[%d;%dH%s%s%s" % (top, left, style["line"], b[0], b[4])]
+        def put(row, column, text):
+            """Terminals do not agree on the width of an emoji: after each one the place is said again."""
+            line = ["\x1b[%d;%dH" % (row, column)]
+            for piece, columns in parts(text):
+                line.append(piece)
+                column += columns
+                if len(piece) > 1 or columns == 2:
+                    line.append("\x1b[%d;%dH" % (row, column))
+            return "".join(line)
+
+        out = ["\x1b[?25l\x1b[0m\x1b[2J\x1b[%d;%dH%s%s%s%s" % (top, left, style["line"], b[0], b[4] * inner, b[1])]
         if title:
-            out.append("%s %s %s" % (style[head], title, style["line"]))
-        out.append(b[4] * (inner - 1 - (width(title) + 2 if title else 0)) + b[1])
+            out.append(style[head] + put(top, left + 2, " %s " % title))
         for n, line in enumerate(lines):
             out.append("\x1b[%d;%dH%s" % (top + n + 1, left, style["line"]))
             if line == "rule":
                 out.append(b[6] + b[4] * inner + b[7])
                 continue
-            out.append(b[5])
-            used = 0
+            row, used = top + n + 1, 0
+            last = line[-1][0] if line and line[-1][0] in ("bar", "alarmbar") else "text"
+            out.append(b[5] + style[last] + " " * inner + style["line"] + b[5])
             for kind, text in line:
                 text = fit(text, inner - used) if used + width(text) > inner else text
-                out.append(style[kind] + text)
+                out.append(style[kind] + put(row, left + 1 + used, text))
                 used += width(text)
-            last = line[-1][0] if line and line[-1][0] in ("bar", "alarmbar") else "text"
-            out.append(style[last] + " " * (inner - used))
-            out.append("\x1b[%d;%dH%s%s" % (top + n + 1, left + inner + 1, style["line"], b[5]))
-        out.append("\x1b[%d;%dH%s%s%s\x1b[0m" % (top + len(lines) + 1, left, b[2], b[4] * inner, b[3]))
+        out.append("\x1b[%d;%dH%s%s%s%s\x1b[0m" % (top + len(lines) + 1, left, style["line"], b[2], b[4] * inner, b[3]))
         if cursor:
             out.append("\x1b[%d;%dH\x1b[?25h" % (top + cursor[0] + 1, left + 1 + cursor[1]))
         self.t.write("".join(out))
 
-    def widest(self, least, *texts):
+    def widest(self, least, *texts, limit=110):
         """The columns inside the frame: for these texts, within the terminal."""
         need = max([least, width(self.title) + 6] + [width(line) + 4 for text in texts for line in text.split("\n")])
-        return min(need, self.t.size()[0] - 4, 110)
+        return min(need, self.t.size()[0] - 4, limit)
 
 
 def keys_line(*pairs):
@@ -370,8 +387,23 @@ class Entry:
         self.heading = not re.search(r"\w", self.name) and not re.search(r"[./~*+<>?]", self.name)
 
 
+def table(text, entries):
+    """Entries in columns, with "│" between them, and their names in the last line
+    of the text: each column as wide as it needs. Returns the text and the names."""
+    lines = text.rstrip().split("\n")
+    names = [cell.strip() for cell in lines[-1].split("│")]
+    rows = [[cell.strip() for cell in e.text.split("│")] for e in entries]
+    if len(names) < 3 or any(len(row) != len(names) for row in rows):
+        return text, None
+    sizes = [max(width(row[n]) for row in rows + [names]) for n in range(len(names))]
+    for e, row in zip(entries, rows):
+        e.text = "   ".join(fit(cell, size) for cell, size in zip(row, sizes)).rstrip()
+    return "\n".join(lines[:-1]), "   ".join(fit(cell, size) for cell, size in zip(names, sizes)).rstrip()
+
+
 def choose(box, text, entries, options, many=None):
     """menu; with many="check" or "radio" the lists to tick. Returns status and entries."""
+    text, names = table(text, entries)
     if all(e.heading for e in entries):
         for e in entries:
             e.heading = False
@@ -404,11 +436,11 @@ def choose(box, text, entries, options, many=None):
     if not (options.get("nocancel") or options.get("no-cancel")):
         keys.append("Esc " + back)
     while True:
-        inner = box.widest(54, text, *[line(e) + "  " for e in entries], keys_line(*keys))
+        inner = box.widest(54, text, " " * (column + 3) + (names or ""), *[line(e) + "  " for e in entries], keys_line(*keys), limit=160)
         head = wrap(text, inner - 4) if text.strip() else []
         rows = box.t.size()[1]
         head = head[:max(1, rows - 13)]
-        room = max(3, rows - len(head) - 6 - (3 if details else 0) - (1 if head else 0))
+        room = max(3, rows - len(head) - 6 - (1 if names else 0) - (3 if details else 0) - (1 if head else 0))
         shown = min(room, len(entries))
         if now < first:
             first = now
@@ -417,6 +449,8 @@ def choose(box, text, entries, options, many=None):
         if first and now == able[0] and now < shown:
             first = 0    # with the heading above it
         out = [[]] + [[("dim", "  " + part)] for part in head] + ([[]] if head else [])
+        if names:
+            out.append([("title", "  " + " " * (column + 3 if tags else 0) + names)])
         for n in range(first, first + shown):
             e = entries[n]
             style = "bar" if n == now else "title" if e.heading else "text"

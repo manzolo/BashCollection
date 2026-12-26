@@ -38,7 +38,7 @@ resize_lvm() {
                 e2fsck -f -y "/dev/$vg_lv" >/dev/null 2>&1 || true
                 echo 90
                 echo "# Resizing ext filesystem..."
-                resize2fs -p "/dev/$vg_lv" >/dev/null 2>&1
+                resize2fs -p "/dev/$vg_lv" >/dev/null 2>>"$LOG_FILE" || exit 1
                 ;;
             "xfs")
                 echo 100
@@ -51,7 +51,8 @@ resize_lvm() {
         sleep 1
     ) | whiptail --gauge "Resizing LVM..." 8 50 0
     
-    local result=$?
+    # Status of the work, not of the gauge
+    local result=${PIPESTATUS[0]}
     if [ $result -eq 0 ]; then
         LVM_ACTIVE+=("/dev/$vg_lv")
         log "LVM resize completed successfully"

@@ -22,7 +22,10 @@ Without the package that line does nothing, and the script has the menus of befo
   `radiolist`, `form`, `gauge`, `textbox`, `infobox`.
 - **A screen of its own**: when a box closes, the terminal is as it was.
 - The size asked is not used: a box is as large as what is in it.
-- The emoji before the words are not drawn: each terminal gives them another width.
+- **Emoji** have a place of their own, so the frame is straight in terminals that
+  give them different widths. On the text console, whose font has none, they go.
+- **Tables**: entries with `│` between their columns, and the names of the columns
+  in the last line of the text, are lined up.
 - An Enter pressed before a question is on the screen does not answer it.
 - The keys are in Italian or English, as `LANG` says.
 

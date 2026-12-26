@@ -114,7 +114,8 @@ gparted_boot() {
         fi
     ) | whiptail --gauge "Verifying GParted ISO..." 8 50 0
     
-    if [ $? -ne 0 ]; then
+    # Status of the work, not of the gauge
+    if [ "${PIPESTATUS[0]}" -ne 0 ]; then
         log "Checksum verification failed for GParted ISO."
         whiptail --msgbox "Checksum verification failed.\nThe downloaded file may be corrupted. Please try again." 10 60
         rm "$gparted_iso_file" "$checksum_file"
@@ -146,7 +147,8 @@ gparted_boot() {
     (
         echo 0
         echo "# Starting QEMU with GParted Live..."
-        qemu-system-x86_64 -drive file="$file",format="$format" -cdrom "$gparted_iso_file" -boot d -m 2048 -enable-kvm </dev/null &>/dev/null &
+        qemu_window_env
+        "${QEMU_ENV[@]}" qemu-system-x86_64 -drive file="$file",format="$format" -cdrom "$gparted_iso_file" -boot d -m 2048 -enable-kvm </dev/null >/dev/null 2>>"$LOG_FILE" &
         QEMU_PID=$!
         sleep 3
         if kill -0 "$QEMU_PID" 2>/dev/null; then
@@ -161,12 +163,13 @@ gparted_boot() {
         fi
     ) | whiptail --gauge "Starting QEMU with GParted Live..." 8 50 0
     
-    if [ $? -eq 0 ]; then
+    # Status of the work, not of the gauge
+    if [ "${PIPESTATUS[0]}" -eq 0 ]; then
         log "GParted QEMU started"
         whiptail --msgbox "QEMU started with GParted Live ${gparted_iso_version}.\n\nYou can now use GParted Live to resize the partitions inside the VM.\nLogin password: live" 15 80
     else
         log "GParted QEMU start failed"
-        whiptail --msgbox "Error starting QEMU." 8 50
+        whiptail --msgbox "Error starting QEMU.\n\n$(tail -n 2 "$LOG_FILE")" 12 70
         QEMU_PID=""
         return 1
     fi
