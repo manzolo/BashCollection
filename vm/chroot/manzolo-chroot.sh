@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: manzolo-chroot
-# PKG_VERSION: 3.0.6
+# PKG_VERSION: 3.0.7
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -24,21 +24,24 @@
 
 # Advanced Interactive Chroot Script
 # Supports both physical disks/partitions and virtual disk images
-# Usage: ./manzolo_unified_chroot.sh [OPTIONS]
+# Usage: sudo mchroot [OPTIONS]
 # Options:
 #   -c, --config FILE    Use configuration file
 #   -q, --quiet          Quiet mode (no dialog)
 #   -d, --debug          Debug mode
 #   -v, --virtual FILE   Direct virtual image mode
+#   -V, --version        Show the version
 #   -h, --help           Show help
 
 set -euo pipefail
 
 # Constants
 # shellcheck disable=SC2034
-readonly ORIGINAL_USER="${USER:-root}"
+readonly ORIGINAL_USER="${SUDO_USER:-${USER:-root}}"
 SCRIPT_NAME=$(basename "$0")
 readonly SCRIPT_NAME
+SCRIPT_VERSION=$(grep -m1 '^# PKG_VERSION:' "$(readlink -f "${BASH_SOURCE[0]}")" | awk '{print $3}')
+readonly SCRIPT_VERSION
 SCRIPT_DIR=$(dirname "$(readlink -f "$0")")
 readonly SCRIPT_DIR
 readonly LOG_FILE="/tmp/${SCRIPT_NAME%.sh}.${UID:-0}.log"
@@ -128,6 +131,10 @@ parse_args() {
                 VIRTUAL_IMAGE="$2"
                 shift 2
                 ;;
+            -V|--version)
+                echo "mchroot $SCRIPT_VERSION"
+                exit 0
+                ;;
             -h|--help)
                 show_help
                 exit 0
@@ -142,11 +149,12 @@ parse_args() {
 }
 
 main() {
-    : > "$LOG_FILE"
-    log "Starting Chroot v$(grep -m1 '^# PKG_VERSION:' "$(readlink -f "${BASH_SOURCE[0]}")" | awk '{print $3}')"
-    
     parse_args "$@"
-    
+    check_root "$@"
+
+    : > "$LOG_FILE"
+    log "Starting Chroot v$SCRIPT_VERSION"
+
     # Check for existing instance
     if [[ -f "$LOCK_FILE" ]]; then
         local pid

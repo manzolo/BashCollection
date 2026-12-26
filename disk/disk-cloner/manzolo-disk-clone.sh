@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: manzolo-disk-clone
-# PKG_VERSION: 2.5.12
+# PKG_VERSION: 2.5.13
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -134,9 +134,9 @@ show_about() {
 # Main execution
 # ───────────────────────────────
 main() {
-    trap cleanup EXIT INT TERM
     parse_args "$@"
-    check_root
+    check_root "$@"
+    trap cleanup EXIT INT TERM
     check_dependencies
     check_partclone_tools
     check_uuid_tools

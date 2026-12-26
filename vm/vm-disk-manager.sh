@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: vm-disk-manager
-# PKG_VERSION: 4.0.6
+# PKG_VERSION: 4.0.7
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -32,9 +32,28 @@
 SCRIPT_PATH="$(readlink -f "$0")"
 SCRIPT_DIR="$(dirname "$SCRIPT_PATH")"
 
-# Check if running as root
+# These two answer without root
+case "${1:-}" in
+    -h|--help)
+        echo "Usage: sudo vm-disk-manager"
+        echo
+        echo "Manage virtual disk images (qcow2, raw, vdi, vmdk, vhd): resize, partitions, mount,"
+        echo "convert, compress, start in QEMU. Interactive: it asks for the image."
+        echo
+        echo "  -V, --version    Show the version"
+        echo "  -h, --help       Show this help"
+        exit 0
+        ;;
+    -V|--version)
+        echo "vm-disk-manager $(grep -m1 '^# PKG_VERSION:' "$SCRIPT_PATH" | awk '{print $3}')"
+        exit 0
+        ;;
+esac
+
+# On the terminal, not in a dialog: the command to run can be read and copied
 if [ "$EUID" -ne 0 ]; then
-    whiptail --title "Root Privileges Required" --msgbox "This script must be run as root.\n\nRun with: sudo $0" 10 60
+    echo "vm-disk-manager must be run as root: it attaches and mounts disk images." >&2
+    echo "Run: sudo vm-disk-manager" >&2
     exit 1
 fi
 

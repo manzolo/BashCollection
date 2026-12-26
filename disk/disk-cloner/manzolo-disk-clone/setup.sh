@@ -10,14 +10,19 @@ parse_args() {
                 ;;
             --help|-h)
                 cat <<EOF
-Manzolo Disk Cloner v2.4
+Manzolo Disk Cloner v$SCRIPT_VERSION
 
-Usage: $0 [OPTIONS]
+Usage: sudo manzolo-disk-clone [OPTIONS]
 
 Options:
   --dry-run, -n    Enable dry run mode (log commands without executing)
+  --version, -V    Show the version
   --help, -h       Show this help message
 EOF
+                exit 0
+                ;;
+            --version|-V)
+                echo "manzolo-disk-clone $SCRIPT_VERSION"
                 exit 0
                 ;;
             *)
@@ -33,10 +38,13 @@ EOF
 # ───────────────────────────────
 # Root check
 # ───────────────────────────────
+# check_root [ARGUMENTS OF THE TOOL...]
 check_root() {
     if [ "$EUID" -ne 0 ]; then
-        echo -e "${RED}Error: This script requires root privileges${NC}"
-        echo "Run with: sudo $0"
+        local command_line="sudo manzolo-disk-clone"
+        [ $# -gt 0 ] && command_line+="$(printf ' %q' "$@")"
+        echo "manzolo-disk-clone must be run as root: it reads and writes whole disks." >&2
+        echo "Run: $command_line" >&2
         exit 1
     fi
 }

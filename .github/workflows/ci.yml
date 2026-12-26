@@ -147,6 +147,9 @@ jobs:
       - name: names with blanks and shell code in them reach the commands as arguments
         run: bash tests/argument-safety/test.sh
 
+      - name: a tool that needs root says so, with the command to run
+        run: bash tests/root-required/test.sh
+
       - name: vm-create-disk gives qemu-img the name of the disk as it is
         run: bash tests/vm-create-disk/name-test.sh
 

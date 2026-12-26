@@ -1,3 +1,14 @@
+# check_root [ARGUMENTS OF THE TOOL...]: stop at once without root. Mounting, attaching images and
+# entering the chroot all need it: without this the menus opened, and the first mount failed.
+check_root() {
+    [[ $EUID -eq 0 ]] && return 0
+    local command_line="sudo mchroot"
+    [[ $# -gt 0 ]] && command_line+="$(printf ' %q' "$@")"
+    echo "mchroot must be run as root: it mounts disks and enters them." >&2
+    echo "Run: $command_line" >&2
+    exit 1
+}
+
 check_system_requirements() {
     log "Checking system requirements"
     

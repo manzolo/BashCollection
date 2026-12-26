@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: manzolo-app
-# PKG_VERSION: 2.1.1
+# PKG_VERSION: 2.1.2
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -23,13 +23,13 @@
 
 set -u
 
-VERSION="2.0.0"
 
 # The modules are next to the script; the installer links it into /usr/local/bin
 # and the .deb starts it through a wrapper, so the real path is what counts.
 SELF="$(readlink -f "${BASH_SOURCE[0]}")"
 MODULE_DIR="$(dirname "$SELF")/manzolo-app"
 readonly SELF MODULE_DIR
+VERSION="$(grep -m1 '^# PKG_VERSION:' "$SELF" | awk '{print $3}')"
 
 for _module in "$MODULE_DIR/"*.sh; do
     if [ -f "$_module" ]; then

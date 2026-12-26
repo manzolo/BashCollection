@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: usb-boot-test
-# PKG_VERSION: 2.7.1
+# PKG_VERSION: 2.7.2
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -63,7 +63,10 @@
 set -euo pipefail
 
 readonly SCRIPT_NAME="USB Boot Tester"
-readonly VERSION="2.6.2"
+VERSION="$(grep -m1 '^# PKG_VERSION:' "${BASH_SOURCE[0]}" | awk '{print $3}')"
+readonly VERSION
+# the name it is started with: the file has the old one
+readonly COMMAND="usb-boot-test"
 
 # Determine the directory where the script is located (resolving symlinks)
 SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
@@ -277,7 +280,7 @@ show_help() {
     help_text+="• Ctrl+C in the terminal: Terminate emulation\n"
     help_text+="• Monitor: socat - UNIX-CONNECT:$MONITOR_SOCK\n\n"
     help_text+="LOGS: $LOG_DIR/run-<timestamp>.log\n\n"
-    help_text+="CLI: run '$(basename "$0") --help' for the non-interactive mode."
+    help_text+="CLI: run '$COMMAND --help' for the non-interactive mode."
 
     whiptail --title "User Guide" --scrolltext \
         --msgbox "$help_text" 24 74 || true
@@ -292,9 +295,9 @@ usage() {
 $SCRIPT_NAME v$VERSION - Test bootable USB devices and disk images in QEMU
 
 Usage:
-  $(basename "$0")                         interactive TUI (requires root)
-  $(basename "$0") [OPTIONS] TARGET        boot TARGET in QEMU, no prompts
-  $(basename "$0") --dry-run [OPTIONS] TARGET
+  $COMMAND                         interactive TUI (requires root)
+  $COMMAND [OPTIONS] TARGET        boot TARGET in QEMU, no prompts
+  $COMMAND --dry-run [OPTIONS] TARGET
                                          print the QEMU command line and exit
 
 TARGET is a block device (/dev/sdX, requires root) or an image file
@@ -352,10 +355,10 @@ Files:
   (paths are per user: the TUI under sudo uses .../usb-boot-test-root)
 
 Examples:
-  sudo $(basename "$0") /dev/sdb
-  sudo $(basename "$0") --bios --ram 1024 /dev/sdb
-  sudo $(basename "$0") --profile windows /dev/sdb
-  $(basename "$0") --vga none --dry-run ~/ventoy.img
+  sudo $COMMAND /dev/sdb
+  sudo $COMMAND --bios --ram 1024 /dev/sdb
+  sudo $COMMAND --profile windows /dev/sdb
+  $COMMAND --vga none --dry-run ~/ventoy.img
 EOF
 }
 
@@ -517,8 +520,9 @@ main() {
     fi
 
     if [ "$EUID" -ne 0 ]; then
-        echo "The interactive mode needs root (raw device access, KVM)."
-        echo "Run: sudo $(basename "$0")   — or see --help for the CLI mode."
+        echo "The menu of usb-boot-test must be run as root: it reads the USB devices."
+        echo "Run: sudo $COMMAND"
+        echo "An image file starts without root: $COMMAND FILE.iso (see --help)."
         exit 1
     fi
     trap cleanup_run_artifacts EXIT INT TERM
