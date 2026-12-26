@@ -19,6 +19,11 @@ Advanced interactive chroot tool for accessing and working inside physical disks
 - **Multiple Partitions**: Support for separate /boot, /boot/efi, and / partitions
 - **GPT and MBR**: Works with both partition table types
 
+- **What is on each partition**: the menu groups the partitions by disk (maker, model, size) and says what
+  they hold: the Linux installed there with the name of the PC and when it was last used, Windows, EFI boot
+  files, a /boot, data. They are looked at read-only, without replaying the journal. The `/boot` and EFI
+  partitions that the chosen system has in its `fstab` are proposed
+
 ### Chroot Environment
 - **Automatic Bind Mounting**: Properly mounts /dev, /proc, /sys, /dev/pts
 - **GUI/X11 Support**: Run graphical applications from chroot with X11 forwarding

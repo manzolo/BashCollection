@@ -31,7 +31,7 @@ interactive_mode() {
                 log "Physical disk mode selected"
                 
                 # Select root device
-                if ! ROOT_DEVICE=$(select_device "Root" false); then
+                if ! select_root_device; then
                     error "No root device selected or operation cancelled"
                     exit 1
                 fi
@@ -84,14 +84,22 @@ interactive_mode() {
     
     # Additional options for physical mode only
     if [[ "$VIRTUAL_MODE" == false ]]; then
+        # what the system itself says of its partitions, in its fstab
+        local own_boot own_efi
+        own_boot=$(fstab_partition "$ROOT_DEVICE" boot) || own_boot=""
+        own_efi=$(fstab_partition "$ROOT_DEVICE" efi) || own_efi=""
+
         if [[ -d "/sys/firmware/efi" ]]; then
-            if dialog --title "UEFI Detected" --yesno "UEFI system detected. Mount EFI partition?" 8 50; then
-                EFI_PART=$(select_device "EFI" true) || EFI_PART=""
+            if dialog --title "UEFI Detected" --yesno "UEFI system detected. Mount EFI partition?${own_efi:+\n\nThis system uses $own_efi.}" 10 60; then
+                EFI_PART=$(select_device "EFI" true "$own_efi") || EFI_PART=""
             fi
         fi
         
-        if dialog --title "Boot Partition" --defaultno --yesno "Mount a separate boot partition?" 8 50; then
-            BOOT_PART=$(select_device "Boot" true) || BOOT_PART=""
+        local boot_default=(--defaultno)
+        [[ -z "$own_boot" ]] || boot_default=()
+        if dialog --title "Boot Partition" "${boot_default[@]}" \
+                  --yesno "Mount a separate boot partition?${own_boot:+\n\nThis system uses $own_boot.}" 10 60; then
+            BOOT_PART=$(select_device "Boot" true "$own_boot") || BOOT_PART=""
         fi
     fi
     

@@ -1,80 +1,103 @@
-get_devices() {
-    debug "Detecting available devices"
-    local devices
-    devices=$(lsblk -rno NAME,TYPE,SIZE,FSTYPE,MOUNTPOINT 2>/dev/null | \
-        awk '$2 == "part" && $4 != "swap" {
-            fstype = ($4 == "") ? "unknown" : $4
-            mp = ($5 == "" || $5 == "[SWAP]") ? "unmounted" : $5
-            if (fstype != "swap") {
-                if (fstype == "crypto_LUKS" || fstype == "LUKS") {
-                    print "/dev/"$1" "$3" LUKS-encrypted "mp
-                } else {
-                    print "/dev/"$1" "$3" "fstype" "mp
-                }
-            }
-        }')
-    
-    if [[ -z "$devices" ]]; then
-        error "No suitable devices found"
-        return 1
-    fi
-    
-    echo "$devices"
-}
-
+# select_device ROOT|EFI|BOOT-name ALLOW-SKIP [DEFAULT]: a menu of the disks of
+# this PC, each with its partitions and what is in them. Prints the device.
 select_device() {
-    local device_type="$1"
-    local allow_skip="$2"
-    
+    local device_type="$1" allow_skip="$2" default="${3:-}"
+
     if [[ "$QUIET_MODE" == true ]]; then
         return 0
     fi
-    
-    debug "Selecting $device_type device" >&2
-    
-    local devices
-    devices=$(get_devices)
-    
-    if [[ -z "$devices" ]]; then
-        error "No devices found for selection"
-        return 1
-    fi
-    
-    local options=()
-    while IFS= read -r device; do
-        if [[ -n "$device" ]]; then
-            local dev_name size fstype mountpoint
-            read -r dev_name size fstype mountpoint <<< "$device"
-            options+=("$dev_name" "$size $fstype ($mountpoint)")
+
+    debug "Selecting $device_type device"
+    dialog --title "Select $device_type Device" --infobox "Looking at the disks, read-only..." 5 50 >&2 || true
+
+    local options=() last_disk="" found=0
+    local disk path size fstype label mountpoint text names kind what boot efi mark
+    while IFS=$'\x1f' read -r disk path size fstype label mountpoint text names; do
+        [[ -n "$path" ]] || continue
+        # an EFI partition is always FAT
+        [[ "$device_type" != "EFI" || "$fstype" == vfat ]] || continue
+        IFS=$'\t' read -r kind what boot efi < <(look_inside "$path" "$fstype" "$mountpoint")
+        mark=" "
+        if [[ "$mountpoint" == "/" ]]; then
+            what="THIS PC, running now: $what"
+        elif [[ "$device_type" == "Root" && "$kind" == linux ]]; then
+            mark="*"
+            [[ -n "$default" ]] || default=$path
+        elif [[ "$device_type" == "EFI" && "$kind" == efi ]] || [[ "$device_type" == "Boot" && "$kind" == boot ]]; then
+            mark="*"
         fi
-    done <<< "$devices"
-    
-    if [[ "$allow_skip" == true ]]; then
-        options+=("None" "Skip this mount")
-    fi
-    
-    if [[ ${#options[@]} -eq 0 ]]; then
-        error "No devices available for selection"
+        [[ -z "$label" ]] || what="$what [$label]"
+        [[ -z "$mountpoint" || "$mountpoint" == "/" ]] || what="$what (mounted on $mountpoint)"
+        if [[ "$disk" != "$last_disk" ]]; then
+            options+=("[$disk]" "--- $text ---" "$text")
+            last_disk=$disk
+        fi
+        case "$fstype" in
+            crypto_LUKS) fstype=LUKS ;;
+            LVM2_member) fstype=LVM ;;
+            *_raid_member) fstype=RAID ;;
+        esac
+        # the third is shown at the bottom, for the entry one is on: a long line does not fit the menu
+        options+=("$path" "$(printf '%s %6s %-5s %s' "$mark" "$size" "${fstype:--}" "$what")" "$path: $what")
+        found=$((found + 1))
+    done < <(list_filesystems)
+
+    if [[ $found -eq 0 ]]; then
+        error "No suitable devices found"
         return 1
     fi
-    
-    local selected
-    if selected=$(dialog --title "Select $device_type Device" \
-                        --menu "Choose $device_type device:" \
-                        20 80 10 \
-                        "${options[@]}" \
-                        3>&1 1>&2 2>&3); then
-        if [[ -z "$selected" ]] || [[ "$selected" == "None" ]]; then
-            debug "$device_type device selection: None/Skip" >&2
+    if [[ "$allow_skip" == true ]]; then
+        options+=("None" "  Skip this mount" "")
+    fi
+
+    local selected help lines=24 columns=80 height width
+    case "$device_type" in
+        Root) help="Choose the system to enter. * = a Linux was found there." ;;
+        EFI) help="Choose the EFI partition. * = it has boot files." ;;
+        *) help="Choose the $device_type partition. * = it has kernels." ;;
+    esac
+    read -r lines columns < <(stty size < /dev/tty 2>/dev/null || echo "24 80") || true
+    height=$((${#options[@]} / 3 + 8))
+    [[ $height -le $((lines - 4)) ]] || height=$((lines - 4))    # the last line is of the help
+    [[ $height -ge 12 ]] || height=12
+    width=$((columns - 4))
+    [[ $width -le 130 ]] || width=130
+    [[ $width -ge 60 ]] || width=60
+    while true; do
+        if ! selected=$(dialog --title "Select $device_type Device" --default-item "$default" --item-help \
+                            --menu "$help" "$height" "$width" "$((height - 7))" \
+                            "${options[@]}" \
+                            3>&1 1>&2 2>&3); then
+            error "Device selection cancelled"
             return 1
         fi
-        debug "$device_type device selected: $selected" >&2
-        echo "$selected"
-        return 0
-    else
-        error "Device selection cancelled"
-        return 1
-    fi
+        case "$selected" in
+            "["*) default=$selected ;;      # the name of a disk, not a partition
+            ""|None) debug "$device_type device selection: None/Skip"; return 1 ;;
+            *) break ;;
+        esac
+    done
+    debug "$device_type device selected: $selected"
+    echo "$selected"
+}
+
+# select_root_device: as select_device, in ROOT_DEVICE. LVM volumes that are
+# not active are activated when chosen (and closed at the end, as the others),
+# then the menu comes back with them in it.
+select_root_device() {
+    local vg proposed=""
+    while true; do
+        ROOT_DEVICE=$(select_device "Root" false "$proposed") || return 1
+        [[ "$(blkid -o value -s TYPE "$ROOT_DEVICE" 2>/dev/null)" == "LVM2_member" ]] || return 0
+        vg=$(pvs --noheadings -o vg_name "$ROOT_DEVICE" 2>/dev/null | tr -d ' ') || vg=""
+        if [[ -z "$vg" ]] || ! vgchange -ay "$vg" >/dev/null 2>&1; then
+            error "The LVM volumes on $ROOT_DEVICE cannot be activated"
+            return 1
+        fi
+        ACTIVATED_VGS+=("$vg")
+        udevadm settle --timeout=5 2>/dev/null || true
+        proposed=$(lsblk -nrpo NAME,TYPE "$ROOT_DEVICE" 2>/dev/null | awk '$2 == "lvm" { print $1; exit }') || proposed=""
+    done
 }
 
 detect_and_handle_luks() {

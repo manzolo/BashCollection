@@ -6,11 +6,17 @@ run_with_privileges() {
     debug "EXECUTING: $cmd_string"
     
     if [[ $EUID -eq 0 ]]; then
-        debug "Running as root: $cmd_string"
-        "$@" 2>&1 | while IFS= read -r line; do
-            debug "OUTPUT: $line"
-        done
-        return ${PIPESTATUS[0]}
+        # The output goes to who called, as below: it used to end in the debug
+        # log, so that as root "blkid" always answered nothing, and an
+        # encrypted disk or a btrfs one was taken for a plain one.
+        local root_log root_status=0
+        root_log=$(mktemp)
+        "$@" 2>"$root_log" || root_status=$?
+        while IFS= read -r line; do
+            debug "STDERR: $line"
+        done < "$root_log"
+        rm -f "$root_log"
+        return "$root_status"
     fi
     
     # Preserva il log file e gestisce l'output senza interferire con stdout
