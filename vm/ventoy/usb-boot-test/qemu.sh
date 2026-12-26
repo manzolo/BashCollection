@@ -50,13 +50,14 @@ audio_backend() {
     fi
 }
 
-# OpenGL window under sudo. Through X11 (Xwayland) a root GTK window cannot
-# create its EGL surface and QEMU aborts (gd_egl_init: Assertion
-# 'vc->gfx.esurface' failed); talking Wayland directly to the invoking user's
-# compositor works. Only for --vga virtio-gl, and only when such a socket exists.
-use_user_wayland_for_gl() {
-    [[ "$VGA_MODE" == virtio-gl && "$EUID" -eq 0 && -n "${SUDO_UID:-}" ]] || return 0
-    local dir="/run/user/$SUDO_UID" sock
+# The window under sudo, where the desktop of the user is Wayland. Its X11
+# (Xwayland) does not let root in unless xhost is there to ask ("Authorization
+# required", gtk initialization failed), and with OpenGL aborts QEMU
+# (gd_egl_init: Assertion 'vc->gfx.esurface' failed). The Wayland socket of the
+# user works, with nothing to install and nothing to open to root.
+use_user_wayland() {
+    [[ "$VGA_MODE" != none && "$(id -u)" -eq 0 && "${SUDO_UID:-0}" != 0 ]] || return 0
+    local dir="${RUN_USER_DIR:-/run/user}/$SUDO_UID" sock
     sock="$(find "$dir" -maxdepth 1 -type s -name 'wayland-*' 2>/dev/null | sort | head -n 1)"
     [[ -n "$sock" ]] || return 0
     export XDG_RUNTIME_DIR="$dir" WAYLAND_DISPLAY="${sock##*/}" GDK_BACKEND=wayland
@@ -259,7 +260,7 @@ run_qemu_test() {
     local label="${1:-USB BOOT TEST}"
     local qemu_cmd_array=()
     readarray -t qemu_cmd_array < <(build_qemu_command)
-    use_user_wayland_for_gl
+    use_user_wayland
 
     mkdir -p "$LOG_DIR"
     RUN_LOG="$LOG_DIR/run-$(date +%Y%m%d-%H%M%S).log"

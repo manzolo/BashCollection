@@ -406,10 +406,10 @@ browse_image_files() {
         # Handle selection (rest of the logic remains the same)
         if [[ "$selected_file" == ".." ]]; then
             current_dir=$(dirname "$current_dir")
-        elif [[ -d "$current_dir/$selected_file" ]]; then
-            current_dir="$current_dir/$selected_file"
-        elif [[ -f "$current_dir/$selected_file" ]]; then
-            selected_file="$current_dir/$selected_file"
+        elif [[ -d "${current_dir%/}/$selected_file" ]]; then
+            current_dir="${current_dir%/}/$selected_file"
+        elif [[ -f "${current_dir%/}/$selected_file" ]]; then
+            selected_file="${current_dir%/}/$selected_file"
             break
         else
             continue

@@ -65,6 +65,17 @@ grep -qF 'zoom-to-fit=off,full-screen=on' "$WORK/preview.txt" || fail 'preview d
 [[ "$DISK/$BIOS_MODE/$THREADS/$SOCKETS" == "$WORK/target.img/bios/2/2" ]] || fail 'preview changed state'
 [[ -z "$(find "$RUN_DIR" -name 'preview.*' -print -quit)" ]] || fail 'preview temporary file leaked'
 
+echo "→ under sudo the window goes to the Wayland of the user, also without OpenGL"
+mkdir -p "$WORK/run/1234"
+python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$WORK/run/1234/wayland-1"
+# shellcheck disable=SC2034  # read by use_user_wayland
+wayland_of() { ( unset WAYLAND_DISPLAY GDK_BACKEND; id() { echo "$FAKE_UID"; }; FAKE_UID=$1 VGA_MODE=$2 SUDO_UID=$3 RUN_USER_DIR="$WORK/run"; use_user_wayland; echo "${WAYLAND_DISPLAY:-none}/${GDK_BACKEND:-none}" ); }
+[[ "$(wayland_of 0 virtio 1234)" == wayland-1/wayland ]] || fail 'virtio under sudo does not use the Wayland socket of the user'
+[[ "$(wayland_of 0 virtio-gl 1234)" == wayland-1/wayland ]] || fail 'virtio-gl under sudo'
+[[ "$(wayland_of 0 none 1234)" == none/none ]] || fail 'headless needs no window'
+[[ "$(wayland_of 0 virtio 999)" == none/none ]] || fail 'no socket, no Wayland'
+[[ "$(wayland_of 1000 virtio 1234)" == none/none ]] || fail 'who is not root keeps its own desktop'
+
 echo "→ dashboard sizes follow terminal dimensions"
 tput() { [[ "$1" == lines ]] && echo 24 || echo 80; }
 ui_dimensions
