@@ -33,7 +33,8 @@ lsblk() {
 wipefs() { echo "wipefs $*" >> "$WORK/cmds"; }
 # SGDISK_FAILS=--replicate makes only that step fail
 sgdisk() { echo "sgdisk $*" >> "$WORK/cmds"; [ -z "${SGDISK_FAILS:-}" ] || [[ "$*" != "$SGDISK_FAILS"* ]]; }
-sfdisk() { echo "sfdisk $*" >> "$WORK/cmds"; [ "$1" = -d ] && echo "label: dos"; return 0; }
+sfdisk() { echo "sfdisk $*" >> "$WORK/cmds"; [ "$1" = -d ] && printf 'label: dos\n/dev/sdx2 : start=      206848, size=100, type=83\n/dev/sdx1 : start=        2048, size=      204800, type=83, bootable\n'; return 0; }
+copy_range() { echo "copy_range $*" >> "$WORK/cmds"; [ "$3" != "${COPY_FAILS:-none}" ]; }
 partprobe() { echo "partprobe $*" >> "$WORK/cmds"; }
 udevadm() { :; }
 sleep() { :; }
@@ -81,6 +82,13 @@ done
 TABLE=dos LAST_BYTES=$MBR_LAST run replicate_partition_table /dev/sdx /dev/sdy
 is "MBR: copied" "$OUT" "rc=0"
 grep -qx "sfdisk -d /dev/sdx" "$WORK/cmds" && grep -qx "sfdisk /dev/sdy" "$WORK/cmds" && ok "sfdisk dumps the source and writes the target" || bad "no sfdisk dump and restore: $(cat "$WORK/cmds")"
+grep -qx "copy_range /dev/sdx /dev/sdy 0 440" "$WORK/cmds" && ok "the boot code goes too, the table (from byte 440) is not touched" || bad "the boot code is not copied"
+grep -qx "copy_range /dev/sdx /dev/sdy 512 1048064" "$WORK/cmds" && ok "and what is between the table and the first partition (GRUB)" || bad "the sectors before the first partition are not copied: $(grep copy_range "$WORK/cmds")"
 grep -q "^sfdisk" "$WORK/cmds" && ! grep -q "^sgdisk" "$WORK/cmds" && ok "no GPT tool touches an MBR disk" || bad "sgdisk was run on an MBR disk"
+
+for from in 0 512; do
+    TABLE=dos LAST_BYTES=$MBR_LAST COPY_FAILS=$from run replicate_partition_table /dev/sdx /dev/sdy
+    is "MBR: the boot code from byte $from cannot be copied, the copy of the table fails" "$OUT" "rc=1"
+done
 
 [ "$fail" = 0 ] && echo "PASS" || { echo "FAILED"; exit 1; }

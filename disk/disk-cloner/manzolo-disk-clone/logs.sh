@@ -20,7 +20,7 @@ log_with_level() {
     shift
     local message="$*"
     local ts="$(date '+%F %T')"
-    
+
     case "$level" in
         ERROR)
             printf '%s [ERROR] %s\n' "$ts" "$message" | tee -a "$LOGFILE" >&3
@@ -41,17 +41,12 @@ log_with_level() {
 
 run_log() {
     if [ $# -eq 0 ]; then return 1; fi
-    
+
     if [ "$DRY_RUN" = true ]; then
         log "🧪 DRY RUN - Would execute: $*"
         return 0
     fi
-    
-    if [ $# -eq 1 ]; then
-        bash -c "set -o pipefail; $1" > >(tee -a "$LOGFILE" >&3) 2> >(tee -a "$LOGFILE" >&4)
-        return $?
-    else
-        "$@" > >(tee -a "$LOGFILE" >&3) 2> >(tee -a "$LOGFILE" >&4)
-        return $?
-    fi
+
+    # A program and its arguments, never a line for a shell: the names of files and disks are in it
+    "$@" > >(tee -a "$LOGFILE" >&3) 2> >(tee -a "$LOGFILE" >&4)
 }

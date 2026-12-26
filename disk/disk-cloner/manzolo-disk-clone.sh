@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: manzolo-disk-clone
-# PKG_VERSION: 2.6.0
+# PKG_VERSION: 2.7.0
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -34,9 +34,6 @@ SELECTED_FILE=""
 # shellcheck disable=SC2034  # set by the sourced modules
 GPT_SUPPORT=false
 DRY_RUN=false
-
-# shellcheck disable=SC2034  # read by the sourced modules
-TEMP_PREFIX="/tmp/manzolo_clone_$$"
 
 SCRIPT_DIR=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 
@@ -77,7 +74,11 @@ run_operation() {
     local status=0
 
     set +e
-    ( set -e; "$@" )
+    # The subshell knows what it attached and which image is half written, this shell does not: it
+    # is the subshell that lets go of them, on every way out. An image of a disk is private.
+    ( set -e; umask 077
+      trap p2v_release EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
+      "$@" )
     status=$?
     set -e
 

@@ -13,10 +13,10 @@ print_banner() {
     clear
     log "╔═══════════════════════════════════════╗"
     if [ "$DRY_RUN" = true ]; then
-        log "║   🧪 Manzolo Disk Cloner v2.4 🧪      ║"
+        log "║   🧪 Manzolo Disk Cloner v${SCRIPT_VERSION} 🧪    ║"
         log "║        DRY RUN MODE ENABLED          ║"
     else
-        log "║   🚀 Manzolo Disk Cloner v2.4 🚀      ║"
+        log "║   🚀 Manzolo Disk Cloner v${SCRIPT_VERSION} 🚀    ║"
     fi
     log "╚═══════════════════════════════════════╝"
 }
