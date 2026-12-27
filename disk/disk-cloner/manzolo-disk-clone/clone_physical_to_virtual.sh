@@ -200,6 +200,7 @@ clone_physical_to_virtual() {
 P2V_TEMP_IMAGE=""
 P2V_LOOP=""
 P2V_OUTPUT=""
+CLONE_ERRORS=""    # what e2image says, while it copies
 
 # Lets go of the loop device. The system may have activated by itself the volumes (LVM) it found in
 # the copy: they hold the loop, and go first. Only those built on this loop, and only if nobody has
@@ -227,7 +228,8 @@ p2v_release() {
     p2v_detach_loop
     [ -z "$P2V_TEMP_IMAGE" ] || rm -f "$P2V_TEMP_IMAGE"
     [ -z "$P2V_OUTPUT" ] || rm -f "$P2V_OUTPUT"
-    P2V_LOOP="" P2V_TEMP_IMAGE="" P2V_OUTPUT=""
+    [ -z "$CLONE_ERRORS" ] || rm -f "$CLONE_ERRORS"
+    P2V_LOOP="" P2V_TEMP_IMAGE="" P2V_OUTPUT="" CLONE_ERRORS=""
 }
 
 # An image of a disk has the private files of everybody on it: it is made readable by its owner

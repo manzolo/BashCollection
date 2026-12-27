@@ -1,12 +1,12 @@
 cleanup() {
     log "🧹 Cleaning up resources..."
     cleanup_resources
-    # the notes of a run without menus, a folder of its own made by mktemp: only here, at the very
-    # end, because the run reads them after its operation to tell a question from a failure
     # what a VHD was being read through, if the run ended in the middle of a comparison
     if [ -n "${VEIL_DIR:-}" ] && [ -d "$VEIL_DIR" ]; then
         rm -f -- "$VEIL_DIR/veil.qcow2"; rmdir -- "$VEIL_DIR" 2>/dev/null
     fi
+    # the notes of a run without menus, a folder of its own made by mktemp: only here, at the very
+    # end, because the run reads them after its operation to tell a question from a failure
     if [ -n "${BATCH_STATE:-}" ] && [ -d "$BATCH_STATE" ]; then
         rm -rf -- "$BATCH_STATE"
     fi

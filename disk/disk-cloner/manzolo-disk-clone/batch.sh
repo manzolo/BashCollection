@@ -122,6 +122,9 @@ batch_main() {
         *) batch_usage >&2; return 2 ;;
     esac
     batch_enable
+    # A stop that comes between two commands, or in the checks before the copy, ends the run too: the
+    # trap of the menus cleans up and goes on. The rest is let go by the trap on EXIT.
+    trap 'batch_event message "Stopped" "The work was stopped before its end: what it was writing is not whole."; exit 1' TERM INT
     batch_event pid "$$"
     run_operation "$operation"
     status=$OPERATION_STATUS
@@ -139,8 +142,21 @@ stop_run() {
     if ! [[ "$pid" =~ ^[0-9]+$ ]] || ! tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q 'manzolo-disk-clone.*--batch'; then
         echo "$pid is not a manzolo-disk-clone running without menus" >&2; return 1
     fi
-    stop_tree() { local child; for child in $(pgrep -P "$1" 2>/dev/null); do stop_tree "$child"; done; echo "$1"; }
-    for one in $(stop_tree "$pid"); do kill -TERM "$one" 2>/dev/null || true; done
+    # The tool first: it ends by its trap when what it waits for has ended. Then all that is under it,
+    # each held still before its children are looked for: a copy that was about to begin would not be
+    # in the list, and would go on to its end. The tool itself is not held: sudo would hold itself too.
+    freeze_under() {
+        local child
+        for child in $(pgrep -P "$1" 2>/dev/null); do
+            kill -STOP "$child" 2>/dev/null || continue
+            echo "$child"; freeze_under "$child"
+        done
+    }
+    local under
+    kill -TERM "$pid" 2>/dev/null || true
+    under=$(freeze_under "$pid")
+    for one in $under; do kill -TERM "$one" 2>/dev/null || true; done
+    for one in $under; do kill -CONT "$one" 2>/dev/null || true; done
 }
 
 # ── the disks, for a program that draws them ─────────────────────────────────────────────────

@@ -81,6 +81,7 @@ clone_ext_filesystem() {
 
     # e2image says "error reading block" and goes on, answering 0: what it says is read
     errors=$(mktemp "${TMPDIR:-/tmp}/manzolo_clone_e2image_XXXXXX") || return 1
+    CLONE_ERRORS=$errors    # removed on every way out (p2v_release)
     local status=0
     LC_ALL=C e2image -ra -p "$source" "$target" 2> >(tee "$errors" >&2) || status=$?
     wait $! 2>/dev/null || true    # tee has written all of it

@@ -404,6 +404,13 @@ bash "$TOOL" --stop 1; [ $? != 0 ]; result "a process that is not a run of it is
 bash "$TOOL" --stop "$pid"; result "the run is told to stop" $?
 st=0; wait $run || st=$?; is "it ends with status 1" "$st" 1
 [ ! -e /work/cut.qcow2 ] && [ ! -e /work/cut.qcow2.partial ]; result "and the half image is not left" $?
+grep -q $'^@@\tmessage\tStopped' /work/cut.out; result "it says that it was stopped" $?
+# told to stop as soon as it says who it is, before it copies
+blank "$TWO"; head -c 100M /dev/urandom > "$TWO"; settle "$TWO"; mkfifo /work/early.fifo
+bash "$TOOL" --batch disk-to-image --source "$TWO" --dir /work --name early.qcow2 --format qcow2 --full --yes < /dev/null > /work/early.fifo 2>&1 & run=$!
+{ while IFS= read -r l; do case $l in $'@@\tpid\t'*) bash "$TOOL" --stop "${l##*$'\t'}"; break ;; esac; done; cat > /work/early.out; } < /work/early.fifo
+st=0; wait $run || st=$?; is "a stop before the copy: status 1" "$st" 1
+[ ! -e /work/early.qcow2 ] && [ ! -e /work/early.qcow2.partial ]; result "and no image is made" $?; rm -f /work/early.fifo
 # what the tool makes in /tmp has its name: nothing with it is left, after an end by --stop too
 is "nothing is left behind" "$(losetup -a | wc -l) $(ls /tmp | grep -c clone_) $(ls /work | grep -c partial)" "0 0 0"
 rm -f /work/b.qcow2 /work/c.vmdk /work/cut.out
