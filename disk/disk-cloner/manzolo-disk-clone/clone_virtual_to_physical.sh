@@ -17,6 +17,13 @@ clone_virtual_to_physical() {
     local format=$(echo "$file_info" | grep "file format:" | cut -d: -f2 | tr -d ' ')
     local virt_size=$(echo "$file_info" | grep "virtual size:" | grep -o '[0-9]*' | tail -1)
 
+    local wrong
+    if wrong=$(not_an_image "$source_file" "$format"); then
+        log "Error: $source_file is not an image of a disk: $wrong"
+        dialog --title "Error" --msgbox "This is not an image of a disk:\n\n$source_file\n\n$wrong" 12 70
+        return 1
+    fi
+
     local image_state
     image_state=$(stat -c '%d %i %s %y' "$source_file") || return 1
     log "Source: $source_file"

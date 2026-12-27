@@ -39,6 +39,13 @@ clone_virtual_to_virtual() {
     local virt_size=$(echo "$file_info" | grep "virtual size:" | grep -o '[0-9]*' | tail -1)
     local actual_size=$(echo "$file_info" | grep "disk size:" | cut -d: -f2 | tr -d ' ')
 
+    local wrong
+    if wrong=$(not_an_image "$source_file" "$src_format"); then
+        log "Error: $source_file is not an image of a disk: $wrong"
+        dialog --title "Error" --msgbox "This is not an image of a disk:\n\n$source_file\n\n$wrong" 12 70
+        return 1
+    fi
+
     log "Source: $source_file"
     log "Format: $src_format"
     log "Virtual Size: $((virt_size / 1073741824)) GB"

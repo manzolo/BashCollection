@@ -428,6 +428,15 @@ batch --batch image-to-disk --image /work/b.qcow2 --target "$TWO"; status "an im
 batch --batch image-to-disk --image /work/b.qcow2 --target "$TWO" --approve "$(token)"; status "with its token: status 0" 0
 settle "$TWO"; same_partitions batch-image-to-disk "$MIX" "$TWO"
 batch --batch image-to-disk --image /work/b.qcow2 --target "$LIT" --yes; status "on a disk too small: status 1" 1
+# what is no image: never a question about a disk
+blank "$TWO"; echo "a letter" > /work/letter.qcow2; echo "a letter" > /work/letter.vhd; echo "a letter" > /work/letter.img; : > /work/empty.raw
+for f in letter.qcow2 letter.vhd letter.img empty.raw; do
+    batch --batch image-to-disk --image "/work/$f" --target "$TWO"; status "$f, that is no image, to a disk: status 1" 1
+    batch --batch image-to-image --image "/work/$f" --dir /work --name "from-$f" --format raw --yes; status "$f to an image: status 1" 1
+done
+is "nothing was written" "$(hash "$TWO" 1048576)" "$(head -c 1048576 /dev/zero | sha256sum | cut -d' ' -f1)"
+qemu-img create -q -f vpc -o subformat=fixed,force_size=on /work/fixed.vhd 64M
+batch --batch image-to-disk --image /work/fixed.vhd --target "$TWO"; status "a VHD of fixed size is one: the question comes" 3
 batch --batch image-to-disk --image /work/not-there.qcow2 --target "$TWO" --yes; status "an image that is not there: status 1" 1
 batch --batch image-to-image --image /work/b.qcow2 --dir /work --name c.vmdk --format vmdk --yes; status "an image to an image: status 0" 0
 qemu-img compare -q -f vmdk -F qcow2 /work/c.vmdk /work/b.qcow2; result "the new image is the old one" $?
