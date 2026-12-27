@@ -231,7 +231,12 @@ p2v_release() {
     paste_undo
     fit_release
     p2v_detach_loop
-    [ -z "$P2V_TEMP_IMAGE" ] || rm -f "$P2V_TEMP_IMAGE"
+    if [ -n "$P2V_TEMP_IMAGE" ]; then
+        # a loop device attached just before a stop, whose name was never told
+        local stray
+        for stray in $(losetup -j "$P2V_TEMP_IMAGE" 2>/dev/null | cut -d: -f1); do losetup -d "$stray" 2>/dev/null || true; done
+        rm -f "$P2V_TEMP_IMAGE"
+    fi
     [ -z "$P2V_OUTPUT" ] || rm -f "$P2V_OUTPUT"
     [ -z "$CLONE_ERRORS" ] || rm -f "$CLONE_ERRORS"
     P2V_LOOP="" P2V_TEMP_IMAGE="" P2V_OUTPUT="" CLONE_ERRORS=""
@@ -388,7 +393,16 @@ p2v_table_for_one() {
     case "$table" in gpt|dos) ;; *) table=gpt ;; esac
     kind=$(paste_kind "$source" "$(get_filesystem_type "$source")" "$table")
     [ -n "$kind" ] || { log_with_level ERROR "The kind of $source is not known"; return 1; }
-    printf 'label: %s\nstart=%s, size=%s, type=%s\n' "$table" $((P2V_ALONE_START / sector)) $((bytes / sector)) "$kind" \
+    # of an MBR, the identifier of the disk and the mark of the partition to start from: its PARTUUID
+    # is that identifier and its number, so it is the same only for the first partition of a disk
+    local line id="" boot=""
+    if [ "$table" = dos ]; then
+        id=$(LC_ALL=C sfdisk -d "$parent" 2>/dev/null | sed -n 's/^label-id: *//p')
+        line=$(LC_ALL=C sfdisk -d "$parent" 2>/dev/null | grep "^$source *:" || true)
+        [[ "$line" != *bootable* ]] || boot=", bootable"
+    fi
+    printf 'label: %s\n%sstart=%s, size=%s, type=%s%s\n' "$table" "${id:+label-id: $id
+}" $((P2V_ALONE_START / sector)) $((bytes / sector)) "$kind" "$boot" \
         | sfdisk -q "$disk" >> "$LOGFILE" 2>&1 || return 1
     [ "$table" = gpt ] || return 0
     name=$(lsblk -dno PARTLABEL "$source" 2>/dev/null || true)

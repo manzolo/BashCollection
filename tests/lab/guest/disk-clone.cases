@@ -383,9 +383,15 @@ for one in 2:qcow2:qcow2 3:vpc:vhd 1:raw:raw; do
     is "as large as it was ($kind)" "$(blockdev --getsize64 "$c")" "$(blockdev --getsize64 "$p")"
     is "kind, name, identifiers ($kind)" "$(lsblk -dnro PARTTYPE,PARTLABEL,PARTUUID,PARTFLAGS "$c") $(blkid -p -o value -s UUID "$c")" "$(lsblk -dnro PARTTYPE,PARTLABEL,PARTUUID,PARTFLAGS "$p") $(blkid -p -o value -s UUID "$p")"
     is "every file ($kind)" "$(contents_of "$c")" "$(contents_of "$p")"
+    [ "$(contents_of "$p")" != "does not mount" ]; result "(and the files were read, $kind)" $?
     rm -f "/work/one.$ext"
 done
 is "the source of the images is as before" "$(hash "$MIX")" "$before"
+# one with no filesystem, not a whole number of megabytes: every byte, the last too
+p=$(part "$MIX" 12); batch --batch partition-to-image --source "$p" --dir /work --name one.qcow2 --format qcow2 --yes; status "image of a partition with no filesystem: status 0" 0
+blank "$TWO"; batch --batch image-to-disk --image /work/one.qcow2 --target "$TWO" --yes; settle "$TWO"
+is "it is the partition, every byte" "$(blockdev --getsize64 "$(part "$TWO" 1)") $(hash "$(part "$TWO" 1)")" "$(blockdev --getsize64 "$p") $(hash "$p")"
+rm -f /work/one.qcow2
 m=$(mktemp -d); mount "$(part "$MIX" 2)" "$m"
 batch --batch partition-to-image --source "$(part "$MIX" 2)" --dir /work --name one.qcow2 --format qcow2 --yes; status "a partition that is mounted: status 1" 1
 said message "is in use"; result "and the reason" $?; mountpoint -q "$m"; result "and it stays mounted" $?
@@ -398,6 +404,13 @@ batch --batch partition-to-image --source "$(part "$TWO" 5)" --dir /work --name 
 blank "$NVB"; batch --batch image-to-disk --image /work/one.qcow2 --target "$NVB" --yes; settle "$NVB"
 is "it has an MBR, and its files" "$(blkid -p -o value -s PTTYPE "$NVB") $(contents_of "$(part "$NVB" 1)")" "dos $files"
 batch --batch partition-to-image --source "$(part "$TWO" 2)" --dir /work --name two.qcow2 --format qcow2 --yes; status "an extended one: status 1" 1
+rm -f /work/one.*; mbr_disk "$TWO"; p=$(part "$TWO" 1)
+batch --batch partition-to-image --source "$p" --dir /work --name one.qcow2 --format qcow2 --yes; status "the first partition of an MBR, the one to start from: status 0" 0
+blank "$NVB"; batch --batch image-to-disk --image /work/one.qcow2 --target "$NVB" --yes; settle "$NVB"
+is "the identifier of the disk, and so of the partition" "$(sfdisk -d "$NVB" | sed -n 's/^label-id: //p') $(lsblk -dnro PARTUUID "$(part "$NVB" 1)")" "0x1234abcd $(lsblk -dnro PARTUUID "$p")"
+sfdisk -d "$NVB" | grep -q bootable; result "it is still the one to start from" $?
+is "and its files" "$(contents_of "$(part "$NVB" 1)")" "$(contents_of "$p")"
+is "no loop device is left" "$(losetup -a | wc -l)" 0
 rm -f /work/one.*; blank "$TWO" "$NVB"; before=$(hash "$MIX")    # it was mounted, and that writes
 batch --batch disk-to-image --source "$MIX" --dir /work --name b.qcow2 --format qcow2; status "to an image, a question waits: status 3" 3
 [ ! -e /work/b.qcow2 ] && [ ! -e /work/b.qcow2.partial ]; result "and no file is made" $?
