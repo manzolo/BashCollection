@@ -13,7 +13,7 @@
 
 BATCH=false
 BATCH_OPERATION="" BATCH_SOURCE="" BATCH_TARGET="" BATCH_IMAGE="" BATCH_DIR="" BATCH_NAME=""
-BATCH_FORMAT="" BATCH_MODE=optimized BATCH_KEEP_IDS=false BATCH_YES=false BATCH_APPROVED=" " BATCH_STATE=""
+BATCH_AT="" BATCH_SIZE="" BATCH_FS="" BATCH_FORMAT="" BATCH_MODE=optimized BATCH_KEEP_IDS=false BATCH_YES=false BATCH_APPROVED=" " BATCH_STATE=""
 
 batch_event() {    # KIND FIELD...
     local field out="@@"
@@ -28,7 +28,7 @@ batch_subject() {
         if [ -b "$d" ]; then echo "$d $(device_identity "$d")"; fi
     done
     if [ -f "$BATCH_IMAGE" ]; then stat -c '%n %d %i %s %y' "$BATCH_IMAGE"; fi
-    echo "$BATCH_OPERATION $BATCH_DIR $BATCH_NAME $BATCH_FORMAT $BATCH_MODE $BATCH_KEEP_IDS $DRY_RUN"
+    echo "$BATCH_OPERATION $BATCH_DIR $BATCH_NAME $BATCH_FORMAT $BATCH_MODE $BATCH_KEEP_IDS $DRY_RUN $BATCH_AT $BATCH_SIZE $BATCH_FS ${BATCH_LABEL-} ${BATCH_PART_NAME-}"
 }
 batch_token() { { printf '%s\n%s\n' "$1" "$2"; batch_subject; } | sha256sum | cut -c1-20; }
 
@@ -99,9 +99,20 @@ Without menus:
   manzolo-disk-clone --batch disk-to-image  --source DISK --dir FOLDER --name NAME --format FORMAT [--full]
   manzolo-disk-clone --batch image-to-disk  --image FILE --target DISK
   manzolo-disk-clone --batch image-to-image --image FILE --dir FOLDER --name NAME --format FORMAT
+  manzolo-disk-clone --batch partition      --source PARTITION --target DISK [--at BYTE] [--size BYTES|max] [--keep-ids]
+  manzolo-disk-clone --batch new-partition    --target DISK [--at BYTE] [--size BYTES|max] [--fs FILESYSTEM] [--label LABEL]
+  manzolo-disk-clone --batch delete-partition --source PARTITION
+  manzolo-disk-clone --batch edit-partition   --source PARTITION [--label LABEL] [--part-name NAME]
   manzolo-disk-clone --list                 the disks and their partitions, one per line
   manzolo-disk-clone --stop PID             ends a run started without menus ("@@ pid" tells its number)
 
+  partition: one partition into the free space of a disk (the one BYTE is in, or the first with
+  room), as a new partition of the same kind, of the same size or larger ("max": all that space).
+  The copy gets identifiers of its own, unless --keep-ids. Nothing else on the disk is touched.
+  new-partition: a partition in the free space of a disk, all of it unless a size is told, with a
+  new filesystem: ext4 (if none is told), ntfs, vfat, exfat, btrfs, xfs, swap, or "none".
+  delete-partition takes one partition away, edit-partition changes the label of its filesystem and
+  its name in a GPT. The other partitions of the disk are not touched by any of the three.
   FORMAT: qcow2, vmdk, vdi, raw, vpc (VHD); for image-to-image also qcow2-compress.
   Before it writes, the tool prints the question a menu would ask ("@@ confirm TOKEN ...") and
   stops with status 3. Run it again with "--approve TOKEN" to answer yes to that question, or
@@ -119,6 +130,10 @@ batch_main() {
         disk-to-image) operation=clone_physical_to_virtual ;;
         image-to-disk) operation=clone_virtual_to_physical ;;
         image-to-image) operation=clone_virtual_to_virtual ;;
+        partition) operation=paste_partition ;;
+        new-partition) operation=new_partition ;;
+        delete-partition) operation=delete_partition ;;
+        edit-partition) operation=edit_partition ;;
         *) batch_usage >&2; return 2 ;;
     esac
     batch_enable
@@ -191,9 +206,9 @@ list_used() {
 
 # list_disks: "disk" and "part" lines, fields divided by a tab, "-" for what is not known
 #   disk NAME BYTES SECTOR TABLE SYSTEM REMOVABLE ROTATES BUS SERIAL MODEL
-#   part NAME DISK NUMBER START-BYTE BYTES TYPE USED-BYTES MOUNTED-ON KIND-OF-PARTITION LABEL
+#   part NAME DISK NUMBER START-BYTE BYTES TYPE USED-BYTES MOUNTED-ON KIND-OF-PARTITION LABEL NAME-IN-THE-GPT
 list_disks() {
-    local name disk size sector table system rm rota tran serial model part number start psize type used mp kind label
+    local name disk size sector table system rm rota tran serial model part number start psize type used mp kind label pname
     while IFS= read -r name; do
         disk=/dev/$name
         size=$(blockdev --getsize64 "$disk" 2>/dev/null) || continue
@@ -214,7 +229,8 @@ list_disks() {
             kind=$(lsblk -dno PARTTYPENAME "$part" 2>/dev/null | sed 's/^ *//;s/ *$//' || true)
             mp=$(findmnt -rn -o TARGET --source "$part" 2>/dev/null | head -n 1 || true)
             used=$(list_used "$part" "$type")
-            printf 'part\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$part" "$disk" "$number" "$start" "$psize" "${type:--}" "$used" "${mp:--}" "${kind:--}" "${label:--}"
+            pname=$(lsblk -dno PARTLABEL "$part" 2>/dev/null | sed 's/^ *//;s/ *$//' || true)
+            printf 'part\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$part" "$disk" "$number" "$start" "$psize" "${type:--}" "$used" "${mp:--}" "${kind:--}" "${label:--}" "${pname:--}"
         done < <(lsblk -lnpo NAME,TYPE "$disk" 2>/dev/null | awk '$2 == "part" { print $1 }')
     done < <(lsblk -dn -o NAME 2>/dev/null | grep -E '^(sd|nvme|vd)')
 }

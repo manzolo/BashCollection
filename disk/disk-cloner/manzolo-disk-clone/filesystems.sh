@@ -103,8 +103,13 @@ clone_ext_filesystem() {
     log "    ✓ $fs_type cloned successfully"
 
     if [ "$(blockdev --getsize64 "$target")" -gt "$(blockdev --getsize64 "$source")" ]; then
+        # resize2fs wants a filesystem checked just now: the look above wrote nothing, and does not count
         log "    Resizing filesystem to use full partition..."
-        resize2fs "$target" 2>/dev/null || true
+        local checked=0
+        e2fsck -fp "$target" >> "$LOGFILE" 2>&1 || checked=$?
+        if [ "$checked" -gt 1 ] || ! resize2fs "$target" >> "$LOGFILE" 2>&1; then
+            log "    ⚠ The filesystem could not be grown: it keeps the size it had, in a larger partition"
+        fi
     fi
     return 0
 }

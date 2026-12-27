@@ -415,3 +415,258 @@ st=0; wait $run || st=$?; is "a stop before the copy: status 1" "$st" 1
 is "nothing is left behind" "$(losetup -a | wc -l) $(ls /tmp | grep -c clone_) $(ls /work | grep -c partial)" "0 0 0"
 rm -f /work/b.qcow2 /work/c.vmdk /work/cut.out
 fi
+
+if want paste; then
+section "one partition into the free space of a disk"
+T=$'\t'
+batch() { st=0; out=$(env -u TERM bash "$TOOL" "$@" < /dev/null 2>&1) || st=$?; }
+status() { is "$1" "$st" "$2"; [ "$st" = "$2" ] || tr '\r' '\n' <<< "$out" | grep -v '^ *$' | tail -n 14 | cut -c1-220 | sed 's/^/       | /'; }
+said() { grep "^@@$T$1$T" <<< "$out" | grep -qF -- "$2"; }
+token() { awk -F'\t' '$1 == "@@" && $2 == "confirm" { print $3 }' <<< "$out" | tail -n 1; }
+# the copy of an LVM volume is made active by the system on its own, each time the table is read again:
+# a disk with an active volume is in use, and is not written
+quiet() { vgchange -qq -an vgone 2>/dev/null; udevadm settle; }
+paste() { quiet; batch --batch partition "$@"; }
+gpt_of() { sgdisk -i "$2" "$1" | sed -n 's/^Partition GUID code: \([^ ]*\).*/\1/p; s/^Partition name: //p; s/^Attribute flags: //p' | tr '\n' ' '; }
+uuid_of() { blkid -p -o value -s UUID "$1"; }
+begins() { echo $(( $(cat "/sys/class/block/${1#/dev/}/start") * 512 )); }
+table() { sfdisk -d "$1" 2>/dev/null | grep -v '^device:'; }
+# pasted NAME SOURCE-DISK NUMBER TARGET-DISK NUMBER new|kept|fsid|none: the copy against its original
+pasted() {
+    local s c kind; s=$(part "$2" "$3") c=$(part "$4" "$5"); kind=$(blkid -p -o value -s TYPE "$s")
+    [ -b "$c" ] || { bad "$1: $c is not there"; return; }
+    is "$1: kind of partition, name, flags" "$(gpt_of "$4" "$5")" "$(gpt_of "$2" "$3")"
+    [ "$(blockdev --getsize64 "$c")" -ge "$(blockdev --getsize64 "$s")" ]; result "$1: not smaller than the original" $?
+    is "$1: filesystem and label" "$(blkid -p -o value -s TYPE -s LABEL "$c" | tr '\n' ' ')" "$(blkid -p -o value -s TYPE -s LABEL "$s" | tr '\n' ' ')"
+    case $kind in
+        ext4|vfat|ntfs|xfs|btrfs) is "$1 ($kind): files" "$(contents_of "$c")" "$(contents_of "$s")" ;;
+        swap) ;;
+        crypto_LUKS) echo -n secret | cryptsetup open --test-passphrase "$c" -; result "$1: it opens with the passphrase of the original" $? ;;
+        *) is "$1 (${kind:-raw}): every byte" "$(hash "$c" "$(blockdev --getsize64 "$s")")" "$(hash "$s")" ;;
+    esac
+    case $kind in
+        ext4) e2fsck -fn "$c" >/dev/null 2>&1; result "$1: e2fsck" $? ;;
+        xfs) xfs_repair -n "$c" >/dev/null 2>&1; result "$1: xfs_repair" $? ;;
+        btrfs) btrfs check --readonly "$c" >/dev/null 2>&1; result "$1: btrfs check" $? ;;
+        vfat) fsck.fat -n "$c" >/dev/null 2>&1; result "$1: fsck.fat" $? ;;
+    esac
+    case $6 in
+        new) [ -n "$(uuid_of "$c")" ] && [ "$(uuid_of "$c")" != "$(uuid_of "$s")" ]; result "$1: an identifier of its own" $? "$(uuid_of "$c")"
+             [ "$(lsblk -dno PARTUUID "$c")" != "$(lsblk -dno PARTUUID "$s")" ]; result "$1: a partition identifier of its own" $? ;;
+        kept) is "$1: the identifiers of the original" "$(uuid_of "$c") $(lsblk -dno PARTUUID "$c")" "$(uuid_of "$s") $(lsblk -dno PARTUUID "$s")" ;;
+        fsid) is "$1: the identifier of the original, as it said" "$(uuid_of "$c")" "$(uuid_of "$s")" ;;
+    esac
+}
+vgchange -qq -an vgone 2>/dev/null; mixed_disk "$MIX" one; before=$(hash "$MIX"); blank "$OUT" "$LIT" "$TWO"
+zero=$(head -c 4194304 /dev/zero | sha256sum | cut -d' ' -f1)
+
+paste --source "$(part "$MIX" 2)" --target "$OUT"; status "a question waits: status 3" 3
+said confirm "has no partition table"; result "it tells that a table will be written" $? "$(grep '^@@' <<< "$out" | cut -c1-300)"
+is "nothing was written" "$(hash "$OUT" 4194304)" "$zero"
+paste --source "$(part "$MIX" 2)" --target "$OUT" --approve "$(token)"; status "with its token: status 0" 0
+said message "PARTITION PASTED"; result "it says it is done" $?
+settle "$OUT"; is "the disk got a table of the kind of the source" "$(blkid -p -o value -s PTTYPE "$OUT")" gpt
+pasted "ext4 on an empty disk" "$MIX" 2 "$OUT" 1 new
+is "it begins on the first megabyte" "$(begins "$(part "$OUT" 1)")" 1048576
+is "it is as large as the original" "$(blockdev --getsize64 "$(part "$OUT" 1)")" "$(blockdev --getsize64 "$(part "$MIX" 2)")"
+
+m=$(mktemp -d); mount -o ro,noload "$(part "$MIX" 3)" "$m"; tab=$(table "$OUT")
+paste --source "$(part "$MIX" 3)" --target "$OUT" --yes; status "a partition that is in use: status 1" 1; said message "is in use"; result "and the reason" $?
+umount "$m"; rmdir "$m"; is "the table is as before" "$(table "$OUT")" "$tab"
+
+n=1
+for p in 1 3 5 6 7 8 9 12; do
+    n=$((n + 1)); mode=new; more=()
+    case $p in 1) more=(--keep-ids); mode=kept ;; 9) mode=fsid ;; 12) mode=none ;; esac
+    if [ $p = 9 ]; then paste --source "$(part "$MIX" $p)" --target "$OUT"; said confirm "cannot be given an identifier"; result "an LVM volume: it tells that the identifier stays" $?; fi
+    paste --source "$(part "$MIX" $p)" --target "$OUT" --yes "${more[@]}"; status "partition $p: status 0" 0
+    vgchange -qq -an vgone 2>/dev/null; settle "$OUT"
+    pasted "partition $p" "$MIX" $p "$OUT" $n $mode
+done
+sgdisk -v "$OUT" | grep -q 'No problems found'; result "the table of the target is sound" $?
+is "the source is as before" "$(hash "$MIX")" "$before"
+
+paste --source "$(part "$OUT" 1)" --target "$OUT" --keep-ids --yes; status "on the same disk with the same identifiers: status 1" 1
+said message "same disk"; result "and the reason" $?
+paste --source "$(part "$OUT" 1)" --target "$OUT" --yes; status "on the same disk: status 0" 0
+settle "$OUT"; pasted "a second copy on the same disk" "$OUT" 1 "$OUT" 10 new
+
+# a hole between two partitions, and a byte in it
+quiet; hole=$(begins "$(part "$OUT" 3)"); sfdisk -q --delete "$OUT" 3; settle "$OUT"
+paste --source "$(part "$MIX" 12)" --target "$OUT" --at $((hole + 5 * 1048576)) --yes; status "into the hole that was pointed at: status 0" 0
+settle "$OUT"; is "it begins where the hole begins" "$(begins "$(part "$OUT" 3)")" "$hole"
+pasted "into a hole" "$MIX" 12 "$OUT" 3 none
+paste --source "$(part "$MIX" 7)" --target "$OUT" --at $((hole + 5 * 1048576)) --yes; status "into what is left of the hole: status 0" 0
+settle "$OUT"; is "it begins on the megabyte after the one before" "$(begins "$(part "$OUT" 11)")" $((hole + 2 * 1048576))
+tab=$(table "$OUT")
+paste --source "$(part "$MIX" 12)" --target "$OUT" --at $((2 * 1048576)) --yes; status "a byte that is in a partition: status 1" 1
+said message "no free space"; result "and the reason" $?
+paste --source "$(part "$MIX" 12)" --target "$OUT" --at there --yes; status "a place that is not a number: status 1" 1
+paste --source "$(part "$MIX" 2)" --target "$OUT" --size 1000 --yes; status "smaller than the original: status 1" 1
+said message "cannot be smaller"; result "and the reason" $?
+is "the table is as before" "$(table "$OUT")" "$tab"
+
+end=$(( $(begins "$(part "$OUT" 10)") + $(blockdev --getsize64 "$(part "$OUT" 10)") ))
+paste --source "$(part "$MIX" 2)" --target "$OUT" --at "$end" --size max --yes; status "all the space that is left: status 0" 0
+settle "$OUT"; c=$(part "$OUT" 12); pasted "grown to the space" "$MIX" 2 "$OUT" 12 new
+[ "$(blockdev --getsize64 "$c")" -gt 3000000000 ]; result "the partition takes the space" $? "$(blockdev --getsize64 "$c")"
+fs=$(dumpe2fs -h "$c" 2>/dev/null | awk -F: '/^Block count/ { b = $2 } /^Block size/ { s = $2 } END { print b * s }')
+[ "$fs" -ge $(( $(blockdev --getsize64 "$c") - 1048576 )) ]; result "and the filesystem takes the partition" $? "$fs"
+paste --source "$(part "$MIX" 2)" --target "$OUT" --yes; status "no space of that size: status 1" 1
+said message "has no free space of"; result "and the reason" $?
+sgdisk -v "$OUT" | grep -q 'No problems found'; result "the table of the target is sound" $?
+
+# an MBR: the kinds are those of an MBR, and there are four places
+echo ',20M,83' | sfdisk -q --label dos "$LIT"; settle "$LIT"
+paste --source "$(part "$MIX" 1)" --target "$LIT" --yes; status "an EFI partition into an MBR: status 0" 0
+paste --source "$(part "$MIX" 2)" --target "$LIT" --yes; status "a Linux one: status 0" 0
+paste --source "$(part "$MIX" 8)" --target "$LIT" --yes; status "a LUKS one: status 0" 0
+settle "$LIT"; is "their kinds" "$(lsblk -nro PARTTYPE "$LIT" | tr '\n' ' ')" " 0x83 0xef 0x83 0x83 "
+is "the EFI one: files" "$(contents_of "$(part "$LIT" 2)")" "$(contents_of "$(part "$MIX" 1)")"
+is "the Linux one: files" "$(contents_of "$(part "$LIT" 3)")" "$(contents_of "$(part "$MIX" 2)")"
+paste --source "$(part "$MIX" 12)" --target "$LIT" --yes; status "a fifth: status 1" 1
+said message "four partitions"; result "and the reason" $?
+paste --source "$(part "$LIT" 2)" --target "$OUT" --yes; status "from the MBR back into a GPT: status 0" 0
+settle "$OUT"; sgdisk -i 13 "$OUT" | grep -q 'C12A7328-F81F-11D2-BA4B-00A0C93EC93B'; result "it is an EFI partition there" $? "$(sgdisk -i 13 "$OUT" | head -n 1)"
+is "its files" "$(contents_of "$(part "$OUT" 13)")" "$(contents_of "$(part "$MIX" 1)")"
+
+# what must not be done
+tab=$(table "$OUT"); sys=$(lsblk -nrso NAME,TYPE "$(findmnt -no SOURCE /)" | awk '$2 == "disk" { print "/dev/" $1 }' | head -n 1)
+paste --source "$MIX" --target "$OUT" --yes; status "a whole disk as the partition: status 1" 1; said message "is not a partition"; result "and the reason" $?
+paste --source "$(part "$MIX" 12)" --target "$(part "$OUT" 1)" --yes; status "a partition as the disk: status 1" 1
+paste --source "$(part "$MIX" 12)" --target "$sys" --yes; status "on the disk of the system: status 1" 1
+quiet; m=$(mktemp -d); mount -o ro "$(part "$OUT" 2)" "$m"
+paste --source "$(part "$MIX" 12)" --target "$OUT" --yes; status "a target with a partition in use: status 1" 1; said message "still in use"; result "and the reason" $?
+findmnt -n "$m" >/dev/null; result "what was mounted still is" $?; umount "$m"
+rmdir "$m"
+is "the table is as before" "$(table "$OUT")" "$tab"
+is "the source is as before" "$(hash "$MIX")" "$before"
+
+# ended half way: the partition that was being made is not left
+vgchange -qq -an vgone 2>/dev/null; blank "$OUT" "$TWO"; sgdisk -n1:2048:0 -t1:8300 "$TWO" >/dev/null; sgdisk -n1:2048:+10M "$OUT" >/dev/null; settle "$TWO"; settle "$OUT"
+# a size that is told, and an NTFS that grows to it
+paste --source "$(part "$MIX" 3)" --target "$OUT" --size $((300 * 1048576)) --yes; status "an NTFS, three times as large: status 0" 0
+settle "$OUT"; c=$(part "$OUT" 2); pasted "an NTFS grown" "$MIX" 3 "$OUT" 2 new
+is "the partition has the size that was told" "$(blockdev --getsize64 "$c")" $((300 * 1048576))
+m=$(mktemp -d); mount -o ro "$c" "$m"; fs=$(df -B1 --output=size "$m" | tail -n 1 | tr -d ' '); umount "$m"; rmdir "$m"
+[ "$fs" -gt $((290 * 1048576)) ]; result "and the filesystem takes the partition" $? "$fs"
+head -c 1500M /dev/urandom > "$(part "$TWO" 1)"; tab=$(table "$OUT")
+env -u TERM bash "$TOOL" --batch partition --source "$(part "$TWO" 1)" --target "$OUT" --yes < /dev/null > /work/paste.out 2>&1 & run=$!
+for ((n = 0; n < 300; n++)); do [ -b "$(part "$OUT" 3)" ] && grep -q 'copied' /work/paste.out && break; sleep 0.1; done
+[ -b "$(part "$OUT" 3)" ]; result "(the new partition was there, the copy had begun)" $?
+bash "$TOOL" --stop "$(awk -F'\t' '$2 == "pid" { print $3 }' /work/paste.out | head -n 1)"; result "the run is told to stop" $?
+st=0; wait $run || st=$?; is "it ends with status 1" "$st" 1
+grep -q $'^@@\tmessage\tStopped' /work/paste.out; result "it says that it was stopped" $?
+settle "$OUT"; is "the table is as before" "$(table "$OUT")" "$tab"
+[ ! -b "$(part "$OUT" 3)" ]; result "and the half partition is not there" $?
+is "nothing is left behind" "$(ls /tmp | grep -c clone_)" 0
+rm -f /work/paste.out; blank "$OUT" "$LIT" "$TWO"
+fi
+
+if want edit; then
+section "partitions one at a time: a new one, one deleted, names changed"
+T=$'\t'
+batch() { st=0; out=$(env -u TERM bash "$TOOL" "$@" < /dev/null 2>&1) || st=$?; }
+status() { is "$1" "$st" "$2"; [ "$st" = "$2" ] || tr '\r' '\n' <<< "$out" | grep -v '^ *$' | tail -n 14 | cut -c1-220 | sed 's/^/       | /'; }
+said() { grep "^@@$T$1$T" <<< "$out" | grep -qF -- "$2"; }
+token() { awk -F'\t' '$1 == "@@" && $2 == "confirm" { print $3 }' <<< "$out" | tail -n 1; }
+new() { batch --batch new-partition --target "$OUT" "$@"; settle "$OUT"; }
+table() { sfdisk -d "$1" 2>/dev/null | grep -v '^device:'; }
+# blkid writes the values in the order it finds them, not in the one they are asked
+fs_of() { local t l; t=$(blkid -p -o value -s TYPE "$1"); l=$(blkid -p -o value -s LABEL "$1"); printf '%s' "${t:+$t }${l:+$l }"; }
+code_of() { sgdisk -i "$2" "$1" | sed -n 's/^Partition GUID code: \([^ ]*\).*/\1/p'; }
+# holds NAME PARTITION: a file written in it is read back
+holds() { local m; m=$(mktemp -d); mount "$2" "$m" && seq 1 50000 > "$m/numbers" && umount "$m" && mount -o ro "$2" "$m" && [ "$(sha1sum < "$m/numbers")" = "$(seq 1 50000 | sha1sum)" ]; result "$1: it holds files" $?; umount "$m" 2>/dev/null; rmdir "$m"; }
+MiB=1048576; blank "$OUT" "$TWO"; zero=$(head -c 4194304 /dev/zero | sha256sum | cut -d' ' -f1)
+sys=$(lsblk -nrso NAME,TYPE "$(findmnt -no SOURCE /)" | awk '$2 == "disk" { print "/dev/" $1 }' | head -n 1)
+
+new --size $((100 * MiB)) --label data; status "a question waits: status 3" 3
+said confirm "has no partition table"; result "it tells that a table will be written" $?
+is "nothing was written" "$(hash "$OUT" 4194304)" "$zero"
+new --size $((100 * MiB)) --label data --approve "$(token)"; status "with its token: status 0" 0
+said message "PARTITION MADE"; result "it says it is done" $?
+p=$(part "$OUT" 1); is "an ext4 when nothing else is told, with its label" "$(fs_of "$p")" "ext4 data "
+is "of the size that was told, on the first megabyte" "$(blockdev --getsize64 "$p") $(cat /sys/class/block/${p#/dev/}/start)" "$((100 * MiB)) 2048"
+is "in a GPT, as a Linux partition" "$(blkid -p -o value -s PTTYPE "$OUT") $(code_of "$OUT" 1)" "gpt 0FC63DAF-8483-4772-8E79-3D69D8477DE4"
+holds ext4 "$p"
+n=1
+for f in "ntfs Win 200 EBD0A0A2-B9E5-4433-87C0-68B6B72699C7" "vfat BOOT 64 EBD0A0A2-B9E5-4433-87C0-68B6B72699C7" "exfat Photos 64 EBD0A0A2-B9E5-4433-87C0-68B6B72699C7" \
+         "btrfs pool 150 0FC63DAF-8483-4772-8E79-3D69D8477DE4" "xfs big 320 0FC63DAF-8483-4772-8E79-3D69D8477DE4" "swap sw 32 0657FD6D-A4AB-43C4-84E5-0933C84B4F4F"; do
+    read -r fs label mb code <<< "$f"; n=$((n + 1)); p=$(part "$OUT" $n)
+    new --fs "$fs" --label "$label" --size $((mb * MiB)) --yes; status "$fs: status 0" 0
+    is "$fs: the filesystem and its label" "$(fs_of "$p")" "$fs $label "
+    is "$fs: its size and its kind" "$(blockdev --getsize64 "$p") $(code_of "$OUT" $n)" "$((mb * MiB)) $code"
+    [ "$fs" = swap ] || holds "$fs" "$p"
+done
+new --fs none --size $((10 * MiB)) --yes; status "with no filesystem: status 0" 0
+is "nothing is in it" "$(fs_of "$(part "$OUT" 8)")$(hash "$(part "$OUT" 8)")" "$(head -c $((10 * MiB)) /dev/zero | sha256sum | cut -d' ' -f1)"
+tab=$(table "$OUT")
+new --fs zfs --yes; status "a filesystem it does not make: status 1" 1
+new --fs vfat --label "a label too long" --yes; status "a label too long for a FAT: status 1" 1; said message "cannot be given"; result "and the reason" $?
+new --fs vfat --label small --yes; status "small letters for a FAT: status 1" 1
+new --fs none --label x --yes; status "a label and no filesystem: status 1" 1
+new --size 10 --yes; status "ten bytes: status 1" 1
+new --at $((3 * MiB)) --yes; status "a byte that is in a partition: status 1" 1
+new --size $((9000 * MiB)) --yes; status "more than there is: status 1" 1
+batch --batch new-partition --target "$sys" --yes; status "on the disk of the system: status 1" 1
+m=$(mktemp -d); mount "$(part "$OUT" 1)" "$m"; new --yes; status "a disk with a partition in use: status 1" 1; said message "still in use"; result "and the reason" $?; umount "$m"; rmdir "$m"
+is "the table is as before" "$(table "$OUT")" "$tab"
+new --yes; status "all the space that is left: status 0" 0
+p=$(part "$OUT" 9); [ "$(blockdev --getsize64 "$p")" -gt $((4000 * MiB)) ]; result "it takes the space" $? "$(blockdev --getsize64 "$p")"; holds "the last" "$p"
+new --yes; status "no space left: status 1" 1; said message "no free space"; result "and the reason" $?
+sgdisk -v "$OUT" | grep -q 'No problems found'; result "the table is sound" $?
+
+# names changed: what is in the partition stays
+edit() { batch --batch edit-partition "$@"; settle "$OUT"; }
+p=$(part "$OUT" 1); files=$(contents_of "$p"); tab=$(table "$OUT")
+edit --source "$p" --label archive --part-name "my data"; status "a question waits: status 3" 3
+is "nothing was changed" "$(fs_of "$p")$(lsblk -dno PARTLABEL "$p")" "ext4 data "
+edit --source "$p" --label archive --part-name "my data" --approve "$(token)"; status "with its token: status 0" 0
+is "the label and the name are the new ones" "$(fs_of "$p")|$(lsblk -dno PARTLABEL "$p")" "ext4 archive |my data"
+is "what is in it is as before" "$(contents_of "$p")" "$files"
+edit --source "$p" --label "" --yes; status "a label taken away: status 0" 0; is "it has none" "$(fs_of "$p")|$(lsblk -dno PARTLABEL "$p")" "ext4 |my data"
+n=1
+for f in "ntfs Windows" "vfat EFI" "exfat Card" "btrfs tank" "xfs store" "swap swap2"; do
+    read -r fs label <<< "$f"; n=$((n + 1)); p=$(part "$OUT" $n)
+    edit --source "$p" --label "$label" --yes; status "$fs, another label: status 0" 0; is "$fs: it has it" "$(fs_of "$p")" "$fs $label "
+done
+is "the partitions are where they were" "$(table "$OUT" | sed 's/, name=.*//')" "$(sed 's/, name=.*//' <<< "$tab")"
+edit --source "$(part "$OUT" 8)" --label x --yes; status "a label where there is no filesystem: status 1" 1
+edit --source "$(part "$OUT" 1)" --yes; status "nothing to change: status 1" 1
+edit --source "$(part "$OUT" 3)" --label "much too long" --yes; status "a label too long: status 1" 1
+edit --source "$OUT" --label x --yes; status "a disk is not a partition: status 1" 1
+
+# one deleted: the others are as they were
+del() { batch --batch delete-partition "$@"; settle "$OUT"; settle "$TWO"; }
+p=$(part "$OUT" 2); one=$(hash "$(part "$OUT" 1)"); three=$(hash "$(part "$OUT" 3)"); tab=$(table "$OUT")
+at=$(( $(cat /sys/class/block/${p#/dev/}/start) * 512 ))
+del --source "$p"; status "a question waits: status 3" 3; said confirm "EVERYTHING in it is lost"; result "it tells what is lost" $?
+is "nothing was changed" "$(table "$OUT")" "$tab"
+m=$(mktemp -d); mount -o ro "$p" "$m"; del --source "$p" --yes; status "a partition in use: status 1" 1; umount "$m"; rmdir "$m"
+del --source "$OUT" --yes; status "a disk is not a partition: status 1" 1
+del --source "$(findmnt -no SOURCE /)" --yes; status "a partition of the system: status 1" 1
+is "nothing was changed, still" "$(table "$OUT")" "$tab"
+del --source "$p" --approve "$(batch --batch delete-partition --source "$p"; token)"; status "with its token: status 0" 0
+[ ! -b "$p" ]; result "it is not there" $?
+is "the others are in the table as before" "$(table "$OUT")" "$(grep -v "^$p " <<< "$tab")"
+is "and hold what they held" "$(hash "$(part "$OUT" 1)") $(hash "$(part "$OUT" 3)")" "$one $three"
+new --fs none --at "$at" --yes; status "a new one in its place: status 0" 0
+is "it takes its number, and shows nothing of the old filesystem" "$(blkid -p -o value -s TYPE "$p")|$(cat /sys/class/block/${p#/dev/}/start)" "|$((at / 512))"
+sgdisk -v "$OUT" | grep -q 'No problems found'; result "the table is sound" $?
+
+# an MBR: its kinds, no names, and an extended partition that is not empty
+mbr_disk "$TWO"
+del --source "$(part "$TWO" 3)" --yes; status "an extended partition with logical ones: status 1" 1; said message "logical ones inside"; result "and the reason" $?
+batch --batch edit-partition --source "$(part "$TWO" 2)" --part-name x --yes; status "a name in an MBR: status 1" 1
+batch --batch edit-partition --source "$(part "$TWO" 2)" --label root --yes; status "a label in an MBR: status 0" 0
+del --source "$(part "$TWO" 6)" --yes; status "the second logical one: status 0" 0
+del --source "$(part "$TWO" 5)" --yes; status "the first: status 0" 0
+del --source "$(part "$TWO" 3)" --yes; status "the extended one, empty now: status 0" 0
+is "the two primary ones are left" "$(lsblk -nro PARTTYPE "$TWO" | tr '\n' ' ')" " 0xc 0x83 "
+batch --batch new-partition --target "$TWO" --fs vfat --size $((50 * MiB)) --yes; status "a FAT in the MBR: status 0" 0
+batch --batch new-partition --target "$TWO" --fs ntfs --yes; status "an NTFS in what is left: status 0" 0
+settle "$TWO"; is "their kinds" "$(lsblk -nro PARTTYPE "$TWO" | tr '\n' ' ')" " 0xc 0x83 0xc 0x7 "
+batch --batch new-partition --target "$TWO" --yes; status "a fifth: status 1" 1
+is "nothing is left behind" "$(ls /tmp | grep -c clone_)" 0
+blank "$OUT" "$TWO"
+fi

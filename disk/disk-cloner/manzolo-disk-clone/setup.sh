@@ -34,6 +34,11 @@ EOF
             --image) BATCH_IMAGE=${2:-}; shift ;;
             --dir) BATCH_DIR=${2:-}; shift ;;
             --name) BATCH_NAME=${2:-}; shift ;;
+            --at) BATCH_AT=${2:-}; shift ;;
+            --fs) BATCH_FS=${2:-}; shift ;;
+            --label) BATCH_LABEL=${2:-}; shift ;;
+            --part-name) BATCH_PART_NAME=${2:-}; shift ;;
+            --size) BATCH_SIZE=${2:-}; shift ;;
             --format) BATCH_FORMAT=${2:-}; shift ;;
             --full) BATCH_MODE=full ;;
             --keep-ids) BATCH_KEEP_IDS=true ;;

@@ -16,7 +16,8 @@ HERE=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 ROOT=$(cd "$HERE/../.." && pwd)
 SOURCE=${LAB_SOURCE:-$ROOT}
 DIR=${LAB_DIR:-$HOME/.cache/bashcollection-lab}
-RUN=$DIR/run
+# LAB_SLOT=a: a run of its own, beside others of the same suite (each with other sections in ONLY)
+RUN=$DIR/run${LAB_SLOT:+-$LAB_SLOT}
 UBUNTU=https://cloud-images.ubuntu.com/resolute/current
 DEBIAN=https://cloud.debian.org/images/cloud/trixie/latest
 PACKAGES="tmux dialog whiptail fzf jq mc python3 pv parted gdisk kpartx bc file psmisc lsof rsync tree
@@ -37,7 +38,7 @@ fetch() {
     mv "$DIR/$1.part" "$DIR/$1"
 }
 
-port_of() { echo $((22100 + $(cksum <<< "$1" | cut -d' ' -f1) % 800)); }
+port_of() { echo $((22100 + $(cksum <<< "$1${LAB_SLOT:-}" | cut -d' ' -f1) % 800)); }
 
 on() {    # on NAME COMMAND...: in the machine, as root
     local name=$1; shift
@@ -124,7 +125,7 @@ start() {
 run_one() {
     local name=$1 began=$SECONDS status
     if start "$name"; then
-        on "$name" "cd /lab/guest && export ONLY=$(printf %q "${ONLY:-}") && { timeout ${LAB_TIMEOUT:-1500} bash $name.sh > /root/suite.log 2>&1 & }; p=\$!
+        on "$name" "cd /lab/guest && export ONLY=$(printf %q "${ONLY:-}") && { timeout ${LAB_TIMEOUT:-2400} bash $name.sh > /root/suite.log 2>&1 & }; p=\$!
             tail -n +1 -f --pid=\$p /root/suite.log; wait \$p" > "$RUN/$name/log" 2>&1    # through a file: a program left running would keep the connection open
         status=$?
         on "$name" 'tar -C /lab -cf - screens 2>/dev/null' | tar -C "$RUN/$name" -xf - 2>/dev/null

@@ -32,6 +32,57 @@ copy_partition_exact() {
     copy_range "$1" "$2" 0 "$3" "${4:-}"
 }
 
+# copy_filesystem SOURCE TARGET TYPE [UUID]: what is in a partition into another that is at least
+# as large, each filesystem with the tool that knows it, the identifier of the filesystem kept.
+copy_filesystem() {
+    local source_partition="$1" target_partition="$2" fs_type="$3" fs_uuid="${4:-}"
+    local source_size
+    source_size=$(blockdev --getsize64 "$source_partition" 2>/dev/null || echo 0)
+
+    case "$fs_type" in
+        "ext2"|"ext3"|"ext4")
+            clone_ext_filesystem "$source_partition" "$target_partition" "$fs_type" || return 1
+            ;;
+        "ntfs")
+            clone_ntfs_filesystem "$source_partition" "$target_partition" || return 1
+            ;;
+        "crypto_LUKS")
+            log "Copying the LUKS container as it is"
+            copy_partition_exact "$source_partition" "$target_partition" "$source_size" || return 1
+            if [ "$DRY_RUN" = true ]; then
+                log "🧪 DRY RUN - Would verify LUKS header with: cryptsetup luksDump '$target_partition'"
+            elif ! command -v cryptsetup >/dev/null 2>&1; then
+                log "Warning: cryptsetup not available - cannot verify LUKS integrity"
+            elif cryptsetup luksDump "$target_partition" >/dev/null 2>&1; then
+                log "LUKS header verified successfully"
+            else
+                log "Error: LUKS header verification failed - partition may be corrupted"
+                return 1
+            fi
+            ;;
+        "swap")
+            # nothing to copy in a swap area: a new one, with the UUID and the label of the old
+            local swap_label swap_args=()
+            swap_label=$(blkid -s LABEL -o value "$source_partition" 2>/dev/null || true)
+            [[ -n "$fs_uuid" ]] && swap_args+=(-U "$fs_uuid")
+            [[ -n "$swap_label" ]] && swap_args+=(-L "$swap_label")
+            log "Creating new swap area (UUID: ${fs_uuid:-new}, label: ${swap_label:-none})"
+            if [ "$DRY_RUN" = true ]; then
+                log "🧪 DRY RUN - Would run: mkswap ${swap_args[*]} '$target_partition'"
+            else
+                mkswap "${swap_args[@]}" "$target_partition" >/dev/null 2>&1 \
+                    || { log "Error: mkswap failed on $target_partition"; return 1; }
+            fi
+            ;;
+        *)
+            # FAT, XFS, btrfs, LVM, a BIOS boot partition, anything unknown: every byte
+            log "Copying ${fs_type:-a partition without a known filesystem} as it is"
+            copy_partition_exact "$source_partition" "$target_partition" "$source_size" || return 1
+            ;;
+    esac
+
+}
+
 clone_partitions_with_uuid_preservation() {
     local source_disk="$1"
     local target_disk="$2"
@@ -74,47 +125,7 @@ clone_partitions_with_uuid_preservation() {
             return 1
         fi
 
-        case "$fs_type" in
-            "ext2"|"ext3"|"ext4")
-                clone_ext_filesystem "$source_partition" "$target_partition" "$fs_type" || return 1
-                ;;
-            "ntfs")
-                clone_ntfs_filesystem "$source_partition" "$target_partition" || return 1
-                ;;
-            "crypto_LUKS")
-                log "Copying the LUKS container as it is"
-                copy_partition_exact "$source_partition" "$target_partition" "$source_size" || return 1
-                if [ "$DRY_RUN" = true ]; then
-                    log "🧪 DRY RUN - Would verify LUKS header with: cryptsetup luksDump '$target_partition'"
-                elif ! command -v cryptsetup >/dev/null 2>&1; then
-                    log "Warning: cryptsetup not available - cannot verify LUKS integrity"
-                elif cryptsetup luksDump "$target_partition" >/dev/null 2>&1; then
-                    log "LUKS header verified successfully"
-                else
-                    log "Error: LUKS header verification failed - partition may be corrupted"
-                    return 1
-                fi
-                ;;
-            "swap")
-                # nothing to copy in a swap area: a new one, with the UUID and the label of the old
-                local swap_label swap_args=()
-                swap_label=$(blkid -s LABEL -o value "$source_partition" 2>/dev/null || true)
-                [[ -n "$fs_uuid" ]] && swap_args+=(-U "$fs_uuid")
-                [[ -n "$swap_label" ]] && swap_args+=(-L "$swap_label")
-                log "Creating new swap area (UUID: ${fs_uuid:-new}, label: ${swap_label:-none})"
-                if [ "$DRY_RUN" = true ]; then
-                    log "🧪 DRY RUN - Would run: mkswap ${swap_args[*]} '$target_partition'"
-                else
-                    mkswap "${swap_args[@]}" "$target_partition" >/dev/null 2>&1 \
-                        || { log "Error: mkswap failed on $target_partition"; return 1; }
-                fi
-                ;;
-            *)
-                # FAT, XFS, btrfs, LVM, a BIOS boot partition, anything unknown: every byte
-                log "Copying ${fs_type:-a partition without a known filesystem} as it is"
-                copy_partition_exact "$source_partition" "$target_partition" "$source_size" || return 1
-                ;;
-        esac
+        copy_filesystem "$source_partition" "$target_partition" "$fs_type" "$fs_uuid" || return 1
 
         log "Successfully cloned $source_partition to $target_partition"
 
