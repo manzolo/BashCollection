@@ -152,9 +152,12 @@ clone_physical_to_physical_simple() {
             log "Verifying partition table on target device..."
             partprobe "$target_device" 2>/dev/null || true
             sleep 3
+            # after the comparison: from here the first sectors are no longer the ones of the source
+            local larger_note
+            larger_note=$(larger_disk_note "$target_device" "$source_size")
 
             dialog --title "✅ Success" \
-                --msgbox "Simple cloning completed successfully!\n\n$source_device → $target_device\n\nThe copy was read back and is equal to the source." 12 70
+                --msgbox "Simple cloning completed successfully!\n\n$source_device → $target_device\n\nThe copy was read back and is equal to the source.$larger_note" 16 70
             return 0
         elif [ $copy_status -eq 2 ]; then
             log_with_level ERROR "The copy on $target_device is NOT equal to $source_device"

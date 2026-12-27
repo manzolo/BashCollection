@@ -145,3 +145,45 @@ replicate_partition_table() {
     done < <(lsblk -lnpo NAME,TYPE "$source_disk" | awk '$2 == "part" {print $1}')
     return 0
 }
+
+# gpt_backup_to_end DISK COPIED-BYTES: after a whole disk is copied on a larger one, the spare copy
+# of a GPT is where the old disk ended. Every tool that reads the table complains of it, the space
+# after it cannot be used, and the Smart Mode of this tool then copies such a disk whole. It is
+# moved to the end of this disk: no partition is touched, no identifier changes.
+# 0: moved. 1: nothing to move. 2: it could not be moved (the copy is good all the same).
+gpt_backup_to_end() {
+    local disk="$1" copied="$2" size offset types="" said
+    [ "$DRY_RUN" = true ] && return 1
+    size=$(blockdev --getsize64 "$disk" 2>/dev/null) || return 1
+    [ "$size" -gt "$copied" ] || return 1
+    [ "$(blkid -p -o value -s PTTYPE "$disk" 2>/dev/null)" = gpt ] || return 1
+    if ! command -v sgdisk >/dev/null 2>&1; then
+        log "The spare copy of the GPT of $disk is not at its end, and sgdisk (package gdisk) is not here to move it"
+        return 2
+    fi
+    # a GPT with an MBR of its own (hybrid): sgdisk writes the MBR again, and its partitions would be lost
+    for offset in 450 466 482 498; do
+        types+=$(od -An -tx1 -j "$offset" -N 1 "$disk" 2>/dev/null | tr -d ' 0')
+    done
+    if [ "$types" != ee ]; then
+        log "The spare copy of the GPT of $disk is not at its end; it is left there: the disk has an MBR with partitions of its own (hybrid)"
+        return 2
+    fi
+    log "$disk is larger: moving the spare copy of its partition table to its end"
+    run_log sgdisk -e "$disk" || return 2
+    sync "$disk" 2>/dev/null || true; blockdev --flushbufs "$disk" 2>/dev/null || true
+    partprobe "$disk" 2>/dev/null || true; udevadm settle 2>/dev/null || true
+    said=$(LC_ALL=C sgdisk -v "$disk" 2>&1) || return 2
+    grep -q 'No problems found' <<< "$said" || { log "After the move sgdisk still finds problems in the table of $disk"; return 2; }
+    return 0
+}
+# larger_disk_note DISK COPIED-BYTES: the same, and the words for the box that says the copy is done
+larger_disk_note() {
+    local status=0
+    gpt_backup_to_end "$1" "$2" || status=$?
+    case $status in
+        0) printf '%s' "\n\nThe disk is larger than what was copied: the spare copy of its partition table was moved to its end." ;;
+        2) printf '%s' "\n\nThe disk is larger than what was copied, and the spare copy of its partition table could not be moved to its end: a partition tool will offer to do it." ;;
+    esac
+    return 0
+}

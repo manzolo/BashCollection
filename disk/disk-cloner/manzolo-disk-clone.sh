@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: manzolo-disk-clone
-# PKG_VERSION: 2.8.0
+# PKG_VERSION: 2.9.0
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -34,6 +34,7 @@ SELECTED_FILE=""
 # shellcheck disable=SC2034  # set by the sourced modules
 GPT_SUPPORT=false
 DRY_RUN=false
+OPERATION_STATUS=0
 
 SCRIPT_DIR=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 
@@ -81,6 +82,10 @@ run_operation() {
       "$@" )
     status=$?
     set -e
+    # shellcheck disable=SC2034  # read by batch_main, in batch.sh
+    OPERATION_STATUS=$status
+    # without menus, a question that waits for its yes is not a failure to tell about
+    if [ "$BATCH" = true ] && [ -e "$BATCH_STATE/asked" ]; then cleanup_resources || true; return 0; fi
 
     if [ "$status" -ne 0 ]; then
         log "❌ $1 stopped before the end (status $status)"
@@ -140,11 +145,18 @@ show_about() {
 main() {
     parse_args "$@"
     check_root "$@"
+    if [ "$BATCH_OPERATION" = list ]; then list_disks; exit 0; fi
+    if [ "$BATCH_OPERATION" = stop ]; then stop_run "$BATCH_NAME"; exit; fi
     trap cleanup EXIT INT TERM
     check_dependencies
     check_partclone_tools
     check_uuid_tools
     check_optional_tools
+    if [ "$BATCH" = true ]; then
+        local batch_status=0
+        batch_main || batch_status=$?
+        exit "$batch_status"
+    fi
 
     print_banner
     [ "$DRY_RUN" = true ] && log "🧪 All operations will be simulated"

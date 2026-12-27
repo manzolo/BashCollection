@@ -5,7 +5,14 @@ section "disk to disk, simple: a Debian that starts"
 before=$(hash "$DEB")
 p2p DESTROY "(Simple)" "$DEB" "$OUT" simple; grep -q Success "$SCREENS/simple.txt"; result "it says it is done" $?
 keys Enter; leave simple
-is "the target is the source, every byte" "$(hash "$OUT" "$(blockdev --getsize64 "$DEB")")" "$before"
+# the target is larger: the header of the GPT (the second sector) now says that the spare copy of the
+# table is at the end of this disk, and the entry that guards it in the first sector that the disk is
+# this long. Every other byte is the one of the source, the boot code of the first sector too.
+but_header() { { head -c 440 "$1"; tail -c +1025 "$1" | head -c $(($2 - 1024)); } | sha256sum | cut -d' ' -f1; }
+size=$(blockdev --getsize64 "$DEB")
+is "the target is the source, every byte but the two sectors that say how long the disk is" "$(but_header "$OUT" "$size")" "$(but_header "$DEB" "$size")"
+sgdisk -v "$OUT" 2>&1 | grep -q 'No problems found'; result "on a larger disk the table is sound, its spare copy at the end" $? "$(sgdisk -v "$OUT" 2>&1 | grep -i 'problem' | head -2 | tr '\n' ' ')"
+grep -q "moved to its end" "$SCREENS/simple.txt"; result "and it says so" $?
 is "the source is as before" "$(hash "$DEB")" "$before"
 boots "the simple clone" "$OUT" bios; boots "the simple clone" "$OUT" uefi
 fi
@@ -152,6 +159,9 @@ section "image to disk, image to image"
 blank "$TWO"
 clone; pick "Virtual to Physical" && see "File Browser" && pick "full.qcow2" && see "DESTINATION" && pick "$TWO " && see "SURE" && yes; see Success 120; keys Enter; leave v2p
 is "the disk is the image" "$(hash "$TWO")" "$before"
+blank "$OUT"; clone; pick "Virtual to Physical" && see "File Browser" && pick "full.qcow2" && see "DESTINATION" && pick "$OUT " && see "SURE" && yes; see Success 120; screen > "$SCREENS/v2p-larger.txt"; keys Enter; leave v2p-larger
+grep -q "moved to its end" "$SCREENS/v2p-larger.txt"; result "on a larger disk: it says that the spare copy of the table was moved" $?
+settle "$OUT"; same_partitions v2p-larger "$MIX" "$OUT"
 clone; pick "Virtual to Physical" && see "File Browser" && pick "full.qcow2" && see "DESTINATION" && pick "$LIT "; see "too small"; result "a disk too small is refused" $?; keys Enter; see "not completed" && keys Enter; leave v2p-small
 while IFS='|' read -r row ext format; do
     { clone; pick "Virtual to Virtual" && see "File Browser" && pick "full.qcow2" && see "Destination Virtual" && pick "Create new"
@@ -310,4 +320,91 @@ sleep 900 < /dev/vgopen/data & holder=$!; sleep 1
 clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$MIX " && see "Cloning Mode" 60 && pick "Full Mode"; see "Select a directory" && pick "Select this directory" && see "Select format" && pick QCOW2 && see "File Name" && line lv.qcow2 && see "Confirm Cloning" && yes
 see "open by somebody" 30; result "one that somebody has open does" $?; back; [ ! -e /work/lv.qcow2 ] && [ ! -e /work/lv.qcow2.partial ]; result "and there is no image" $?; leave lv-open
 kill -0 $holder; result "who has it open is not killed" $?; kill $holder; vgchange -qq -an vgopen
+fi
+
+if want batch; then
+section "without menus: the same operations, the answers on the command line"
+T=$'\t'
+# batch ARGUMENTS: no terminal, no keyboard. The status is in $st, what it says in $out
+batch() { st=0; out=$(env -u TERM bash "$TOOL" "$@" < /dev/null 2>&1) || st=$?; }
+# status NAME EXPECTED: the status of the last run; what it said, when it is another
+status() { is "$1" "$st" "$2"; [ "$st" = "$2" ] || tr '\r' '\n' <<< "$out" | grep -v '^ *$' | tail -n 14 | cut -c1-220 | sed 's/^/       | /'; }
+said() { grep "^@@$T$1$T" <<< "$out" | grep -qF -- "$2"; }
+token() { awk -F'\t' '$1 == "@@" && $2 == "confirm" { print $3 }' <<< "$out" | tail -n 1; }
+mixed_disk "$MIX" one; before=$(hash "$MIX"); blank "$TWO" "$NVB"; two=$(hash "$TWO")
+batch --list
+grep -q "^disk$T$MIX$T$(blockdev --getsize64 "$MIX")${T}512${T}gpt${T}no$T" <<< "$out"; result "the list: a disk, its size, its table" $? "$(grep "^disk$T$MIX" <<< "$out")"
+is "the list: its partitions" "$(grep -c "^part$T$MIX" <<< "$out")" 9
+p=$(part "$MIX" 2); row=$(grep "^part$T$p$T" <<< "$out")
+is "the list: where a partition begins and how large it is" "$(cut -f5,6 <<< "$row")" "$(( $(cat /sys/class/block/${p#/dev/}/start) * 512 ))$T$(blockdev --getsize64 "$p")"
+is "the list: its filesystem and its label" "$(cut -f7,11 <<< "$row")" "ext4${T}linux"
+u=$(cut -f8 <<< "$row"); [ "$u" -gt 3000000 ] 2>/dev/null && [ "$u" -lt "$(blockdev --getsize64 "$p")" ]; result "the list: how much of it is in use" $? "$u"
+for n in 1 3 5 6; do u=$(grep "^part$T$(part "$MIX" $n)$T" <<< "$out" | cut -f8); [ "$u" -gt 100000 ] 2>/dev/null; result "the list: in use, partition $n" $? "$u"; done
+sys=$(lsblk -nrso NAME,TYPE "$(findmnt -no SOURCE /)" | awk '$2 == "disk" { print "/dev/" $1 }' | head -n 1)
+is "the list: the disk of the system is marked" "$(grep "^disk$T$sys$T" <<< "$out" | cut -f6)" yes
+is "the source is as before" "$(hash "$MIX")" "$before"
+
+batch --batch disk-to-disk --keep-ids --source "$MIX" --target "$TWO"; status "a question waits: status 3" 3
+said confirm "WILL BE COMPLETELY WIPED"; result "the question is the one of the menu" $? "$(grep '^@@' <<< "$out" | cut -c1-200)"
+tok=$(token); [ ${#tok} = 20 ]; result "it has a token" $?
+is "nothing was written" "$(hash "$TWO")" "$two"
+batch --batch disk-to-disk --keep-ids --source "$MIX" --target "$TWO" --approve 0123456789abcdef0123; status "a token that is not its own: status 3" 3
+batch --batch disk-to-disk --keep-ids --source "$MIX" --target "$NVB" --approve "$tok"; status "the yes to a disk is not a yes to another: status 3" 3
+is "and the other disk was not written" "$(hash "$NVB" 1048576)" "$(head -c 1048576 /dev/zero | sha256sum | cut -d' ' -f1)"
+is "nothing was written, still" "$(hash "$TWO")" "$two"
+batch --batch disk-to-disk --keep-ids --source "$MIX" --target "$TWO" --approve "$tok"; status "with its token: status 0" 0
+said message "All UUIDs successfully"; result "it says it is done" $? "$(grep '^@@' <<< "$out" | tail -n 2 | cut -c1-300)"
+settle "$TWO"; same_partitions batch-ids "$MIX" "$TWO"
+
+batch --batch disk-to-disk --source "$MIX" --target "$LIT" --yes; status "a disk too small: status 1" 1; said message "too small"; result "and the reason" $?
+batch --batch disk-to-disk --source "$MIX" --target "$(part "$TWO" 2)" --yes; status "a partition is not a disk: status 1" 1; said message "is not a whole disk"; result "and the reason" $?
+batch --batch disk-to-disk --source "$MIX" --target "$sys" --yes; status "the disk of the system: status 1" 1
+batch --batch disk-to-disk --source "$MIX" --target "$MIX" --yes; status "a disk on itself: status 1" 1
+batch --batch nothing-like-this; status "an operation that is not there: status 2" 2
+is "the source is as before" "$(hash "$MIX")" "$before"
+
+vgchange -qq -an vgone 2>/dev/null; udevadm settle; blank "$TWO"
+batch --batch disk-to-disk --source "$MIX" --target "$TWO" --yes; status "simple, yes to all: status 0" 0
+is "the target is the source, every byte" "$(hash "$TWO")" "$before"
+
+rm -f /work/b.* /work/c.*
+batch --batch disk-to-image --source "$MIX" --dir /work --name b.qcow2 --format qcow2; status "to an image, a question waits: status 3" 3
+[ ! -e /work/b.qcow2 ] && [ ! -e /work/b.qcow2.partial ]; result "and no file is made" $?
+batch --batch disk-to-image --source "$MIX" --dir /work --name b.qcow2 --format qcow2 --approve "$(token)"; status "with its token: status 0" 0
+same_image batch-smart /work/b.qcow2 qcow2 "$MIX"
+batch --batch disk-to-image --source "$MIX" --dir /work --name f.qcow2 --format vpc --full --yes; status "full, VHD: status 0" 0
+[ -e /work/f.vhd ] && [ ! -e /work/f.qcow2 ]; result "the name ends as the format" $?
+qemu-img compare -q -f vpc -F raw /work/f.vhd "$MIX"; result "the VHD is the disk" $?; rm -f /work/f.vhd
+batch --batch disk-to-image --source "$MIX" --dir /work --name x.img --format floppy --yes; status "a format that is not there: status 1" 1
+batch --batch disk-to-image --source "$MIX" --dir /work --name b.qcow2 --format qcow2 --yes; status "a file that is there: status 1" 1; said message "already exists"; result "and the reason" $?
+
+# the copies of the volume group of the source, which the system made active on its own
+vgchange -qq -an vgone 2>/dev/null; udevadm settle; blank "$TWO"
+batch --batch image-to-disk --image /work/b.qcow2 --target "$TWO"; status "an image to a disk, a question waits: status 3" 3; is "nothing was written" "$(hash "$TWO" 1048576)" "$(head -c 1048576 /dev/zero | sha256sum | cut -d' ' -f1)"
+batch --batch image-to-disk --image /work/b.qcow2 --target "$TWO" --approve "$(token)"; status "with its token: status 0" 0
+settle "$TWO"; same_partitions batch-image-to-disk "$MIX" "$TWO"
+batch --batch image-to-disk --image /work/b.qcow2 --target "$LIT" --yes; status "on a disk too small: status 1" 1
+batch --batch image-to-disk --image /work/not-there.qcow2 --target "$TWO" --yes; status "an image that is not there: status 1" 1
+batch --batch image-to-image --image /work/b.qcow2 --dir /work --name c.vmdk --format vmdk --yes; status "an image to an image: status 0" 0
+qemu-img compare -q -f vmdk -F qcow2 /work/c.vmdk /work/b.qcow2; result "the new image is the old one" $?
+# a VHD against a VMDK is compared through a qcow2 laid over the VHD: the same verdict, nothing left
+batch --batch image-to-image --image /work/c.vmdk --dir /work --name d.vhd --format vpc --yes; status "a VMDK to a VHD: status 0" 0
+qemu-img compare -q -f vpc -F qcow2 /work/d.vhd /work/b.qcow2; result "the VHD is the image" $?
+batch --batch image-to-image --image /work/d.vhd --dir /work --name e.vmdk --format vmdk --yes; status "a VHD to a VMDK: status 0" 0
+qemu-img compare -q -f vmdk -F qcow2 /work/e.vmdk /work/b.qcow2; result "the VMDK is the image" $?
+is "what the VHD was read through is not left" "$(ls /tmp | grep -c veil)" 0
+rm -f /work/d.vhd /work/e.vmdk
+is "the source is as before" "$(hash "$MIX")" "$before"
+# a run that another program started is ended by it, and leaves nothing half made
+vgchange -qq -an vgone 2>/dev/null; blank "$TWO"; head -c 1500M /dev/urandom > "$TWO"; settle "$TWO"; rm -f /work/cut.*
+env -u TERM bash "$TOOL" --batch disk-to-image --source "$TWO" --dir /work --name cut.qcow2 --format qcow2 --full --yes < /dev/null > /work/cut.out 2>&1 & run=$!
+for ((n = 0; n < 300; n++)); do [ -s /work/cut.qcow2.partial ] && break; sleep 0.1; done; [ -s /work/cut.qcow2.partial ]; result "(a long copy had begun)" $?
+pid=$(awk -F'\t' '$2 == "pid" { print $3 }' /work/cut.out | head -n 1); [ -n "$pid" ]; result "it tells its process" $?
+bash "$TOOL" --stop 1; [ $? != 0 ]; result "a process that is not a run of it is not stopped" $?
+bash "$TOOL" --stop "$pid"; result "the run is told to stop" $?
+st=0; wait $run || st=$?; is "it ends with status 1" "$st" 1
+[ ! -e /work/cut.qcow2 ] && [ ! -e /work/cut.qcow2.partial ]; result "and the half image is not left" $?
+# what the tool makes in /tmp has its name: nothing with it is left, after an end by --stop too
+is "nothing is left behind" "$(losetup -a | wc -l) $(ls /tmp | grep -c clone_) $(ls /work | grep -c partial)" "0 0 0"
+rm -f /work/b.qcow2 /work/c.vmdk /work/cut.out
 fi

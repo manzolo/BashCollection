@@ -93,7 +93,7 @@ image_fits() {
         end=$(sed -nE 's/.*: start= *([0-9]+), size= *([0-9]+).*/\1 \2/p' <<< "$dump" | awk '$1 + $2 > max { max = $1 + $2 } END { printf "%.0f", max }')
     else
         ! grep -q '^42 ' <<< "$entries" || { echo "The image is of a Windows dynamic disk, which keeps its data at the end."; return 1; }
-        work=$(mktemp) || return 1
+        work=$(mktemp "${TMPDIR:-/tmp}/manzolo_clone_work_XXXXXX") || return 1
         if ! sectors_of_512 "$file" "$format" "$size" "$work" "$entries"; then
             rm -f "$work"; echo "It is not sure how large the sectors of the disk of the image were."; return 1
         fi

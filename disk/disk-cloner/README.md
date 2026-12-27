@@ -85,6 +85,22 @@ Enable dry-run mode to test operations without making changes:
 # Or launch and select dry-run mode from settings
 ```
 
+**Without menus (for scripts and for a window in front of it):**
+```bash
+sudo manzolo-disk-clone --list                      # the disks and their partitions, one per line
+sudo manzolo-disk-clone --batch disk-to-disk   --source /dev/sda --target /dev/sdb [--keep-ids]
+sudo manzolo-disk-clone --batch disk-to-image  --source /dev/sda --dir /mnt/usb --name pc.vhd --format vpc [--full]
+sudo manzolo-disk-clone --batch image-to-disk  --image /mnt/usb/pc.vhd --target /dev/sdb
+sudo manzolo-disk-clone --batch image-to-image --image pc.vhd --dir . --name pc.qcow2 --format qcow2
+sudo manzolo-disk-clone --stop PID                  # ends a run started without menus
+```
+Before it writes, the tool prints the question a menu would ask (`@@<TAB>confirm<TAB>TOKEN<TAB>title<TAB>text`)
+and stops with status 3, having written nothing. Run the same command again with `--approve TOKEN` to answer yes
+to that question (the token is of that question, on those disks: it is no yes to another), or with `--yes` to
+answer yes to every question. Status 0: done; 1: refused or failed. What a box would say comes as
+`@@<TAB>message<TAB>title<TAB>text`, and `@@<TAB>pid<TAB>N` is the number for `--stop`.
+Manzolo Disks, a window in GTK, works this way.
+
 **Safety Features:**
 - Dry-run mode for testing
 - Confirmation prompts

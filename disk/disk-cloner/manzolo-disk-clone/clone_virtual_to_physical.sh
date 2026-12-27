@@ -43,7 +43,7 @@ clone_virtual_to_physical() {
     # a disk smaller than the one of the image: only if the partitions end before it does
     local head="" fit="" table_kind="" first_byte="" copy_bytes="$virt_size" smaller=""
     if [ "$dest_size" -lt "$virt_size" ]; then
-        head=$(mktemp) || return 1
+        head=$(mktemp "${TMPDIR:-/tmp}/manzolo_clone_head_XXXXXX") || return 1
         P2V_TEMP_IMAGE="$head"    # removed on every way out (p2v_release)
         if [ "$(blockdev --getss "$dest_device" 2>/dev/null)" != 512 ]; then
             fit="$dest_device has not sectors of 512 bytes."
@@ -120,8 +120,11 @@ clone_virtual_to_physical() {
             dialog --title "❌ Error" --msgbox "The image was written, but reading the disk back it is NOT equal to it, or the image changed meanwhile (is it in use by a virtual machine?).\n\nDo not rely on $dest_device: see the log, check the disk and its cable, then clone again." 13 70
             return 1
         elif [ $clone_status -eq 0 ]; then
+            local larger_note=""
+            [ -n "$smaller" ] || larger_note=$(larger_disk_note "$dest_device" "$virt_size")
+            partprobe "$dest_device" 2>/dev/null || true
             dialog --title "✅ Success" \
-                --msgbox "Cloning completed successfully!\n\n$source_file → $dest_device" 10 60
+                --msgbox "Cloning completed successfully!\n\n$source_file → $dest_device$larger_note" 15 70
             return 0
         else
             dialog --title "❌ Error" --msgbox "Error during cloning!" 8 50

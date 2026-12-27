@@ -6,7 +6,7 @@ parse_args() {
         case $1 in
             --dry-run|-n)
                 DRY_RUN=true
-                echo -e "${CYAN}🧪 DRY RUN MODE ENABLED${NC}"
+                [ "$BATCH" = true ] || echo -e "${CYAN}🧪 DRY RUN MODE ENABLED${NC}"
                 ;;
             --help|-h)
                 cat <<EOF
@@ -18,9 +18,27 @@ Options:
   --dry-run, -n    Enable dry run mode (log commands without executing)
   --version, -V    Show the version
   --help, -h       Show this help message
+
 EOF
+                batch_usage
                 exit 0
                 ;;
+            --batch)
+                BATCH=true; BATCH_OPERATION=${2:-}; shift ;;
+            --list)
+                BATCH=true; BATCH_OPERATION=list ;;
+            --stop)
+                BATCH=true; BATCH_OPERATION=stop; BATCH_NAME=${2:-}; shift ;;
+            --source) BATCH_SOURCE=${2:-}; shift ;;
+            --target) BATCH_TARGET=${2:-}; shift ;;
+            --image) BATCH_IMAGE=${2:-}; shift ;;
+            --dir) BATCH_DIR=${2:-}; shift ;;
+            --name) BATCH_NAME=${2:-}; shift ;;
+            --format) BATCH_FORMAT=${2:-}; shift ;;
+            --full) BATCH_MODE=full ;;
+            --keep-ids) BATCH_KEEP_IDS=true ;;
+            --yes) BATCH_YES=true ;;
+            --approve) BATCH_APPROVED+="${2:-} "; shift ;;
             --version|-V)
                 echo "manzolo-disk-clone $SCRIPT_VERSION"
                 exit 0
