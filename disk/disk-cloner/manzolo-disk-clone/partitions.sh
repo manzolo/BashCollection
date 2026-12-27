@@ -69,9 +69,14 @@ last_used_sector() {
 # header of one sector, whatever the size of the sectors), an MBR does not. This mode does not
 # shrink filesystems, and a filesystem copied into a smaller partition is one that does not mount.
 sectors_needed_on_target() {
-    local needed tail=0 sector
+    local needed tail=0 sector entries
     sector=$(blockdev --getss "$1" 2>/dev/null) || sector=512
-    [ "$(get_partition_table_type "$1")" = gpt ] && tail=$(( (16384 + sector) / 512 ))
+    if [ "$(get_partition_table_type "$1")" = gpt ]; then
+        # 128 entries of 128 bytes as a rule; a table made longer keeps a longer copy
+        entries=$(sfdisk -d "$1" 2>/dev/null | sed -n 's/^table-length: *//p')
+        [[ "$entries" =~ ^[0-9]+$ ]] && [ "$entries" -gt 128 ] || entries=128
+        tail=$(( ((entries * 128 + sector - 1) / sector * sector + sector) / 512 ))
+    fi
     needed=$(( $(last_used_sector "$1") + tail ))
     echo "$needed"
     [ "$needed" -le $(( $2 / 512 )) ]

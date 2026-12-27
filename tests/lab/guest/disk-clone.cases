@@ -670,3 +670,189 @@ batch --batch new-partition --target "$TWO" --yes; status "a fifth: status 1" 1
 is "nothing is left behind" "$(ls /tmp | grep -c clone_)" 0
 blank "$OUT" "$TWO"
 fi
+
+if want fit || want fitboot; then
+T=$'\t'
+batch() { st=0; out=$(env -u TERM bash "$TOOL" "$@" < /dev/null 2>&1) || st=$?; }
+status() { is "$1" "$st" "$2"; [ "$st" = "$2" ] || tr '\r' '\n' <<< "$out" | grep -v '^ *$' | tail -n 14 | cut -c1-220 | sed 's/^/       | /'; }
+said() { grep "^@@$T$1$T" <<< "$out" | grep -qF -- "$2"; }
+token() { awk -F'\t' '$1 == "@@" && $2 == "confirm" { print $3 }' <<< "$out" | tail -n 1; }
+gpt_of() { sgdisk -i "$2" "$1" | sed -n 's/^Partition GUID code: \([^ ]*\).*/\1/p; s/^Partition unique GUID: //p; s/^Partition name: //p; s/^Attribute flags: //p' | tr '\n' ' '; }
+uuid_of() { blkid -p -o value -s UUID "$1"; }
+size_of() { blockdev --getsize64 "$1"; }
+# planned NUMBER FIELD: of the last --plan; 3 the bytes, 5 kept or shrunk
+planned() { awk -F'\t' -v n="$1" -v f="$2" '$1 == "part" && $2 == n { print $(f + 1) }' <<< "$plan"; }
+# ext_fills PARTITION: the filesystem is as large as its partition, and sound
+ext_fills() {
+    local i; i=$(dumpe2fs -h "$1" 2>/dev/null)
+    [ $(( $(sed -n 's/^Block count: *//p' <<< "$i") * $(sed -n 's/^Block size: *//p' <<< "$i") )) -gt $(( $(size_of "$1") - 4096 )) ] && e2fsck -fn "$1" >/dev/null 2>&1
+}
+# spread DIR COUNT: files all over the filesystem, half of them taken away again
+spread() { local i; for ((i = 1; i <= $2; i++)); do mkdir -p "$1/d$i"; head -c 8M /dev/urandom > "$1/d$i/f"; done; sync; for ((i = 2; i <= $2; i += 2)); do rm "$1/d$i/f"; done; }
+left_of_fit() { echo "$(dmsetup ls 2>/dev/null | grep -c manzolo_fit) $(losetup -a | grep -c manzolo_clone_fit) $(ls -d /tmp/manzolo_clone_fit_* 2>/dev/null | wc -l)"; }
+fi
+
+if want fitboot; then
+section "on a smaller disk, the data made smaller: a Debian that starts"
+blank "$OUT" "$TWO"
+batch --batch disk-to-disk --keep-ids --source "$DEB" --target "$OUT" --yes; status "the Debian on the larger disk: status 0" 0; settle "$OUT"
+root=$(lsblk -blnpo NAME,FSTYPE,SIZE "$OUT" | awk '$2 == "ext4" && $3 > m { m = $3; n = $1 } END { print n }'); rn=${root##*[!0-9]}
+growpart "$OUT" "$rn" >/dev/null 2>&1; settle "$OUT"; e2fsck -fp "$root" >/dev/null 2>&1; resize2fs "$root" >/dev/null 2>&1
+m=$(mktemp -d); mount "$root" "$m"; mkdir "$m/lab-data"; spread "$m/lab-data" 40; fill "$m/lab-data"; umount "$m"; rmdir "$m"; settle "$OUT"
+[ "$(size_of "$root")" -gt "$(size_of "$TWO")" ]; result "its root alone is larger than the small disk" $? "$(size_of "$root")"
+before=$(hash "$OUT"); files=$(contents_of "$root"); two=$(hash "$TWO" 1048576)
+st=0; plan=$(bash "$TOOL" --plan --source "$OUT" --target "$TWO" 2>&1) || st=$?
+is "the plan: it can be done, laid out again" "$st $(head -n 1 <<< "$plan")" "0 plan${T}fit"
+is "the plan: the root is made smaller" "$(planned "$rn" 5)" shrunk
+is "the plan: the others keep their size" "$(awk -F'\t' '$1 == "part" && $6 == "kept" && $4 == $5' <<< "$plan" | wc -l)" "$(( $(grep -c '^part' <<< "$plan") - 1 ))"
+batch --batch disk-to-disk --keep-ids --source "$OUT" --target "$TWO"; status "a question waits: status 3" 3
+said confirm "The target is SMALLER"; result "it says the partitions are made smaller" $? "$(grep '^@@' <<< "$out" | cut -c1-300)"
+is "nothing was written" "$(hash "$TWO" 1048576)" "$two"
+batch --batch disk-to-disk --keep-ids --source "$OUT" --target "$TWO" --approve "$(token)"; status "with its token: status 0" 0
+said message "All UUIDs successfully"; result "it says it is done" $? "$(grep '^@@' <<< "$out" | tail -n 2 | cut -c1-300)"
+settle "$TWO"
+is "the source is as before" "$(hash "$OUT")" "$before"
+is "nothing is left of the work" "$(left_of_fit)" "0 0 0"
+sgdisk -v "$TWO" 2>&1 | grep -q 'No problems found'; result "the table is sound" $? "$(sgdisk -v "$TWO" 2>&1 | grep -i problem | head -n 2 | tr '\n' ' ')"
+is "the identifier of the disk" "$(blkid -p -o value -s PTUUID "$TWO")" "$(blkid -p -o value -s PTUUID "$OUT")"
+for n in $(lsblk -lnpo NAME,TYPE "$OUT" | awk '$2 == "part" { print $1 }' | grep -o '[0-9]*$'); do
+    s=$(part "$OUT" "$n"); c=$(part "$TWO" "$n")
+    is "partition $n: kind, identifier, name" "$(gpt_of "$TWO" "$n")" "$(gpt_of "$OUT" "$n")"
+    is "partition $n: the size of the plan" "$(size_of "$c")" "$(planned "$n" 3)"
+    if [ "$n" = "$rn" ]; then
+        is "the root: the identifier of the filesystem" "$(uuid_of "$c")" "$(uuid_of "$s")"
+        is "the root: every file" "$(contents_of "$c")" "$files"
+        ext_fills "$c"; result "the root: a sound filesystem, as large as its partition" $?
+    else
+        is "partition $n: every byte" "$(hash "$c")" "$(hash "$s")"
+    fi
+done
+boots "the Debian made smaller" "$TWO" bios; boots "the Debian made smaller" "$TWO" uefi
+fi
+
+if want fit; then
+section "on a smaller disk: what gives up space and what does not"
+# as a disk of Windows and Linux together: only the two with data are made smaller
+blank "$OUT" "$NVA" "$NVB" "$LIT"
+sgdisk -n1:2048:+100M -t1:ef00 -c1:'EFI system' -n2:0:+16M -t2:0c01 -c2:'Microsoft reserved' -n3:0:+2200M -t3:0700 -c3:'Basic data' \
+    -n4:0:+300M -t4:2700 -c4:recovery -n5:0:+2100M -t5:8300 -c5:home -n6:0:+100M -t6:8200 -c6:swap "$OUT" >/dev/null; settle "$OUT"
+mkfs.vfat -F32 -n EFIPART "$(part "$OUT" 1)" >/dev/null; mkfs.ntfs -Qq -L windows "$(part "$OUT" 3)" >/dev/null 2>&1; mkfs.ntfs -Qq -L recovery "$(part "$OUT" 4)" >/dev/null 2>&1
+mkfs.ext4 -qL home "$(part "$OUT" 5)"; mkswap -L myswap "$(part "$OUT" 6)" >/dev/null
+m=$(mktemp -d)
+mount "$(part "$OUT" 1)" "$m"; mkdir -p "$m/EFI/BOOT"; seq 1 90000 > "$m/EFI/BOOT/x.efi"; umount "$m"
+ntfs-3g "$(part "$OUT" 3)" "$m"; spread "$m" 60; fill "$m"; umount "$m"
+ntfs-3g "$(part "$OUT" 4)" "$m"; fill "$m"; umount "$m"
+mount "$(part "$OUT" 5)" "$m"; spread "$m" 50; fill "$m"; umount "$m"; rmdir "$m"; settle "$OUT"
+before=$(hash "$OUT"); win=$(contents_of "$(part "$OUT" 3)"); home=$(contents_of "$(part "$OUT" 5)")
+st=0; plan=$(bash "$TOOL" --plan --source "$OUT" --target "$NVA" 2>&1) || st=$?
+is "the plan: it can be done" "$st $(head -n 1 <<< "$plan")" "0 plan${T}fit"
+is "the plan: EFI, reserved, recovery and swap keep their size; windows and home give" "$(for n in 1 2 3 4 5 6; do planned $n 5; done | tr '\n' ' ')" "kept kept shrunk kept shrunk kept "
+is "the plan: what is kept is as large as it was" "$(for n in 1 2 4 6; do [ "$(planned $n 3)" = "$(size_of "$(part "$OUT" $n)")" ] || echo "$n differs"; done)" ""
+for n in 3 5; do
+    u=$(bash "$TOOL" --list | awk -F'\t' -v p="$(part "$OUT" $n)" '$2 == p { print $8 }')
+    [ "$(planned $n 3)" -gt "$u" ] && [ "$(planned $n 3)" -lt "$(size_of "$(part "$OUT" $n)")" ]; result "the plan: partition $n smaller than it was, larger than what it holds" $? "$(planned $n 3) for $u in use"
+done
+last=$(awk -F'\t' '$1 == "part" { e = $3 + $4; if (e > m) m = e } END { printf "%.0f\n", m }' <<< "$plan")
+[ "$last" -le $(( $(size_of "$NVA") - 34 * 512 )) ] && [ "$last" -gt $(( $(size_of "$NVA") - 16 * 1048576 )) ]; result "the plan: the disk is used to its end, and not beyond" $? "$last of $(size_of "$NVA")"
+
+batch --batch disk-to-disk --keep-ids --source "$OUT" --target "$NVA" --yes; status "done: status 0" 0; settle "$NVA"
+is "the source is as before" "$(hash "$OUT")" "$before"
+is "nothing is left of the work" "$(left_of_fit)" "0 0 0"
+sgdisk -v "$NVA" 2>&1 | grep -q 'No problems found'; result "the table is sound" $? "$(sgdisk -v "$NVA" 2>&1 | grep -i problem | head -n 2 | tr '\n' ' ')"
+is "the identifier of the disk" "$(blkid -p -o value -s PTUUID "$NVA")" "$(blkid -p -o value -s PTUUID "$OUT")"
+for n in 1 2 3 4 5 6; do
+    is "partition $n: kind, identifier, name" "$(gpt_of "$NVA" "$n")" "$(gpt_of "$OUT" "$n")"
+    is "partition $n: the size of the plan" "$(size_of "$(part "$NVA" $n)")" "$(planned $n 3)"
+    is "partition $n: where the plan put it" "$(( $(cat /sys/class/block/$(basename "$(part "$NVA" $n)")/start) * 512 ))" "$(planned $n 2)"
+done
+is "the EFI partition: every byte" "$(hash "$(part "$NVA" 1)")" "$(hash "$(part "$OUT" 1)")"
+is "the swap: its identifier and its label" "$(blkid -p -o value -s UUID -s LABEL "$(part "$NVA" 6)" | sort | tr '\n' ' ')" "$(blkid -p -o value -s UUID -s LABEL "$(part "$OUT" 6)" | sort | tr '\n' ' ')"
+is "windows: every file" "$(contents_of "$(part "$NVA" 3)")" "$win"
+is "windows: the identifier of the filesystem" "$(uuid_of "$(part "$NVA" 3)")" "$(uuid_of "$(part "$OUT" 3)")"
+ntfsresize --info --force --no-progress-bar "$(part "$NVA" 3)" >/dev/null 2>&1; result "windows: a sound NTFS" $?
+# its sectors, and one more for the copy of the first: whole clusters, so up to one less than the partition
+[ $(( $(size_of "$(part "$NVA" 3)") / 512 - $(od -An -tu8 -j40 -N8 "$(part "$NVA" 3)") )) -le 8 ]; result "windows: as large as its partition" $? "$(od -An -tu8 -j40 -N8 "$(part "$NVA" 3)") sectors in $(( $(size_of "$(part "$NVA" 3)") / 512 ))"
+is "home: every file" "$(contents_of "$(part "$NVA" 5)")" "$home"
+is "home: the identifier of the filesystem" "$(uuid_of "$(part "$NVA" 5)")" "$(uuid_of "$(part "$OUT" 5)")"
+ext_fills "$(part "$NVA" 5)"; result "home: a sound filesystem, as large as its partition" $?
+# the recovery partition is an NTFS that moved: it is told where it begins now
+is "an NTFS that moved knows where it begins" "$(od -An -tu4 -j28 -N4 "$(part "$NVA" 4)" | tr -d ' ')" "$(cat /sys/class/block/$(basename "$(part "$NVA" 4)")/start)"
+bk=$(( $(od -An -tu8 -j40 -N8 "$(part "$NVA" 4)" | tr -d ' ') * 512 ))
+is "its spare boot sector too" "$(od -An -tu4 -j$((bk + 28)) -N4 "$(part "$NVA" 4)" | tr -d ' ')" "$(cat /sys/class/block/$(basename "$(part "$NVA" 4)")/start)"
+is "and nothing else of it changed" "$(tail -c +513 "$(part "$NVA" 4)" | head -c $((bk - 512)) | sha256sum)" "$(tail -c +513 "$(part "$OUT" 4)" | head -c $((bk - 512)) | sha256sum)"
+bk=$(( $(od -An -tu8 -j40 -N8 "$(part "$NVA" 3)" | tr -d ' ') * 512 ))
+is "windows, made smaller: both boot sectors know where it begins" "$(od -An -tu4 -j28 -N4 "$(part "$NVA" 3)" | tr -d ' ') $(od -An -tu4 -j$((bk + 28)) -N4 "$(part "$NVA" 3)" | tr -d ' ')" "$(cat /sys/class/block/$(basename "$(part "$NVA" 3)")/start) $(cat /sys/class/block/$(basename "$(part "$NVA" 3)")/start)"
+
+# through the menus
+uuid_clone fit-menu "$OUT" "$NVB"; grep -q "All UUIDs successfully" "$SCREENS/fit-menu.txt"; result "through the menus: it says it is done" $?
+keys Enter; leave fit-menu; settle "$NVB"
+is "through the menus: every file of the two" "$(contents_of "$(part "$NVB" 3)") $(contents_of "$(part "$NVB" 5)")" "$win $home"
+is "the source is as before" "$(hash "$OUT")" "$before"
+
+# stopped while it works: nothing of the work is left, the source is as before
+# at several moments: while the devices it works through are being made, while it copies, while
+# the filesystem is made smaller
+for late in 0 0.02 0.05 0.1 0.2 0.4 1 3; do
+    blank "$NVA"
+    env -u TERM bash "$TOOL" --batch disk-to-disk --keep-ids --source "$OUT" --target "$NVA" --yes < /dev/null > /tmp/fit-stop.out 2>&1 & job=$!
+    caught=no; for ((n = 0; n < 600; n++)); do if dmsetup ls 2>/dev/null | grep -q manzolo_fit; then caught=yes; break; fi; kill -0 $job 2>/dev/null || break; sleep 0.05; done
+    sleep "$late"
+    bash "$TOOL" --stop "$(awk -F'\t' '$2 == "pid" { print $3 }' /tmp/fit-stop.out | head -n 1)" 2>/dev/null; st=0; wait $job || st=$?
+    is "a stop $late s after a filesystem began to be made smaller: caught at work, status 1" "$caught $st" "yes 1"
+    sleep 1; udevadm settle
+    is "stop at $late s: nothing is left of the work" "$(left_of_fit)" "0 0 0"
+done
+is "the source is as before" "$(hash "$OUT")" "$before"
+
+# what cannot be done, and why
+blank "$NVA"; m=$(mktemp -d); ntfs-3g "$(part "$OUT" 3)" "$m"; { printf 'hibr'; head -c 8192 /dev/zero; } > "$m/hiberfil.sys"; umount "$m"; settle "$OUT"
+said=$(bash "$TOOL" --plan --source "$OUT" --target "$NVA" 2>&1)
+is "a Windows that was not shut down: the plan says no" "$(cut -f1,2 <<< "$said" | head -n 1)" "plan${T}no"
+is "in one line, as every answer of the plan" "$(wc -l <<< "$said")" 1
+grep -q "Without that, $NVA is too small" <<< "$said"; result "with the numbers after the reason" $? "$said"
+grep -q "$(part "$OUT" 3) (ntfs, .*) cannot be made smaller: Windows did not shut it down" <<< "$said" && grep -q "fast startup" <<< "$said"; result "and tells which partition, and that it is Windows that has to close it" $? "$said"
+batch --batch disk-to-disk --keep-ids --source "$OUT" --target "$NVA" --yes; status "and it is refused: status 1" 1
+said message "Windows did not shut it down"; result "with the same reason" $? "$(grep '^@@' <<< "$out" | cut -c1-300)"
+is "nothing was written" "$(hash "$NVA" 1048576)" "$(head -c 1048576 /dev/zero | sha256sum | cut -d' ' -f1)"
+m=$(mktemp -d); ntfs-3g -o remove_hiberfile "$(part "$OUT" 3)" "$m"; rm -f "$m/hiberfil.sys"; printf 'x' > "$m/hiberfil.sys"; umount "$m"; settle "$OUT"
+grep -q "Windows did not shut it down" <<< "$(bash "$TOOL" --plan --source "$OUT" --target "$NVA" 2>&1)"; result "a file to wake up from shorter than a page: not shut down either" $?
+ntfs-3g -o remove_hiberfile "$(part "$OUT" 3)" "$m"; rm -f "$m/hiberfil.sys"; head -c 65536 /dev/zero > "$m/hiberfil.sys"; umount "$m"; settle "$OUT"
+is "a file to wake up from that is empty inside: Windows was shut down" "$(bash "$TOOL" --plan --source "$OUT" --target "$NVA" | head -n 1)" "plan${T}fit"
+ntfs-3g "$(part "$OUT" 3)" "$m"; rm -f "$m/hiberfil.sys"; umount "$m"; rmdir "$m"; settle "$OUT"
+# a name that looks like the table, and a journal on another partition
+plain=$(bash "$TOOL" --plan --source "$OUT" --target "$NVA")
+sfdisk -q --part-label "$OUT" 5 'old size=7, start=9' >/dev/null; settle "$OUT"
+is "a partition named as a line of the table: the plan is the same" "$(bash "$TOOL" --plan --source "$OUT" --target "$NVA")" "$plain"
+sfdisk -q --part-label "$OUT" 5 home >/dev/null; settle "$OUT"
+is "shut down for real, it can be done again" "$(bash "$TOOL" --plan --source "$OUT" --target "$NVA" | head -n 1)" "plan${T}fit"
+two=$(hash "$LIT")
+batch --batch disk-to-disk --keep-ids --source "$OUT" --target "$LIT" --yes; status "a disk too small even so: status 1" 1
+said message "is too small: with every partition as small as it can be made"; result "and the reason, with the numbers" $? "$(grep '^@@' <<< "$out" | cut -c1-300)"
+is "nothing was written" "$(hash "$LIT")" "$two"
+is "the plan says no" "$(bash "$TOOL" --plan --source "$OUT" --target "$LIT" | cut -f1,2)" "plan${T}no"
+blank "$MIX" "$TWO"; sgdisk -n1:2048:+1500M -t1:8300 "$MIX" >/dev/null; settle "$MIX"; mkfs.xfs -qf "$(part "$MIX" 1)"
+is "a disk as large: the plan is the table as it is" "$(bash "$TOOL" --plan --source "$MIX" --target "$TWO")" "plan${T}as-it-is"
+bash "$TOOL" --plan --source "$MIX" --target "$LIT" | grep -q "None of its partitions can be made smaller"; result "a filesystem that is not made smaller: said" $?
+batch --batch disk-to-disk --keep-ids --source "$MIX" --target "$LIT" --yes; status "and refused: status 1" 1
+blank "$MIX"; printf 'label: dos\nstart=2048, size=2457600, type=83\nstart=2459648, type=5\nstart=2461696, size=204800, type=83\n' | sfdisk -q "$MIX" >/dev/null 2>&1; settle "$MIX"
+said=$(bash "$TOOL" --plan --source "$MIX" --target "$LIT" 2>&1); grep -q "extended partition with logical ones" <<< "$said"; result "an MBR with logical partitions that does not fit: said" $? "$said"
+is "nothing was written, still" "$(hash "$LIT")" "$two"
+
+# an MBR: its kinds, its flag, its identifier, the code that starts it
+blank "$OUT" "$TWO"
+printf 'label: dos\nlabel-id: 0x4d5a1234\nstart=2048, size=204800, type=c\nstart=206848, size=4915200, type=7, bootable\nstart=5122048, size=4700160, type=83\n' | sfdisk -q "$OUT" >/dev/null; settle "$OUT"
+mkfs.vfat -F32 "$(part "$OUT" 1)" >/dev/null; mkfs.ntfs -Qq -L windows "$(part "$OUT" 2)" >/dev/null 2>&1; mkfs.ext4 -qL home "$(part "$OUT" 3)"
+m=$(mktemp -d); ntfs-3g "$(part "$OUT" 2)" "$m"; spread "$m" 40; fill "$m"; umount "$m"; mount "$(part "$OUT" 3)" "$m"; spread "$m" 40; fill "$m"; umount "$m"; rmdir "$m"
+printf 'BOOT CODE' | dd of="$OUT" conv=notrunc status=none; head -c 60000 /src/README.md | dd of="$OUT" bs=512 seek=1 conv=notrunc status=none; settle "$OUT"
+before=$(hash "$OUT"); win=$(contents_of "$(part "$OUT" 2)"); home=$(contents_of "$(part "$OUT" 3)")
+batch --batch disk-to-disk --keep-ids --source "$OUT" --target "$TWO" --yes; status "an MBR on a smaller disk: status 0" 0; settle "$TWO"
+is "the source is as before" "$(hash "$OUT")" "$before"
+is "MBR: the kinds, the flag, the identifier of the disk" "$(sfdisk -d "$TWO" | sed -n 's/^label-id: //p; s/.*\(type=.*\)/\1/p' | tr '\n' ' ')" "$(sfdisk -d "$OUT" | sed -n 's/^label-id: //p; s/.*\(type=.*\)/\1/p' | tr '\n' ' ')"
+is "MBR: the code that starts it, and what is before the first partition" "$(head -c 440 "$TWO" | sha256sum) $(tail -c +513 "$TWO" | head -c $((2047 * 512)) | sha256sum)" "$(head -c 440 "$OUT" | sha256sum) $(tail -c +513 "$OUT" | head -c $((2047 * 512)) | sha256sum)"
+is "MBR: every file of the two that were made smaller" "$(contents_of "$(part "$TWO" 2)") $(contents_of "$(part "$TWO" 3)")" "$win $home"
+[ "$(size_of "$(part "$TWO" 2)")" -lt "$(size_of "$(part "$OUT" 2)")" ] && [ "$(size_of "$(part "$TWO" 3)")" -lt "$(size_of "$(part "$OUT" 3)")" ]; result "MBR: both are smaller" $?
+ext_fills "$(part "$TWO" 3)"; result "MBR: a sound ext4, as large as its partition" $?
+is "MBR: the NTFS knows where it begins" "$(od -An -tu4 -j28 -N4 "$(part "$TWO" 2)" | tr -d ' ')" "$(cat /sys/class/block/$(basename "$(part "$TWO" 2)")/start)"
+is "MBR: the identifiers of the filesystems" "$(uuid_of "$(part "$TWO" 1)") $(uuid_of "$(part "$TWO" 2)") $(uuid_of "$(part "$TWO" 3)")" "$(uuid_of "$(part "$OUT" 1)") $(uuid_of "$(part "$OUT" 2)") $(uuid_of "$(part "$OUT" 3)")"
+is "nothing is left of the work" "$(left_of_fit)" "0 0 0"
+fi

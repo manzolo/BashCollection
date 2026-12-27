@@ -239,16 +239,26 @@ clone_physical_to_physical_with_uuid() {
 
     log "Found ${#source_partitions[@]} partitions on source disk"
 
-    # The partition table is copied as it is: a target that cannot hold it is refused
-    local needed_sectors
+    # The partition table is copied as it is when the target can hold it. When it cannot, the
+    # partitions are laid out again, those with data made smaller (fit_disk.sh), or it is refused.
+    local needed_sectors fitted=false fit_entry_line fit_sector
+    FIT_PLAN=()
     if ! needed_sectors=$(sectors_needed_on_target "$source_device" "$target_size"); then
-        log "Error: $target_device is too small: $((target_size / 512)) sectors, $needed_sectors needed"
-        dialog --title "Target too small" --msgbox "$source_device needs $needed_sectors sectors; $target_device has $((target_size / 512)).\n\nThis mode copies the partition table as it is and does not shrink filesystems.\n\nShrink the last partition of the source first (GParted), or use a target at least as large." 14 76
-        return 1
+        log "$target_device is too small for the table as it is: $((target_size / 512)) sectors, $needed_sectors needed"
+        if ! fit_plan "$source_device" "$target_device"; then
+            log "Error: $FIT_WHY"
+            dialog --title "It does not fit" --msgbox "$FIT_WHY\n\nNothing was written." 18 76
+            return 1
+        fi
+        fitted=true
     fi
+    fit_sector=$(blockdev --getss "$source_device" 2>/dev/null) || fit_sector=512
     local target_sizes=() part_info
     for part_info in "${source_partitions[@]}"; do
-        IFS=',' read -r _ size _ <<< "$part_info"
+        IFS=',' read -r partition size _ <<< "$part_info"
+        if [ "$fitted" = true ] && fit_entry_line=$(fit_entry "$(partition_number "$partition")"); then
+            read -r _ size _ <<< "$fit_entry_line"; size=$((size * fit_sector))
+        fi
         target_sizes+=("$size")
     done
 
@@ -277,12 +287,16 @@ clone_physical_to_physical_with_uuid() {
         plan_text+="\n"
     done
 
+    if [ "$fitted" = true ]; then
+        plan_text+="\nThe target is SMALLER: the partitions are laid out again, and those with data (ext, NTFS) are made smaller, never below what they hold. $source_device is not touched.\n"
+        if [[ " ${FIT_PLAN[*]} " == *" shrunk ntfs "* ]]; then plan_text+="Windows checks a volume that was made smaller at its first start.\n"; fi
+    fi
     plan_text+="\n✓ All UUIDs will be preserved\n"
     plan_text+="✓ Filesystem integrity maintained\n"
     plan_text+="✓ Bootloader compatibility preserved"
 
     if ! dialog --title "⚠️ DESTRUCTIVE OPERATION CONFIRMATION ⚠️" \
-        --yesno "$plan_text" 22 80; then
+        --yesno "$plan_text" 26 80; then
         return 1
     fi
 
@@ -335,7 +349,13 @@ clone_physical_to_physical_with_uuid() {
 
     # Create partitions with UUID preservation
     log "Step 1/2: Creating partition table and partitions..."
-    if ! replicate_partition_table "$source_device" "$target_device"; then
+    if [ "$fitted" = true ]; then
+        if ! fit_write_table "$source_device" "$target_device"; then
+            log "Error: Failed to create partitions"
+            dialog --title "❌ Error" --msgbox "Failed to create partition table!" 8 50
+            return 1
+        fi
+    elif ! replicate_partition_table "$source_device" "$target_device"; then
         log "Error: Failed to create partitions"
         dialog --title "❌ Error" --msgbox "Failed to create partition table!" 8 50
         return 1

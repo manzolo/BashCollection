@@ -118,14 +118,21 @@ clone_partitions_with_uuid_preservation() {
         log "Source size: $(numfmt --to=iec --suffix=B $source_size)"
         log "Target size: $(numfmt --to=iec --suffix=B $target_size)"
 
-        # A filesystem copied into a smaller partition is a broken one, whatever the tool says:
-        # this mode does not shrink, so the target is at least as large or nothing is copied.
-        if [[ "$DRY_RUN" = false && $target_size -lt $source_size ]]; then
+        # A filesystem copied as it is into a smaller partition is a broken one, whatever the
+        # tool says: the target is at least as large, or it is one the plan made smaller for a
+        # filesystem that is then shrunk (fit_disk.sh), or nothing is copied.
+        local planned=""
+        planned=$(fit_entry "$(partition_number "$source_partition")" 2>/dev/null) || planned=""
+        if [[ "$planned" == *" shrunk "* ]]; then
+            fit_copy_shrunk "$source_partition" "$target_partition" "$fs_type" || return 1
+        elif [[ "$DRY_RUN" = false && $target_size -lt $source_size ]]; then
             log "Error: $target_partition ($target_size bytes) is smaller than $source_partition ($source_size bytes): not cloned"
             return 1
+        else
+            copy_filesystem "$source_partition" "$target_partition" "$fs_type" "$fs_uuid" || return 1
         fi
-
-        copy_filesystem "$source_partition" "$target_partition" "$fs_type" "$fs_uuid" || return 1
+        # in another place of the disk, an NTFS is told where it is now
+        if [[ -n "$planned" && "$fs_type" == ntfs ]]; then ntfs_tell_start "$target_partition" || return 1; fi
 
         log "Successfully cloned $source_partition to $target_partition"
 

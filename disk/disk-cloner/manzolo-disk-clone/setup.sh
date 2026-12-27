@@ -27,6 +27,8 @@ EOF
                 BATCH=true; BATCH_OPERATION=${2:-}; shift ;;
             --list)
                 BATCH=true; BATCH_OPERATION=list ;;
+            --plan)
+                BATCH=true; BATCH_OPERATION=plan ;;
             --stop)
                 BATCH=true; BATCH_OPERATION=stop; BATCH_NAME=${2:-}; shift ;;
             --source) BATCH_SOURCE=${2:-}; shift ;;

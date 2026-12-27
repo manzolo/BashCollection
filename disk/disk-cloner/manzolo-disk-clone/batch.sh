@@ -104,8 +104,12 @@ Without menus:
   manzolo-disk-clone --batch delete-partition --source PARTITION
   manzolo-disk-clone --batch edit-partition   --source PARTITION [--label LABEL] [--part-name NAME]
   manzolo-disk-clone --list                 the disks and their partitions, one per line
+  manzolo-disk-clone --plan --source DISK --target DISK    what disk-to-disk --keep-ids would do
   manzolo-disk-clone --stop PID             ends a run started without menus ("@@ pid" tells its number)
 
+  disk-to-disk --keep-ids copies partition by partition, also on a smaller disk: when the
+  partitions do not end before its end they are laid out again, and those with data (ext2/3/4,
+  NTFS) are made smaller, never below what they hold. The source is not touched.
   partition: one partition into the free space of a disk (the one BYTE is in, or the first with
   room), as a new partition of the same kind, of the same size or larger ("max": all that space).
   The copy gets identifiers of its own, unless --keep-ids. Nothing else on the disk is touched.

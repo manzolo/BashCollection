@@ -1,10 +1,10 @@
 #!/bin/bash
 # PKG_NAME: manzolo-disk-clone
-# PKG_VERSION: 2.10.0
+# PKG_VERSION: 2.11.0
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
-# PKG_DEPENDS: bash (>= 4.0), dialog, partclone, qemu-utils, parted, gdisk, pv
+# PKG_DEPENDS: bash (>= 4.0), dialog, partclone, qemu-utils, parted, gdisk, pv, dmsetup
 # PKG_RECOMMENDS: cryptsetup, lvm2, manzolo-dialog
 # PKG_SUGGESTS: pv
 # PKG_MAINTAINER: Manzolo <manzolo@libero.it>
@@ -146,6 +146,7 @@ main() {
     parse_args "$@"
     check_root "$@"
     if [ "$BATCH_OPERATION" = list ]; then list_disks; exit 0; fi
+    if [ "$BATCH_OPERATION" = plan ]; then plan_disks; exit; fi
     if [ "$BATCH_OPERATION" = stop ]; then stop_run "$BATCH_NAME"; exit; fi
     trap cleanup EXIT INT TERM
     check_dependencies

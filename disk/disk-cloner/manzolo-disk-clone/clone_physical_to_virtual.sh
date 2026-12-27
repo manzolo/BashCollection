@@ -226,6 +226,7 @@ p2v_detach_loop() {
 
 p2v_release() {
     paste_undo
+    fit_release
     p2v_detach_loop
     [ -z "$P2V_TEMP_IMAGE" ] || rm -f "$P2V_TEMP_IMAGE"
     [ -z "$P2V_OUTPUT" ] || rm -f "$P2V_OUTPUT"

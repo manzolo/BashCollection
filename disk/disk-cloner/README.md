@@ -2,6 +2,11 @@
 
 Advanced disk cloning tool supporting physical and virtual disk formats with intelligent space usage.
 
+> **A personal tool, as is.** I wrote it for myself and my own computers. It writes on disks: a wrong answer, or a
+> fault of mine in the code, can destroy what is on them. It is tried on the machines and the cases I have (see
+> `tests/lab`), not on yours, and it may well have problems. Have a backup first. MIT license: no warranty of any
+> kind, and no liability for what is lost.
+
 ## Available Scripts
 
 ### manzolo-disk-clone
@@ -88,6 +93,7 @@ Enable dry-run mode to test operations without making changes:
 **Without menus (for scripts and for a window in front of it):**
 ```bash
 sudo manzolo-disk-clone --list                      # the disks and their partitions, one per line
+sudo manzolo-disk-clone --plan --source /dev/sda --target /dev/sdb    # what disk-to-disk --keep-ids would do
 sudo manzolo-disk-clone --batch disk-to-disk   --source /dev/sda --target /dev/sdb [--keep-ids]
 sudo manzolo-disk-clone --batch disk-to-image  --source /dev/sda --dir /mnt/usb --name pc.vhd --format vpc [--full]
 sudo manzolo-disk-clone --batch image-to-disk  --image /mnt/usb/pc.vhd --target /dev/sdb
@@ -98,6 +104,19 @@ sudo manzolo-disk-clone --batch delete-partition --source /dev/sdb3
 sudo manzolo-disk-clone --batch edit-partition   --source /dev/sdb2 [--label archive] [--part-name "my data"]
 sudo manzolo-disk-clone --stop PID                  # ends a run started without menus
 ```
+`disk-to-disk --keep-ids` copies partition by partition, and the target may be smaller. When the partitions end
+before its end they go where they are. When they do not, they are laid out again: those that hold data and can be
+made smaller (ext2/3/4 and NTFS of 2 GiB or more, closed well) give up free space, each in proportion to the free
+space it has and never below what it holds plus a margin; EFI, MSR, recovery, swap, a small `/boot` and every other
+filesystem keep their size. Numbers, kinds, names and identifiers stay, and so does the boot code. The source is
+only read: a filesystem is shrunk on the copy, never where it is, and no space is needed anywhere else. An NTFS of
+a Windows that was hibernated, or shut down with fast startup on, is not made smaller, and the tool says so:
+shut Windows down for real first (`shutdown /s /t 0`). Windows checks a volume that was made smaller at its first
+start. Not laid out again, and said so with the reason: a disk with an extended partition and logical ones, a
+hybrid GPT/MBR, a BIOS boot partition that would have to move, an ext4 with its journal on another partition.
+What is copied into a smaller partition is read back and compared before the filesystem is made smaller. `--plan` tells beforehand, writing
+nothing: `plan as-it-is`, or `plan fit` and a line `part NUMBER START BYTES BYTES-ON-THE-SOURCE kept|shrunk` for
+each partition, or `plan no REASON`.
 `partition` copies one partition into the free space of a disk (the one `BYTE` is in, or the first with room):
 a new partition of the same kind and name, of the same size or larger (`max`: all that free space; an ext4 or an
 NTFS grows with it). Nothing else on the disk is touched, and a disk with no table gets one. The copy gets
