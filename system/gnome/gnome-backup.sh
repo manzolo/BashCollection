@@ -13,7 +13,7 @@
 # PKG_HOMEPAGE: https://github.com/manzolo/BashCollection
 
 # GNOME Settings Backup/Restore/Reset Script for Ubuntu
-# Author: GNOME Configuration Management Script
+# Author: Manzolo
 # Version: 1.0
 
 set -euo pipefail

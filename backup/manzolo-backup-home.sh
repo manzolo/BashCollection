@@ -15,7 +15,7 @@
 # 🚀 ENHANCED MULTI-DIRECTORY BACKUP SCRIPT WITH RSYNC
 # ══════════════════════════════════════════════════════════════════════════════
 # Version: 2.1
-# Author: Enhanced by Claude
+# Author: Manzolo
 # License: MIT
 # Description: Professional backup solution with incremental backups,
 #              error handling, notifications, and beautiful output

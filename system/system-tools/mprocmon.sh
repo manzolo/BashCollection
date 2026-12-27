@@ -23,7 +23,7 @@
 # PKG_HOMEPAGE: https://github.com/manzolo/BashCollection
 
 # Network and File Monitor Script
-# Author: System Administrator
+# Author: Manzolo
 # Version: 2.0
 # Description: Advanced interactive tool for network and file system monitoring
 # Last Updated: $(date +%Y-%m-%d)
