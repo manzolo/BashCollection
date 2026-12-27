@@ -7,7 +7,13 @@
 
 get_filesystem_type() {
     local partition="$1"
-    # -d: of the partition itself, not also of what is open on it (LUKS, LVM), one per line
+    # Read from the partition. lsblk repeats what udev noted, and udev gets there a moment after
+    # a write: a swap just made was "nothing", and a good clone was thrown away.
+    if [ -r "$partition" ]; then
+        blkid -p -o value -s TYPE "$partition" 2>/dev/null || true
+        return 0
+    fi
+    # without the rights to read it. -d: not also what is open on it (LUKS, LVM), one per line
     lsblk -dno FSTYPE "$partition" 2>/dev/null
 }
 

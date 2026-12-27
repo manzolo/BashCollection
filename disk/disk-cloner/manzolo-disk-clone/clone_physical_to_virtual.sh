@@ -87,6 +87,7 @@ clone_physical_to_virtual() {
     local size_info=""
     if [ "$clone_mode" = "optimized" ]; then
         size_info="To copy: about ${optimized_gb} (smart copy)"
+        size_info+="\n\nWhile it works, the .raw file there looks as big as the disk\n($(p2v_as_shown "$device_size")): it is mostly empty, and takes only what is copied."
     else
         size_info="Full size: ${device_gb}GB"
     fi
@@ -108,7 +109,7 @@ clone_physical_to_virtual() {
     fi
 
     if ! dialog --title "Confirm Cloning" \
-        --yesno "$confirm_msg" 20 74; then
+        --yesno "$confirm_msg" 22 74; then
         return 1
     fi
 
@@ -246,6 +247,10 @@ publish_image() {
         log_with_level ERROR "$2 appeared while the image was made: the image is whole, and is $1"
         return 1
     fi
+}
+
+p2v_as_shown() {    # bytes as a file manager writes them: 250GB
+    numfmt --to=si --round=nearest --format=%.0f --suffix=B "$1"
 }
 
 # 0 when a file with a hole takes no space in DIR. exFAT, FAT and some network shares give it all.
@@ -428,6 +433,7 @@ clone_physical_to_virtual_optimized() {
         P2V_LOOP=""; p2v_release; return 1
     fi
     log "Building the image on $P2V_LOOP"
+    log "$(basename "$P2V_TEMP_IMAGE") looks as big as the disk ($(p2v_as_shown "$device_size")), but it is mostly empty: it takes only what is copied"
 
     # 1. what counts outside the partitions. A disk that is not laid out the plain way, or whose
     # table does not come out the same in the image, is copied whole: nothing of it is left out.
@@ -510,6 +516,7 @@ clone_physical_to_virtual_optimized() {
         mv -f -- "$P2V_TEMP_IMAGE" "$dest_file" || { p2v_release; return 1; }
         P2V_TEMP_IMAGE=""
     else
+        log "The .raw file took $(p2v_as_shown "$(du -B1 "$P2V_TEMP_IMAGE" | cut -f1)") on the disk"
         log "Converting to $dest_format format..."
         local convert_opts=()
         case "$dest_format" in

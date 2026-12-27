@@ -64,7 +64,9 @@ for mode in full optimized; do
     clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$MIX " && see "Cloning Mode" 60
     [ $mode = full ] && pick "Full Mode" || pick "Smart Mode"
     see "Select a directory" && pick "Select this directory" && see "File Name" && line "mbr-$mode.qcow2" && see "Select format" && pick "QCOW2"
-    see "Confirm Cloning" && yes
+    see "Confirm Cloning"; screen > "$SCREENS/mbr-$mode-confirm.txt"; grep -q "looks as big as the disk" "$SCREENS/mbr-$mode-confirm.txt"; said=$?
+    [ $mode = full ] && said=$((! said))    # that one makes no .raw file
+    result "$mode: the size the .raw file will show is explained, if there is one" $said; yes
     for ((n = 0; n < 600; n++)); do screen | grep -qE 'Success|Error|not completed' && break; sleep 0.2; done; screen > "$SCREENS/mbr-$mode.txt"
     grep -q Success "$SCREENS/mbr-$mode.txt"; result "$mode: it says it is done" $?; keys Enter; leave "$mode"
     same_image "mbr $mode" /work/mbr-$mode.qcow2 qcow2 "$MIX"; rm -f /work/mbr-$mode.qcow2
@@ -125,7 +127,9 @@ to_image() {
     see "Select a directory" && pick "Select this directory" && see "File Name" && line "$3" && see "Select format" && pick "$2"
     see "Confirm Cloning" && yes
     for ((n = 0; n < 1500; n++)); do screen | grep -qE 'Success|Error|not completed' && break; sleep 0.2; done; screen > "$SCREENS/$3.txt"
-    grep -q Success "$SCREENS/$3.txt"; result "$3: it says it is done" $?; keys Enter; leave "$3"
+    grep -q Success "$SCREENS/$3.txt"; result "$3: it says it is done" $?
+    grep -q Success "$SCREENS/$3.txt" || { tr '\r' '\n' < /var/log/clone_script.log | grep -v '%)\|^ *$' | tail -n 60 | sed 's/^/       log | /'; }
+    keys Enter; leave "$3"
 }
 if want image; then
 section "disk to image"
@@ -140,6 +144,10 @@ is "the source is as before" "$(hash "$MIX")" "$before"
 to_image optimized "QCOW2" debian-smart.qcow2 "$DEB"
 boots "the image of the Debian" /work/debian-smart.qcow2 bios qcow2; boots "the image of the Debian" /work/debian-smart.qcow2 uefi qcow2
 is "nothing is left behind" "$(losetup -a | wc -l) $(ls /tmp | grep -c clone_)" "0 0"
+blank "$TWO"; printf 'label: gpt\n,\n' | sfdisk -q "$TWO"; settle "$TWO"; udevadm control --stop-exec-queue
+mkswap "$(part "$TWO" 1)" >/dev/null; sleep 1
+is "a filesystem just made is known before udev knows it" "$(lsblk -dno FSTYPE "$(part "$TWO" 1)")/$(bash -c '. /src/disk/disk-cloner/manzolo-disk-clone/filesystems.sh; get_filesystem_type "$1"' _ "$(part "$TWO" 1)")" "/swap"
+udevadm control --start-exec-queue; settle "$TWO"
 section "image to disk, image to image"
 blank "$TWO"
 clone; pick "Virtual to Physical" && see "File Browser" && pick "full.qcow2" && see "DESTINATION" && pick "$TWO " && see "SURE" && yes; see Success 120; keys Enter; leave v2p
@@ -178,6 +186,8 @@ blank "$TWO"; dd if=/dev/urandom of="$TWO" bs=1M status=none 2>/dev/null; settle
 sgdisk -Z "$TWO" >/dev/null 2>&1; sgdisk -n1:2048:+100M -t1:ef00 -n2:0:+300M -t2:8300 "$TWO" >/dev/null; settle "$TWO"
 mkfs.vfat -F32 "$(part "$TWO" 1)" >/dev/null; mkfs.ext4 -qF "$(part "$TWO" 2)"; m=$(mktemp -d); mount "$(part "$TWO" 2)" "$m"; fill "$m"; umount "$m"; rmdir "$m"; before=$(hash "$TWO")
 to_image optimized "QCOW2" junk.qcow2 "$TWO"; same_image junk /work/junk.qcow2 qcow2 "$TWO"; small_image junk /work/junk.qcow2 "$TWO"
+took=$(sed -n 's/.*The \.raw file took \([0-9]*\)MB.*/\1/p' /var/log/clone_script.log | tail -n 1)
+[ -n "$took" ] && [ "$((took * 2))" -lt "$(($(blockdev --getsize64 "$TWO") / 1000000))" ]; result "junk: the log says what the .raw file really took (${took:-nothing} MB)" $?
 nbd_on qcow2 /work/junk.qcow2; sgdisk -v /dev/nbd7 | grep -q 'No problems found'; result "junk: the table is sound, backup included" $?; nbd_off
 grep -q "in no partition: .* MiB not copied" /var/log/clone_script.log; result "and it says what it left out" $?
 grep -q "Comparing the image with what was copied" /var/log/clone_script.log; result "the image was compared with what was copied" $?
