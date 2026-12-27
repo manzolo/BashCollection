@@ -81,13 +81,24 @@ batch_disk() {
     batch_event message "Error" "${1:-(nothing)} is not a whole disk this tool works on."; return 1
 }
 
+# One partition, for the operation that makes an image of it
+batch_partition() {
+    if [ ! -b "$1" ] || [ ! -e "/sys/class/block/${1##*/}/partition" ]; then
+        batch_event message "Error" "${1:-(nothing)} is not a partition."; return 1
+    fi
+    if is_extended_partition "$1"; then
+        batch_event message "Error" "$1 is an extended partition: a box for the logical ones, with nothing of its own to copy."; return 1
+    fi
+    echo "$1"
+}
+
 # batch_enable: from here the questions are answered by the command line
 batch_enable() {
     exec 9>&1
     BATCH_STATE=$(mktemp -d "${TMPDIR:-/tmp}/manzolo_clone_batch_XXXXXX") || exit 1
     dialog() { batch_dialog "$@"; }
     clear() { :; }
-    select_physical_device() { if [ "${1:-}" = SOURCE ]; then batch_disk "$BATCH_SOURCE"; else batch_disk "$BATCH_TARGET"; fi; }
+    select_physical_device() { if [ "$BATCH_OPERATION" = partition-to-image ]; then batch_partition "$BATCH_SOURCE"; elif [ "${1:-}" = SOURCE ]; then batch_disk "$BATCH_SOURCE"; else batch_disk "$BATCH_TARGET"; fi; }
     select_file() { echo "$BATCH_IMAGE"; }
     select_directory() { echo "$BATCH_DIR"; }
 }
@@ -97,6 +108,7 @@ batch_usage() {
 Without menus:
   manzolo-disk-clone --batch disk-to-disk   --source DISK --target DISK [--keep-ids]
   manzolo-disk-clone --batch disk-to-image  --source DISK --dir FOLDER --name NAME --format FORMAT [--full]
+  manzolo-disk-clone --batch partition-to-image --source PARTITION --dir FOLDER --name NAME --format FORMAT
   manzolo-disk-clone --batch image-to-disk  --image FILE --target DISK
   manzolo-disk-clone --batch image-to-image --image FILE --dir FOLDER --name NAME --format FORMAT
   manzolo-disk-clone --batch partition      --source PARTITION --target DISK [--at BYTE] [--size BYTES|max] [--keep-ids]
@@ -113,6 +125,8 @@ Without menus:
   partition: one partition into the free space of a disk (the one BYTE is in, or the first with
   room), as a new partition of the same kind, of the same size or larger ("max": all that space).
   The copy gets identifiers of its own, unless --keep-ids. Nothing else on the disk is touched.
+  partition-to-image: the image of a small disk with a table and that partition alone, with its
+  kind, name and identifiers; only what is in use is read. The partition must not be mounted.
   new-partition: a partition in the free space of a disk, all of it unless a size is told, with a
   new filesystem: ext4 (if none is told), ntfs, vfat, exfat, btrfs, xfs, swap, or "none".
   delete-partition takes one partition away, edit-partition changes the label of its filesystem and
@@ -132,6 +146,9 @@ batch_main() {
             operation=clone_physical_to_physical_simple
             if [ "$BATCH_KEEP_IDS" = true ]; then operation=clone_physical_to_physical_with_uuid; fi ;;
         disk-to-image) operation=clone_physical_to_virtual ;;
+        partition-to-image)
+            if [ "$BATCH_MODE" = full ]; then echo "partition-to-image has no --full: it copies what is in use." >&2; return 2; fi
+            operation=clone_physical_to_virtual ;;
         image-to-disk) operation=clone_virtual_to_physical ;;
         image-to-image) operation=clone_virtual_to_virtual ;;
         partition) operation=paste_partition ;;

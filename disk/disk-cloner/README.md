@@ -117,6 +117,9 @@ hybrid GPT/MBR, a BIOS boot partition that would have to move, an ext4 with its 
 What is copied into a smaller partition is read back and compared before the filesystem is made smaller. `--plan` tells beforehand, writing
 nothing: `plan as-it-is`, or `plan fit` and a line `part NUMBER START BYTES BYTES-ON-THE-SOURCE kept|shrunk` for
 each partition, or `plan no REASON`.
+`partition-to-image` makes the image of one partition, which must not be mounted: a small disk with a partition table
+and that partition alone, its kind, name and identifiers kept, in any of the formats. It opens as the image of a disk
+does, and `image-to-disk` writes it on a disk; it is not written back into the free space of a disk that has others.
 `partition` copies one partition into the free space of a disk (the one `BYTE` is in, or the first with room):
 a new partition of the same kind and name, of the same size or larger (`max`: all that free space; an ext4 or an
 NTFS grows with it). Nothing else on the disk is touched, and a disk with no table gets one. The copy gets

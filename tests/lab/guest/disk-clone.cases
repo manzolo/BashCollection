@@ -111,19 +111,20 @@ fi
 
 if want broken; then
 section "a disk that cannot be read: never a success"
+back() { local n; for ((n = 0; n < 8; n++)); do screen | grep -q "Select cloning type" && return; keys Enter; sleep 1; done; }    # one Enter can be lost on a slow machine
 modprobe scsi_debug dev_size_mb=64 num_tgts=1 opts=2 2>/dev/null; sleep 2; udevadm settle
 BAD=/dev/$(lsblk -dno NAME,MODEL | awk '/scsi_debug/ { print $1 }')
 if [ -b "$BAD" ]; then
     dd if="$BAD" of=/dev/null bs=1M status=none 2>/dev/null; [ $? != 0 ]; result "(the disk of the test does give read errors)" $?
     blank "$TWO"
     p2p DESTROY "(Simple)" "$BAD" "$TWO" broken; ! grep -q Success "$SCREENS/broken.txt"; result "simple: it does not say success" $?
-    keys Enter; sleep 1; screen | grep -q "not completed" && keys Enter; leave broken
+    back; leave broken
     clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$BAD " && see "Cloning Mode" 60 && pick "Smart Mode"
     see "Select a directory" && pick "Select this directory" && see "Select format" && pick QCOW2 && see "File Name" && line bad.qcow2 && see "Confirm Cloning" && yes
     for ((n = 0; n < 600; n++)); do screen | grep -qE 'Success|Error|not completed' && break; sleep 0.2; done; screen > "$SCREENS/broken-image.txt"
     ! grep -q Success "$SCREENS/broken-image.txt"; result "to an image: it does not say success" $?
     [ ! -e /work/bad.qcow2 ]; result "and leaves no half image" $?
-    keys Enter; sleep 1; screen | grep -q "not completed" && keys Enter; leave broken-image
+    back; leave broken-image
 else echo "  --   scsi_debug is not in this kernel"; fi
 fi
 
@@ -368,6 +369,36 @@ batch --batch disk-to-disk --source "$MIX" --target "$TWO" --yes; status "simple
 is "the target is the source, every byte" "$(hash "$TWO")" "$before"
 
 rm -f /work/b.* /work/c.*
+# one partition alone into an image
+vgchange -qq -an vgone 2>/dev/null; udevadm settle; blank "$TWO"; before=$(hash "$MIX")
+for one in 2:qcow2:qcow2 3:vpc:vhd 1:raw:raw; do
+    IFS=: read -r n format ext <<< "$one"; p=$(part "$MIX" $n); kind=$(blkid -p -o value -s TYPE "$p")
+    batch --batch partition-to-image --source "$p" --dir /work --name "one.$ext" --format "$format"; status "image of a partition ($kind, $format): a question waits" 3
+    said confirm "$p"; result "it names the partition ($kind)" $?
+    [ ! -e "/work/one.$ext" ]; result "nothing was written ($kind)" $?
+    batch --batch partition-to-image --source "$p" --dir /work --name "one.$ext" --format "$format" --approve "$(token)"; status "image of a partition ($kind, $format): status 0" 0
+    blank "$TWO"; batch --batch image-to-disk --image "/work/one.$ext" --target "$TWO" --yes; status "and that image on a disk ($kind): status 0" 0
+    settle "$TWO"; c=$(part "$TWO" 1)
+    is "it is alone there ($kind)" "$(lsblk -nro TYPE "$TWO" | grep -c part)" 1
+    is "as large as it was ($kind)" "$(blockdev --getsize64 "$c")" "$(blockdev --getsize64 "$p")"
+    is "kind, name, identifiers ($kind)" "$(lsblk -dnro PARTTYPE,PARTLABEL,PARTUUID,PARTFLAGS "$c") $(blkid -p -o value -s UUID "$c")" "$(lsblk -dnro PARTTYPE,PARTLABEL,PARTUUID,PARTFLAGS "$p") $(blkid -p -o value -s UUID "$p")"
+    is "every file ($kind)" "$(contents_of "$c")" "$(contents_of "$p")"
+    rm -f "/work/one.$ext"
+done
+is "the source of the images is as before" "$(hash "$MIX")" "$before"
+m=$(mktemp -d); mount "$(part "$MIX" 2)" "$m"
+batch --batch partition-to-image --source "$(part "$MIX" 2)" --dir /work --name one.qcow2 --format qcow2 --yes; status "a partition that is mounted: status 1" 1
+said message "is in use"; result "and the reason" $?; mountpoint -q "$m"; result "and it stays mounted" $?
+umount "$m"; rmdir "$m"
+batch --batch partition-to-image --source "$MIX" --dir /work --name one.qcow2 --format qcow2 --yes; status "a disk is not a partition: status 1" 1
+is "no image is left" "$(ls /work | grep -c '^one\.')" 0
+blank "$TWO"; printf 'label: dos\nsize=300M, type=83\ntype=5\nsize=200M, type=7\n' | sfdisk -q "$TWO"; settle "$TWO"; mkfs.ext4 -qL inside "$(part "$TWO" 5)"
+m=$(mktemp -d); mount "$(part "$TWO" 5)" "$m"; fill "$m"; umount "$m"; rmdir "$m"; files=$(contents_of "$(part "$TWO" 5)")
+batch --batch partition-to-image --source "$(part "$TWO" 5)" --dir /work --name one.qcow2 --format qcow2 --yes; status "a logical partition of an MBR: status 0" 0
+blank "$NVB"; batch --batch image-to-disk --image /work/one.qcow2 --target "$NVB" --yes; settle "$NVB"
+is "it has an MBR, and its files" "$(blkid -p -o value -s PTTYPE "$NVB") $(contents_of "$(part "$NVB" 1)")" "dos $files"
+batch --batch partition-to-image --source "$(part "$TWO" 2)" --dir /work --name two.qcow2 --format qcow2 --yes; status "an extended one: status 1" 1
+rm -f /work/one.*; blank "$TWO" "$NVB"; before=$(hash "$MIX")    # it was mounted, and that writes
 batch --batch disk-to-image --source "$MIX" --dir /work --name b.qcow2 --format qcow2; status "to an image, a question waits: status 3" 3
 [ ! -e /work/b.qcow2 ] && [ ! -e /work/b.qcow2.partial ]; result "and no file is made" $?
 batch --batch disk-to-image --source "$MIX" --dir /work --name b.qcow2 --format qcow2 --approve "$(token)"; status "with its token: status 0" 0

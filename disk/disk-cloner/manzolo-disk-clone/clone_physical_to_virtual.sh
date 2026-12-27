@@ -6,8 +6,11 @@ clone_physical_to_virtual() {
         return 1
     fi
 
-    # before anything of it is unmounted
-    if ! check_device_safety "$source_device"; then
+    # before anything of it is unmounted. A partition alone is never unmounted here: one that is in
+    # use, the system's too, is refused.
+    if p2v_is_partition "$source_device"; then
+        ensure_source_quiet "$source_device" || return 1
+    elif ! check_device_safety "$source_device"; then
         return 1
     fi
 
@@ -369,11 +372,46 @@ p2v_same_table() {
     one=$(p2v_table "$1") && other=$(p2v_table "$2") && [ "$one" = "$other" ]
 }
 
+p2v_is_partition() { [ -e "/sys/class/block/${1##*/}/partition" ]; }
+
+# The image of one partition is a disk with a table and that partition alone, from its first
+# megabyte: any program that opens images of disks opens it, and it can be written on a disk.
+P2V_ALONE_START=1048576
+
+# p2v_table_for_one PARTITION DISK: the table of that image, on DISK. Kind, name, flags and
+# identifier of the partition are those it has.
+p2v_table_for_one() {
+    local source="$1" disk="$2" parent number table kind sector bytes name attrs uuid
+    parent=/dev/$(lsblk -dno PKNAME "$source") && number=$(partition_number "$source") || return 1
+    sector=$(blockdev --getss "$source") && bytes=$(blockdev --getsize64 "$source") || return 1
+    table=$(blkid -p -o value -s PTTYPE "$parent" 2>/dev/null || true)
+    case "$table" in gpt|dos) ;; *) table=gpt ;; esac
+    kind=$(paste_kind "$source" "$(get_filesystem_type "$source")" "$table")
+    [ -n "$kind" ] || { log_with_level ERROR "The kind of $source is not known"; return 1; }
+    printf 'label: %s\nstart=%s, size=%s, type=%s\n' "$table" $((P2V_ALONE_START / sector)) $((bytes / sector)) "$kind" \
+        | sfdisk -q "$disk" >> "$LOGFILE" 2>&1 || return 1
+    [ "$table" = gpt ] || return 0
+    name=$(lsblk -dno PARTLABEL "$source" 2>/dev/null || true)
+    uuid=$(lsblk -dno PARTUUID "$source" 2>/dev/null || true)
+    attrs=$(LC_ALL=C sfdisk --part-attrs "$parent" "$number" 2>/dev/null || true)
+    if [ -n "$name" ]; then sfdisk -q --part-label "$disk" 1 "$name" >> "$LOGFILE" 2>&1 || return 1; fi
+    if [ -n "$uuid" ]; then sfdisk -q --part-uuid "$disk" 1 "$uuid" >> "$LOGFILE" 2>&1 || return 1; fi
+    if [ -n "$attrs" ]; then sfdisk -q --part-attrs "$disk" 1 "$attrs" >> "$LOGFILE" 2>&1 || return 1; fi
+}
+
 # About how much the image being built takes: the used blocks where the tool of the filesystem
 # knows them, else the whole partition; everything, for a disk that is copied whole.
 p2v_bytes_to_copy() {
     local total=0 name first bytes used cursor=0 size
     size=$(blockdev --getsize64 "$1")
+    if p2v_is_partition "$1"; then
+        case "$(get_filesystem_type "$1")" in
+            ext2|ext3|ext4|ntfs) used=$(get_filesystem_used_space "$1"); echo "${used:-$size}" ;;
+            swap) echo 0 ;;
+            *) echo "$size" ;;
+        esac
+        return
+    fi
     if p2v_why_whole "$1" >/dev/null; then echo "$size"; return; fi
     while read -r name first bytes; do
         [ "$first" -le "$cursor" ] || total=$((total + $(p2v_gap_bytes "$cursor" "$first")))
@@ -409,7 +447,15 @@ clone_physical_to_virtual_optimized() {
     log "Device size: $device_size bytes, partition table: $(get_partition_table_type "$source_device")"
 
     local -a partitions=()
-    mapfile -t partitions < <(p2v_data_partitions "$source_device")
+    local alone=no
+    if p2v_is_partition "$source_device"; then
+        alone=yes
+        partitions=("$source_device $P2V_ALONE_START $device_size")
+        # room for the table before it, and for the spare copy of a GPT after it
+        device_size=$((P2V_ALONE_START + (device_size + 1048575) / 1048576 * 1048576 + 1048576))
+    else
+        mapfile -t partitions < <(p2v_data_partitions "$source_device")
+    fi
 
     if [ "$DRY_RUN" = true ]; then
         log "🧪 DRY RUN - Would build ${dest_file}.raw ($device_size bytes, sparse) and copy:"
@@ -444,7 +490,12 @@ clone_physical_to_virtual_optimized() {
     # 1. what counts outside the partitions. A disk that is not laid out the plain way, or whose
     # table does not come out the same in the image, is copied whole: nothing of it is left out.
     local cursor=0 line name first bytes reason whole=no
-    if reason=$(p2v_why_whole "$source_device"); then
+    if [ "$alone" = yes ]; then
+        if ! p2v_table_for_one "$source_device" "$P2V_LOOP"; then
+            log_with_level ERROR "The partition table of the image could not be written: no image is made"
+            p2v_release; return 1
+        fi
+    elif reason=$(p2v_why_whole "$source_device"); then
         whole=yes
     else
         for line in "${partitions[@]}" "end $device_size 0"; do
@@ -480,7 +531,8 @@ clone_physical_to_virtual_optimized() {
     local target fs_type count status
     for line in "${partitions[@]}"; do
         read -r name first bytes <<< "$line"
-        target=$(partition_path "$P2V_LOOP" "$(partition_number "$name")")
+        if [ "$alone" = yes ]; then target=$(partition_path "$P2V_LOOP" 1)
+        else target=$(partition_path "$P2V_LOOP" "$(partition_number "$name")"); fi
         count=0
         while [ ! -b "$target" ] && [ $count -lt 10 ]; do
             sleep 1; count=$((count + 1)); partprobe "$P2V_LOOP" 2>/dev/null || true
@@ -510,7 +562,7 @@ clone_physical_to_virtual_optimized() {
 
     sync
     # the partitions were written through the table: it is looked at again, now that all is there
-    if [ "$whole" = no ] && ! p2v_same_table "$P2V_LOOP" "$source_device"; then
+    if [ "$whole" = no ] && [ "$alone" = no ] && ! p2v_same_table "$P2V_LOOP" "$source_device"; then
         log_with_level ERROR "The image no longer has the partition table of $source_device: no image is made"
         p2v_release; return 1
     fi
