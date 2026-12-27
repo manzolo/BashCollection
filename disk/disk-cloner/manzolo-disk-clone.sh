@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: manzolo-disk-clone
-# PKG_VERSION: 2.7.2
+# PKG_VERSION: 2.8.0
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -129,7 +129,7 @@ main_menu() {
 # About
 # ───────────────────────────────
 show_about() {
-    local text="🚀 FEATURES:\n\n✓ Smart Cloning: Copies only used space\n✓ Physical to Physical: Direct device cloning\n✓ UUID Preservation\n✓ Proportional Resize\n✓ LUKS Support\n✓ DRY RUN Mode\n..."
+    local text="🚀 FEATURES:\n\n✓ Smart Cloning: Copies only used space\n✓ Physical to Physical: Direct device cloning\n✓ UUID Preservation\n✓ An image on a smaller disk, if its partitions fit\n✓ LUKS Support\n✓ DRY RUN Mode\n..."
     [ "$DRY_RUN" = true ] && text="$text\n\n🧪 DRY RUN MODE ACTIVE"
     dialog --title "About Manzolo Disk Cloner v${SCRIPT_VERSION}" --msgbox "$text" 26 85
 }

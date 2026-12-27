@@ -44,22 +44,6 @@ clone_virtual_to_virtual() {
             return 1
         fi
 
-        local filename
-        filename=$(dialog --clear --title "File Name" \
-            --inputbox "Name of the new virtual disk:" 10 60 \
-            "copy_$(date +%Y%m%d_%H%M%S).qcow2" \
-            3>&1 1>&2 2>&3)
-
-        if [ -z "$filename" ]; then
-            return 1
-        fi
-
-        dest_file="$dest_dir/$filename"
-        if [ -e "$dest_file" ] && [ "$DRY_RUN" = false ]; then
-            dialog --title "Error" --msgbox "File already exists!" 8 50
-            return 1
-        fi
-
         dest_format=$(dialog --clear --title "Disk Format" \
             --menu "Select format (with optimization):" 14 65 6 \
             "qcow2" "QCOW2 - Best compression & features" \
@@ -77,6 +61,23 @@ clone_virtual_to_virtual() {
         if [ "$dest_format" = "qcow2-compress" ]; then
             dest_format="qcow2"
             USE_MAX_COMPRESS=true
+        fi
+
+        local filename
+        filename=$(dialog --clear --title "File Name" \
+            --inputbox "Name of the new virtual disk:" 10 60 \
+            "copy_$(date +%Y%m%d_%H%M%S).$(image_extension "$dest_format")" \
+            3>&1 1>&2 2>&3)
+
+        if [ -z "$filename" ]; then
+            return 1
+        fi
+
+        filename=$(name_for_format "$filename" "$dest_format")
+        dest_file="$dest_dir/$filename"
+        if [ -e "$dest_file" ] && [ "$DRY_RUN" = false ]; then
+            dialog --title "Error" --msgbox "File already exists!" 8 50
+            return 1
         fi
     else
         dest_file=$(select_file "Select destination virtual disk file")
@@ -149,6 +150,9 @@ clone_virtual_to_virtual() {
             ;;
         raw)
             convert_cmd+=(-S 512k)
+            ;;
+        vpc)    # the size of the source, not the next one with whole cylinders
+            convert_cmd+=(-o force_size=on)
             ;;
     esac
 

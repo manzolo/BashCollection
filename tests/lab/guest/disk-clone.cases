@@ -63,7 +63,7 @@ section "disk to image, from the MBR disk"
 for mode in full optimized; do
     clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$MIX " && see "Cloning Mode" 60
     [ $mode = full ] && pick "Full Mode" || pick "Smart Mode"
-    see "Select a directory" && pick "Select this directory" && see "File Name" && line "mbr-$mode.qcow2" && see "Select format" && pick "QCOW2"
+    see "Select a directory" && pick "Select this directory" && see "Select format" && pick "QCOW2" && see "File Name" && line "mbr-$mode.qcow2"
     see "Confirm Cloning"; screen > "$SCREENS/mbr-$mode-confirm.txt"; grep -q "looks as big as the disk" "$SCREENS/mbr-$mode-confirm.txt"; said=$?
     [ $mode = full ] && said=$((! said))    # that one makes no .raw file
     result "$mode: the size the .raw file will show is explained, if there is one" $said; yes
@@ -112,7 +112,7 @@ if [ -b "$BAD" ]; then
     p2p DESTROY "(Simple)" "$BAD" "$TWO" broken; ! grep -q Success "$SCREENS/broken.txt"; result "simple: it does not say success" $?
     keys Enter; sleep 1; screen | grep -q "not completed" && keys Enter; leave broken
     clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$BAD " && see "Cloning Mode" 60 && pick "Smart Mode"
-    see "Select a directory" && pick "Select this directory" && see "File Name" && line bad.qcow2 && see "Select format" && pick QCOW2 && see "Confirm Cloning" && yes
+    see "Select a directory" && pick "Select this directory" && see "Select format" && pick QCOW2 && see "File Name" && line bad.qcow2 && see "Confirm Cloning" && yes
     for ((n = 0; n < 600; n++)); do screen | grep -qE 'Success|Error|not completed' && break; sleep 0.2; done; screen > "$SCREENS/broken-image.txt"
     ! grep -q Success "$SCREENS/broken-image.txt"; result "to an image: it does not say success" $?
     [ ! -e /work/bad.qcow2 ]; result "and leaves no half image" $?
@@ -124,7 +124,7 @@ fi
 to_image() {
     clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$4 " && see "Cloning Mode" 60
     [ "$1" = full ] && pick "Full Mode" || pick "Smart Mode"
-    see "Select a directory" && pick "Select this directory" && see "File Name" && line "$3" && see "Select format" && pick "$2"
+    see "Select a directory" && pick "Select this directory" && see "Select format" && pick "$2" && see "File Name" && line "$3"
     see "Confirm Cloning" && yes
     for ((n = 0; n < 1500; n++)); do screen | grep -qE 'Success|Error|not completed' && break; sleep 0.2; done; screen > "$SCREENS/$3.txt"
     grep -q Success "$SCREENS/$3.txt"; result "$3: it says it is done" $?
@@ -155,12 +155,46 @@ is "the disk is the image" "$(hash "$TWO")" "$before"
 clone; pick "Virtual to Physical" && see "File Browser" && pick "full.qcow2" && see "DESTINATION" && pick "$LIT "; see "too small"; result "a disk too small is refused" $?; keys Enter; see "not completed" && keys Enter; leave v2p-small
 while IFS='|' read -r row ext format; do
     { clone; pick "Virtual to Virtual" && see "File Browser" && pick "full.qcow2" && see "Destination Virtual" && pick "Create new"
-    see "Select a directory" && pick "Select this directory" && see "File Name" && line "v2v.$ext" && see "Select format" && pick "$row" && see "Confirm" && yes; see "Cloning completed" 120 && keys Enter; leave "v2v.$ext"; } < /dev/null
+    see "Select a directory" && pick "Select this directory" && see "Select format" && pick "$row" && see "File Name" && line "v2v.$ext" && see "Confirm" && yes; see "Cloning completed" 120 && keys Enter; leave "v2v.$ext"; } < /dev/null
     qemu-img compare -q -f "$format" -F qcow2 "/work/v2v.$ext" /work/full.qcow2 < /dev/null; result "v2v.$ext is the image" $?; rm -f "/work/v2v.$ext"
 done <<< $'QCOW2 - Best|a.qcow2|qcow2\nMaximum|b.qcow2|qcow2\nVMDK|vmdk|vmdk\nVDI|vdi|vdi\nRAW|raw|raw\nVHD|vhd|vpc'
 cp full.qcow2 there.qcow2; h=$(hash there.qcow2 1000000)
-clone; pick "Virtual to Virtual" && see "File Browser" && pick "smart.qcow2" && see "Destination Virtual" && pick "Create new" && see "Select a directory" && pick "Select this" && see "File Name" && line there.qcow2; see "already exists"; result "a file that is there is not overwritten" $?; keys Enter; see "not completed" && keys Enter; leave exists
+clone; pick "Virtual to Virtual" && see "File Browser" && pick "smart.qcow2" && see "Destination Virtual" && pick "Create new" && see "Select a directory" && pick "Select this" && see "Select format" && pick "QCOW2 - Best" && see "File Name" && line there.vmdk; see "already exists"; result "a file that is there is not overwritten" $?; keys Enter; see "not completed" && keys Enter; leave exists
 is "and it is as before" "$(hash there.qcow2 1000000)" "$h"
+section "image to a disk smaller than its own, when the partitions fit"
+# grown IMAGE BYTES gpt|dos [SGDISK OPTION...]: big.qcow2, as if the disk of the image had been so large
+grown() {
+    local from=$1 size=$2 kind=$3; shift 3
+    qemu-img convert -O raw "$from" big.raw && truncate -s "$size" big.raw
+    [ "$kind" = dos ] || sgdisk -e big.raw >/dev/null 2>&1
+    [ $# = 0 ] || sgdisk "$@" big.raw >/dev/null 2>&1 || bad "the image for the test could not be made: $*"
+    qemu-img convert -f raw -O qcow2 big.raw big.qcow2; rm -f big.raw
+}
+smaller() {    # NAME: the answers, up to the end
+    clone; pick "Virtual to Physical" && see "File Browser" && pick "big." && see "DESTINATION" && pick "$TWO " && see "SURE"
+    screen > "$SCREENS/$1-confirm.txt"; grep -q "but the partitions fit" "$SCREENS/$1-confirm.txt"; result "$1: it says that the disk is smaller and that they fit" $?
+    yes; for ((n = 0; n < 900; n++)); do screen | grep -qE 'Success|Error|not completed' && break; sleep 0.2; done; screen > "$SCREENS/$1.txt"
+    grep -q Success "$SCREENS/$1.txt"; result "$1: it says it is done" $?; keys Enter; leave "$1"; settle "$TWO"
+}
+blank "$TWO"; head -c 1M /dev/urandom | dd of="$TWO" bs=1M seek=$(($(blockdev --getsize64 "$TWO") / 1048576 - 1)) status=none    # what an old use left at the end
+grown full.qcow2 5G gpt; smaller fit-gpt; same_partitions fit-gpt "$MIX" "$TWO"
+sgdisk -v "$TWO" | grep -q 'No problems found'; result "fit-gpt: the table is sound, its backup at the end of this disk" $?
+is "fit-gpt: boot code" "$(hash "$TWO" 440)" "$(hash "$MIX" 440)"
+qemu-img convert -O vpc -o force_size=on big.qcow2 big.vhd; rm -f big.qcow2; blank "$TWO"; smaller fit-vhd; same_partitions fit-vhd "$MIX" "$TWO"; rm -f big.vhd
+# partitions that end after the disk: refused, and the disk is as it was
+grown full.qcow2 5G gpt -n 20:3G:+100M; two=$(hash "$TWO")
+clone; pick "Virtual to Physical" && see "File Browser" && pick "big." && see "DESTINATION" && pick "$TWO "; see "they do not fit"; result "partitions that do not fit are refused" $?; keys Enter; see "not completed" && keys Enter; leave no-fit
+grown full.qcow2 5G gpt -h 1:2:3
+clone; pick "Virtual to Physical" && see "File Browser" && pick "big." && see "DESTINATION" && pick "$TWO "; see "hybrid"; result "a hybrid table is refused" $?; keys Enter; see "not completed" && keys Enter; leave hybrid-fit
+is "and the disk was not written" "$(hash "$TWO")" "$two"; rm -f big.qcow2
+mbr_disk "$MIX"; qemu-img convert -f raw -O qcow2 "$MIX" mbr-src.qcow2; grown mbr-src.qcow2 5G dos; rm -f mbr-src.qcow2; blank "$TWO"; smaller fit-mbr
+is "fit-mbr: the table" "$(sfdisk -d "$TWO" | sed "s#$TWO#X#g")" "$(sfdisk -d "$MIX" | sed "s#$MIX#X#g")"
+for n in 1 2 5; do is "fit-mbr: partition $n, files" "$(contents_of "$(part "$TWO" $n)")" "$(contents_of "$(part "$MIX" $n)")"; done
+is "fit-mbr: what is before the first partition" "$(hash "$TWO" 1048576)" "$(hash "$MIX" 1048576)"; rm -f big.qcow2
+section "the name of an image says its format"
+clone; pick "Virtual to Virtual" && see "File Browser" && pick "smart.qcow2" && see "Destination Virtual" && pick "Create new" && see "Select a directory" && pick "Select this" && see "Select format" && pick "VHD" && see "File Name"
+screen | grep -q 'copy_[0-9_]*\.vhd'; result "the name proposed ends as the format" $?
+line named.qcow2; see "Confirm" && screen | grep -q 'named\.vhd'; result "a VHD is not called .qcow2" $?; no; see "not completed" && keys Enter; leave named
 section "names that are hard to write"
 odd="/work/odd dir"; mkdir -p "$odd"; name="it's, \$(touch run) \"mine\".qcow2"; mv smart.qcow2 "$odd/$name"; blank "$TWO"
 ui clone "cd '$odd'; bash $TOOL"; see "Select cloning type" 30; pick "Virtual to Physical" && see "File Browser" && pick "it's" && see "DESTINATION" && pick "$TWO " && see "SURE" && yes; see Success 120; result "$name: written on a disk" $?; keys Enter; leave odd
@@ -214,7 +248,7 @@ for mode in "Smart Mode" "Full Mode"; do
 done
 (cd /mnt/src && exec sleep 900) & holder=$!; h=$(hash /mnt/src/readme 3000)
 for mode in "Smart Mode" "Full Mode"; do
-    clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$TWO " && see "Cloning Mode" 60 && pick "$mode"; see "Select a directory" && pick "Select this directory" && see "File Name" && line used.qcow2 && see "Select format" && pick QCOW2 && see "Confirm Cloning" && yes
+    clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$TWO " && see "Cloning Mode" 60 && pick "$mode"; see "Select a directory" && pick "Select this directory" && see "Select format" && pick QCOW2 && see "File Name" && line used.qcow2 && see "Confirm Cloning" && yes
     for ((n = 0; n < 300; n++)); do screen | grep -qE 'would change|Success|Error|not completed' && break; sleep 0.2; done; ! screen | grep -q Success; result "$mode: a source somebody uses is not copied" $? "$(screen | grep -v '^ *$' | head -4 | tr -s ' \n' ' ')"
     [ ! -e /work/used.qcow2 ]; result "$mode: and there is no image" $?; back; leave used
 done
@@ -222,7 +256,7 @@ p2p DESTROY "(Simple)" "$TWO" "$NVA" used-simple; ! grep -q Success "$SCREENS/us
 kill -0 $holder; result "who uses it is not killed" $?; is "and its files are there" "$(hash /mnt/src/readme 3000 2>/dev/null)" "$h"; kill $holder; umount /mnt/src 2>/dev/null
 section "interrupted half way"
 blank "$TWO"; head -c 1500M /dev/urandom > "$TWO"; settle "$TWO"
-clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$TWO " && see "Cloning Mode" 60 && pick "Full Mode"; see "Select a directory" && pick "Select this directory" && see "File Name" && line cut.qcow2 && see "Select format" && pick QCOW2 && see "Confirm Cloning" && yes
+clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$TWO " && see "Cloning Mode" 60 && pick "Full Mode"; see "Select a directory" && pick "Select this directory" && see "Select format" && pick QCOW2 && see "File Name" && line cut.qcow2 && see "Confirm Cloning" && yes
 for ((n = 0; n < 200; n++)); do [ -s /work/cut.qcow2.partial ] && break; sleep 0.1; done; [ -s /work/cut.qcow2.partial ]; result "(it had begun)" $?; is "the image is only of its owner" "$(stat -c %a /work/cut.qcow2.partial)" 600
 [ ! -e /work/cut.qcow2 ]; result "and has not its name before it is whole" $?; keys C-c; sleep 3
 [ ! -e /work/cut.qcow2 ] && [ ! -e /work/cut.qcow2.partial ]; result "the half image is not left" $?; ! screen | grep -q Success; result "it is not called a success" $?; keys C-c; tmux -L lab kill-session -t clone
@@ -263,17 +297,17 @@ is "the source is as before" "$(hash "$TWO")" "$before"; rm -f /work/hybrid.qcow
 section "a folder where an empty file takes all its size"
 blank "$LIT"; mkfs.vfat -F32 "$LIT" >/dev/null; mkdir -p /mnt/fat; mount "$LIT" /mnt/fat
 ui clone "cd /mnt/fat; bash $TOOL"; see "Select cloning type" 30; pick "Physical to Virtual" && see "Select SOURCE" && pick "$TWO " && see "Cloning Mode" 60 && pick "Smart Mode"
-see "Select a directory" && pick "Select this directory" && see "File Name" && line fat.qcow2
+see "Select a directory" && pick "Select this directory"
 see "takes all its size" 30; result "Smart Mode is refused there, before the work" $?; back; leave fat
 is "and nothing is left there" "$(ls -A /mnt/fat | wc -l)" 0; umount /mnt/fat; blank "$LIT"
 
 section "a source with a volume somebody has open"
 mixed_disk "$MIX" open; vgchange -qq -ay vgopen; udevadm settle
-clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$MIX " && see "Cloning Mode" 60 && pick "Full Mode"; see "Select a directory" && pick "Select this directory" && see "File Name" && line lv.qcow2 && see "Select format" && pick QCOW2 && see "Confirm Cloning" && yes
+clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$MIX " && see "Cloning Mode" 60 && pick "Full Mode"; see "Select a directory" && pick "Select this directory" && see "Select format" && pick QCOW2 && see "File Name" && line lv.qcow2 && see "Confirm Cloning" && yes
 for ((n = 0; n < 1500; n++)); do screen | grep -qE 'Success|Error|not completed|would change' && break; sleep 0.2; done
 screen | grep -q Success; result "a volume that is only active does not stop the copy" $?; keys Enter; leave lv-idle; rm -f /work/lv.qcow2
 sleep 900 < /dev/vgopen/data & holder=$!; sleep 1
-clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$MIX " && see "Cloning Mode" 60 && pick "Full Mode"; see "Select a directory" && pick "Select this directory" && see "File Name" && line lv.qcow2 && see "Select format" && pick QCOW2 && see "Confirm Cloning" && yes
+clone; pick "Physical to Virtual" && see "Select SOURCE" && pick "$MIX " && see "Cloning Mode" 60 && pick "Full Mode"; see "Select a directory" && pick "Select this directory" && see "Select format" && pick QCOW2 && see "File Name" && line lv.qcow2 && see "Confirm Cloning" && yes
 see "open by somebody" 30; result "one that somebody has open does" $?; back; [ ! -e /work/lv.qcow2 ] && [ ! -e /work/lv.qcow2.partial ]; result "and there is no image" $?; leave lv-open
 kill -0 $holder; result "who has it open is not killed" $?; kill $holder; vgchange -qq -an vgopen
 fi

@@ -42,26 +42,6 @@ clone_physical_to_virtual() {
         return 1
     fi
 
-    local filename
-    filename=$(dialog --clear --title "File Name" \
-        --inputbox "Name of the new virtual disk:" 10 60 \
-        "clone_$(date +%Y%m%d_%H%M%S).qcow2" \
-        3>&1 1>&2 2>&3)
-
-    if [ -z "$filename" ]; then
-        return 1
-    fi
-
-    if [[ "$filename" == */* ]]; then
-        dialog --title "Error" --msgbox "Only the name: the folder was chosen before." 8 55
-        return 1
-    fi
-
-    local dest_file="$dest_dir/$filename"
-    if [ -e "$dest_file" ] && [ "$DRY_RUN" = false ]; then
-        dialog --title "Error" --msgbox "File already exists!" 8 50
-        return 1
-    fi
     # Smart Mode builds a work file as large as the disk, in which only what is copied takes space
     if [ "$clone_mode" = "optimized" ] && [ "$DRY_RUN" = false ] && ! dir_keeps_holes "$dest_dir"; then
         local dest_fs; dest_fs=$(findmnt -n -o FSTYPE --target "$dest_dir" 2>/dev/null | head -n 1)
@@ -81,6 +61,28 @@ clone_physical_to_virtual() {
         3>&1 1>&2 2>&3)
 
     if [ -z "$format" ]; then
+        return 1
+    fi
+
+    local filename
+    filename=$(dialog --clear --title "File Name" \
+        --inputbox "Name of the new virtual disk:" 10 60 \
+        "clone_$(date +%Y%m%d_%H%M%S).$(image_extension "$format")" \
+        3>&1 1>&2 2>&3)
+
+    if [ -z "$filename" ]; then
+        return 1
+    fi
+
+    if [[ "$filename" == */* ]]; then
+        dialog --title "Error" --msgbox "Only the name: the folder was chosen before." 8 55
+        return 1
+    fi
+
+    filename=$(name_for_format "$filename" "$format")
+    local dest_file="$dest_dir/$filename"
+    if [ -e "$dest_file" ] && [ "$DRY_RUN" = false ]; then
+        dialog --title "Error" --msgbox "File already exists!" 8 50
         return 1
     fi
 
@@ -523,6 +525,7 @@ clone_physical_to_virtual_optimized() {
             qcow2) convert_opts=(-c -o cluster_size=65536) ;;
             vmdk)  convert_opts=(-o adapter_type=lsilogic) ;;
             vdi)   convert_opts=(-o static=off) ;;
+            vpc)   convert_opts=(-o force_size=on) ;;    # the size of the disk, not the next one with whole cylinders
         esac
         if ! run_log qemu-img convert -p "${convert_opts[@]}" -f raw -O "$dest_format" "$P2V_TEMP_IMAGE" "$dest_file"; then
             log_with_level ERROR "Conversion failed"

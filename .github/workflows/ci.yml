@@ -105,7 +105,7 @@ jobs:
         # update first: the package index of the runner image can name versions the archive no longer has
         run: |
           sudo apt-get update
-          sudo apt-get install -y gdisk parted dpkg-dev iproute2 whiptail util-linux file qemu-utils jq
+          sudo apt-get install -y gdisk dosfstools parted dpkg-dev iproute2 whiptail util-linux file qemu-utils jq
 
       - name: vm-disk-manager cleanup only touches what it owns
         run: bash tests/vm-disk-manager/test.sh
@@ -143,6 +143,9 @@ jobs:
 
       - name: manzolo-disk-clone copies the partition table as it is
         run: bash tests/manzolo-disk-clone/partition-table-test.sh
+
+      - name: manzolo-disk-clone knows when an image fits on a smaller disk
+        run: bash tests/manzolo-disk-clone/smaller-disk-test.sh
 
       - name: ubuntu-usb-installer stops at the first step that fails
         run: bash tests/ubuntu-usb-installer/safety-test.sh
