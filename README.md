@@ -158,6 +158,28 @@ The tools are listed in [`catalog.tsv`](catalog.tsv), one row each: command, scr
 How a tool becomes a `.deb` and reaches the APT repository is in [docs/PACKAGING.md](docs/PACKAGING.md). Developer-facing notes (CI layout, functional test fixtures under `tests/<pkg>/`, ShellCheck baseline, the `build` sub-command, etc.) live in [CLAUDE.md](CLAUDE.md).
 
 ## License
-MIT License - Free to use/modify/distribute. No warranty provided.
+MIT, see [LICENSE](LICENSE): free to use, modify and distribute, with no warranty. It covers the
+files of this repository, and each `.deb` carries its text in `/usr/share/doc/<package>/copyright`.
+
+### Third-party software
+These scripts run other programs, they do not contain them: a package holds only the script and its
+modules. Each program is installed from your distribution, or downloaded from its own project when
+you ask for it, and keeps its own licence. Among them:
+
+| Used by | Program | Where it comes from |
+|---|---|---|
+| `manzolo-disk-clone` | partclone, ntfsclone (ntfs-3g), sgdisk, sfdisk, qemu-img, pv | distribution packages, mostly GPL |
+| `vm-*`, `mchroot`, `usb-boot-test`, `pi-*` | QEMU, OVMF (EDK II) | distribution packages; EDK II can also be built from its source |
+| `vm-disk-manager` | GParted Live | gparted.org, downloaded on request |
+| `pi-emulate` | Raspberry Pi OS, [qemu-rpi-kernel](https://github.com/dhruvvyas90/qemu-rpi-kernel) | their sites, downloaded on request |
+| `ubuntu-usb-installer` | Ubuntu, Debian | their archives, through debootstrap |
+| `nvidia-manager` | NVIDIA driver (proprietary) and Container Toolkit | distribution packages, NVIDIA's repository |
+| `manzolo-app`, container tools | Docker | Docker's repository, or the distribution |
+
+On a Debian or Ubuntu system the licence of an installed package is in
+`/usr/share/doc/<package>/copyright`. The names of these products belong to their owners; this
+project is not affiliated with them.
+
+### Demo clips
 
 The demo clips are not under MIT: their narration is non-commercial only (see [See it in action](#see-it-in-action)).

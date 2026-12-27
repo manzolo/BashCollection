@@ -1233,14 +1233,25 @@ EOF
     echo "Homepage: ${PKG_META[HOMEPAGE]}" >> "$pkg_dir/DEBIAN/control"
 
     # === Copyright & changelog ===
-    cat > "$pkg_dir/usr/share/doc/$package_name/copyright" << EOF
+    # The text comes from LICENSE: MIT wants the notice in every copy, so without it no package.
+    # "Expat" is the name Debian gives to this text.
+    if ! grep -q '^Copyright (c) ' "$SCRIPT_DIR/LICENSE" 2>/dev/null; then
+        echo -e " ${RED}Error: $SCRIPT_DIR/LICENSE is missing or has no copyright line${NC}"
+        rm -rf "$pkg_dir"
+        return 1
+    fi
+    {
+        cat << EOF
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: $package_name
 Source: https://github.com/manzolo/BashCollection
+
 Files: *
-Copyright: Manzolo 2025
-License: MIT
+Copyright: $(sed -n 's/^Copyright (c) //p' "$SCRIPT_DIR/LICENSE")
+License: Expat
 EOF
+        sed -n '/^Permission is hereby/,$p' "$SCRIPT_DIR/LICENSE" | sed 's/^$/./; s/^/ /'
+    } > "$pkg_dir/usr/share/doc/$package_name/copyright"
 
     cat > "$pkg_dir/usr/share/doc/$package_name/changelog" << EOF
 $package_name ($version) noble; urgency=medium

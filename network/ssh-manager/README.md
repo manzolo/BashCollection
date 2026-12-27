@@ -366,7 +366,7 @@ ssh_options: "-F ~/.ssh/custom_config"
 
 ## License
 
-Part of BashCollection - https://github.com/manzolo/BashCollection
+MIT, see [LICENSE](../../LICENSE). Part of BashCollection - https://github.com/manzolo/BashCollection
 
 ## Author
 

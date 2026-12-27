@@ -36,7 +36,7 @@ tool "$G/dom/beta.sh"  beta  'echo beta'
 echo 'word() { echo one; }' > "$G/dom/alpha/mod.sh"
 echo 'the directory, not a tool' > "$G/dom/README.md"; echo 'secret=1' > "$G/dom/local.conf"
 printf 'alpha\tdom/alpha.sh\t-\tdom/alpha\t-\nb-tool\tdom/beta.sh\tbeta\t-\t-\n' > "$G/catalog.tsv"
-cp "$ROOT/manage_scripts.sh" "$G/manage_scripts.sh"
+cp "$ROOT/manage_scripts.sh" "$ROOT/LICENSE" "$G/"
 
 # runs_alpha CHECKOUT: the unpacked package of alpha answers with the word of its module
 runs_alpha() { local x; x=$(build "$1" alpha) && [ "$(bash "$x/usr/share/alpha/alpha.sh" 2>/dev/null)" = "alpha says one" ]; }
@@ -50,6 +50,18 @@ runs_alpha "$G" && ok "the unpacked tool finds its module" || bad "the unpacked 
 x=$(build "$G" b-tool)
 want="usr/local/bin/b-tool usr/local/bin/beta usr/share/beta/beta.sh usr/share/doc/beta/changelog.gz usr/share/doc/beta/copyright "
 [ "$(files "$x")" = "$want" ] && ok "package of a tool without modules: nothing of its neighbour, a wrapper per name" || bad "b-tool holds: $(files "$x")"
+
+# The licence: the text of LICENSE, line by line, once the indent and the " ." of the format are gone
+has_licence() {
+    [ "$(sed -n 's/^ //p' "$1" | sed 's/^\.$//')" = "$(sed -n '/^Permission is hereby/,$p' "$ROOT/LICENSE")" ] \
+        && grep -qx "Copyright: $(sed -n 's/^Copyright (c) //p' "$ROOT/LICENSE")" "$1"
+}
+C="$(build "$G" alpha)/usr/share/doc/alpha/copyright"
+cp "$C" "$TMP/c.same"; sed '/WITHOUT WARRANTY/d' "$C" > "$TMP/c.cut"
+has_licence "$C" && has_licence "$TMP/c.same" && ok "the package carries the whole text of LICENSE" || bad "copyright: $(cat "$C")"
+if has_licence "$TMP/c.cut"; then bad "a licence with a line missing went unnoticed"; else ok "a licence with a line missing is seen"; fi
+cp -a "$G" "$TMP/nolicence"; rm "$TMP/nolicence/LICENSE"
+if build "$TMP/nolicence" alpha >/dev/null 2>&1; then bad "a package was built without LICENSE"; else ok "without LICENSE no package is built"; fi
 
 cp -a "$G" "$TMP/copy"
 runs_alpha "$TMP/copy" && ok "an untouched copy of the checkout: still runs" || bad "the untouched copy does not run"

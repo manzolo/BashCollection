@@ -22,6 +22,7 @@ mkdir -p "$R/dom" "$PK" "$MOCK"
 printf '#!/bin/bash\n# PKG_NAME: alpha\n# PKG_VERSION: 1.0.0\n# PKG_DESCRIPTION: made up\necho alpha\n' > "$R/dom/alpha.sh"; chmod +x "$R/dom/alpha.sh"
 printf 'alpha\tdom/alpha.sh\t-\t-\t-\n' > "$R/catalog.tsv"
 cp "$INSTALLER" "$R/manage_scripts.sh"
+cp "$ROOT/LICENSE" "$R/LICENSE"
 
 # The stand-ins. FAIL_SSH_CONNECT, FAIL_SCP, FAIL_IMPORT, FAIL_DPKG make one of them fail;
 # FAIL_REMOVE names the package whose removal fails.

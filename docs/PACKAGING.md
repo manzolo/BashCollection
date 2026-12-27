@@ -56,7 +56,8 @@ well: nothing keeps the two in step.
 - the script, in `/usr/share/<PKG_NAME>/`
 - its modules directory, when the catalogue names one, next to it
 - one wrapper in `/usr/local/bin` for the command and one for each alias
-- `changelog.gz` and `copyright` in `/usr/share/doc/<PKG_NAME>/`, written by the build
+- `changelog.gz` and `copyright` in `/usr/share/doc/<PKG_NAME>/`, written by the build; the text
+  of `copyright` is that of `LICENSE`, without which nothing is built
 
 Nothing else: no README, no neighbour of the same directory, no test.
 `tests/packaging/test.sh` builds and unpacks every package to hold this.
