@@ -27,7 +27,8 @@ show() {
     sleep 0.3
     tmux -L "md$$$name" capture-pane -p > "$TMP/$name.screen" 2>/dev/null
     for key in $keys; do tmux -L "md$$$name" send-keys "$key" 2>/dev/null; sleep 0.12; done
-    for ((i = 0; i < 40; i++)); do ! grep -q '^status\|[^ ]status ' "$TMP/$name.out" || break; sleep 0.05; done
+    # as long as the slowest case takes (the bar: 2.5 s), and more: on a busy machine 2 s were not enough
+    for ((i = 0; i < 200; i++)); do ! grep -q '^status\|[^ ]status ' "$TMP/$name.out" || break; sleep 0.05; done
     tmux -L "md$$$name" kill-server 2>/dev/null
     return 0
 }
