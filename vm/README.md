@@ -66,6 +66,12 @@ The main menu is one list of everything the tool does, in four groups: look (det
 partitions), mount (NBD, guestmount, active mounts, NBD cleaner), change (resize, GParted Live,
 compress), start (QEMU, UEFI NVRAM).
 
+Before a machine is started the tool asks for memory, network, audio and graphics. *3D
+acceleration* gives the machine the card that hands OpenGL to the graphics card of the computer
+(VirGL): a Linux desktop that stays black or is very slow on the standard card wants it. It is
+offered where QEMU has it (`qemu-system-modules-opengl` on Debian and Ubuntu); Windows has no
+driver for it.
+
 ### Screenshots
 
 **Main Menu and File Browser:**

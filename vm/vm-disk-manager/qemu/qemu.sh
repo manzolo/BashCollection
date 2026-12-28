@@ -7,23 +7,24 @@ test_vm_qemu() {
         return 1
     fi
     
+    # Each row says its firmware: choosing BIOS is choosing BIOS, there is no second question
     local qemu_options=(
-        "1" "MBR Boot (Legacy)"
-        "2" "UEFI/EFI Boot"
-        "3" "Headless Mode (SSH via port 2222)"
-        "4" "Custom Boot Configuration"
-        "5" "Debug Mode (verbose logging)"
-        "6" "Cancel"
+        "BIOS"     "legacy boot (MBR), in a window"
+        "UEFI"     "UEFI firmware, in a window; its boot entries are kept"
+        "Headless" "BIOS, no window: the console of the machine on this terminal"
+        "Debug"    "BIOS, in a window, with a trace of what QEMU does"
+        "Custom"   "BIOS, with the arguments of QEMU typed by hand"
     )
-    
-    local choice=$(whiptail --title "Test VM with QEMU" --menu "Select boot mode:" 16 70 6 "${qemu_options[@]}" 3>&1 1>&2 2>&3)
-    local exit_code=$?
-    
-    if [ $exit_code -ne 0 ] || [ "$choice" = "6" ]; then
+
+    local choice
+    choice=$(whiptail --title "Start in QEMU" --menu "With which firmware, and how:" 14 74 5 "${qemu_options[@]}" 3>&1 1>&2 2>&3) || {
         log "QEMU boot mode selection cancelled" >> "$LOG_FILE"
-        whiptail --msgbox "Operation cancelled. Returning to main menu." 8 50
         return 1
-    fi
+    }
+    # the numbers the rest of the function goes by
+    case "$choice" in
+        BIOS) choice=1 ;; UEFI) choice=2 ;; Headless) choice=3 ;; Custom) choice=4 ;; Debug) choice=5 ;;
+    esac
     
     # Detect file format and KVM support
     local file_format=$(detect_file_format "$file")
@@ -37,54 +38,45 @@ test_vm_qemu() {
     case $choice in
         1)
             # Enhanced MBR Boot with options
-            local prefs=$(get_user_preferences 2048)
-            if [ $? -ne 0 ] || [ -z "$prefs" ]; then
+            local prefs memory network audio graphics
+            if ! prefs=$(get_user_preferences 2048) || [ -z "$prefs" ]; then
                 log "MBR boot preferences cancelled or invalid" >> "$LOG_FILE"
                 whiptail --msgbox "Preferences selection cancelled. Returning to main menu." 8 50
                 return 1
             fi
-            local memory="${prefs%%|*}"
-            local network="${prefs#*|}"
-            local audio="${network#*|}"
-            network="${network%%|*}"
+            IFS='|' read -r memory network audio graphics <<< "$prefs"
             
-            configure_mbr_boot "$file" "$file_format" "$kvm_option" "$memory" "$network" "$audio"
+            configure_mbr_boot "$file" "$file_format" "$kvm_option" "$memory" "$network" "$audio" "$graphics"
             qemu_args=("${QEMU_ARGS[@]}")
-            boot_description="Enhanced MBR Boot (${memory}MB RAM, Network: $network, Audio: $audio)"
+            boot_description="Enhanced MBR Boot (${memory}MB RAM, Network: $network, Audio: $audio, Graphics: ${graphics:-std})"
             ;;
         2)
             # UEFI/EFI Boot
-            local prefs=$(get_user_preferences 2048)
-            if [ $? -ne 0 ] || [ -z "$prefs" ]; then
+            local prefs memory network audio graphics
+            if ! prefs=$(get_user_preferences 2048) || [ -z "$prefs" ]; then
                 log "UEFI boot preferences cancelled or invalid" >> "$LOG_FILE"
                 whiptail --msgbox "Preferences selection cancelled. Returning to main menu." 8 50
                 return 1
             fi
-            local memory="${prefs%%|*}"
-            local network="${prefs#*|}"
-            local audio="${network#*|}"
-            network="${network%%|*}"
+            IFS='|' read -r memory network audio graphics <<< "$prefs"
             
-            if ! configure_uefi_boot "$file" "$file_format" "$kvm_option" "$memory" "$network" "$audio"; then
+            if ! configure_uefi_boot "$file" "$file_format" "$kvm_option" "$memory" "$network" "$audio" "$graphics"; then
                 log "UEFI configuration failed" >> "$LOG_FILE"
                 whiptail --msgbox "UEFI configuration failed. Returning to main menu." 8 50
                 return 1
             fi
             qemu_args=("${QEMU_ARGS[@]}")
-            boot_description="UEFI/EFI Boot (${memory}MB RAM, Network: $network, Audio: $audio)"
+            boot_description="UEFI/EFI Boot (${memory}MB RAM, Network: $network, Audio: $audio, Graphics: ${graphics:-std})"
             ;;
         3)
             # Headless Mode
-            local prefs=$(get_user_preferences 1024)
-            if [ $? -ne 0 ] || [ -z "$prefs" ]; then
+            local prefs memory network audio graphics
+            if ! prefs=$(get_user_preferences 1024) || [ -z "$prefs" ]; then
                 log "Headless mode preferences cancelled or invalid" >> "$LOG_FILE"
                 whiptail --msgbox "Preferences selection cancelled. Returning to main menu." 8 50
                 return 1
             fi
-            local memory="${prefs%%|*}"
-            local network="${prefs#*|}"
-            local audio="${network#*|}"
-            network="${network%%|*}"
+            IFS='|' read -r memory network audio graphics <<< "$prefs"
             
             configure_headless_boot "$file" "$file_format" "$kvm_option" "$memory" "$network"
             qemu_args=("${QEMU_ARGS[@]}")
@@ -106,20 +98,17 @@ test_vm_qemu() {
             ;;
         5)
             # Debug Mode
-            local prefs=$(get_user_preferences 2048)
-            if [ $? -ne 0 ] || [ -z "$prefs" ]; then
+            local prefs memory network audio graphics
+            if ! prefs=$(get_user_preferences 2048) || [ -z "$prefs" ]; then
                 log "Debug mode preferences cancelled or invalid" >> "$LOG_FILE"
                 whiptail --msgbox "Preferences selection cancelled. Returning to main menu." 8 50
                 return 1
             fi
-            local memory="${prefs%%|*}"
-            local network="${prefs#*|}"
-            local audio="${network#*|}"
-            network="${network%%|*}"
+            IFS='|' read -r memory network audio graphics <<< "$prefs"
             
-            configure_debug_boot "$file" "$file_format" "$kvm_option" "$memory" "$network" "$audio"
+            configure_debug_boot "$file" "$file_format" "$kvm_option" "$memory" "$network" "$audio" "$graphics"
             qemu_args=("${QEMU_ARGS[@]}")
-            boot_description="Debug Mode (${memory}MB RAM, Network: $network, Audio: $audio)"
+            boot_description="Debug Mode (${memory}MB RAM, Network: $network, Audio: $audio, Graphics: ${graphics:-std})"
             ;;
     esac
     

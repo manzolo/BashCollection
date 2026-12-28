@@ -134,7 +134,7 @@ main_menu() {
             "GParted Live"       "the partitions, by hand, in a machine started on the image"
             "Compress"           "a compressed qcow2 copy, beside the image"
             ""                   "── Start ──"
-            "Start in QEMU"      "the image as a machine, BIOS or UEFI"
+            "Start in QEMU"      "the image as a machine: it asks the firmware (BIOS, UEFI) and how"
             "Reset UEFI NVRAM"   "forget the boot entries and the UEFI settings of this image"
             ""                   "──"
             "Other image"        "leave this one and choose another"

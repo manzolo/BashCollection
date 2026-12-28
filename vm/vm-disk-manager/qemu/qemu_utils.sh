@@ -187,6 +187,23 @@ setup_network_args() {
 # space in it became two. In the options of QEMU a comma in a name is written twice.
 QEMU_ARGS=()
 
+# graphics_args MODE: GRAPHICS_ARGS, the video card and the window. "3d" is the card that hands
+# OpenGL to the graphics card of this computer (VirGL): a desktop that draws itself with OpenGL
+# (GNOME, a Wayland compositor) stays black, or crawls, on the plain one.
+GRAPHICS_ARGS=()
+graphics_args() {
+    if [ "${1:-std}" = "3d" ]; then
+        GRAPHICS_ARGS=(-device "virtio-vga-gl" -display "gtk,gl=on,show-cursor=on")
+    else
+        GRAPHICS_ARGS=(-vga "virtio" -display "gtk,show-cursor=on")
+    fi
+}
+
+# True when this QEMU has the 3D card (on Debian and Ubuntu: qemu-system-modules-opengl)
+qemu_has_3d() {
+    qemu-system-x86_64 -device help 2>/dev/null | grep -q '"virtio-vga-gl"'
+}
+
 # Configure MBR/Legacy boot
 configure_mbr_boot() {
     local file=$1
@@ -198,6 +215,7 @@ configure_mbr_boot() {
     
     local qemu_args=()
     local net_args=($(setup_network_args "$network_mode"))
+    graphics_args "${7:-std}"
     
     qemu_args=(-drive "file=${file//,/,,},format=$file_format,if=virtio,cache=writeback"
                -m "$memory"
@@ -205,8 +223,7 @@ configure_mbr_boot() {
                -machine "pc"
                -cpu "$([ -n "$kvm_option" ] && echo host || echo max)"
                -smp "2,cores=2,threads=1"
-               -vga "virtio"
-               -display "gtk,show-cursor=on"
+               "${GRAPHICS_ARGS[@]}"
                -boot "order=c,menu=on"
                -monitor "vc"
                -serial "file:/tmp/qemu-serial-$$.log"
@@ -251,6 +268,7 @@ configure_uefi_boot() {
     local ovmf_vars="${ovmf_info#*|}"
     local qemu_args=()
     local net_args=($(setup_network_args "$network_mode"))
+    graphics_args "${7:-std}"
 
     qemu_args=(-drive "file=${file//,/,,},format=$file_format,if=virtio,cache=writeback"
                -m "$memory"
@@ -258,8 +276,7 @@ configure_uefi_boot() {
                -machine "q35"
                -cpu "$([ -n "$kvm_option" ] && echo host || echo max)"
                -smp "$([ "$memory" -gt 2048 ] && echo 4 || echo 2)"
-               -vga "virtio"
-               -display "gtk,show-cursor=on"
+               "${GRAPHICS_ARGS[@]}"
                -boot "order=c,menu=on"
                -monitor "vc"
                -serial "file:/tmp/qemu-serial-$$.log"
@@ -338,6 +355,7 @@ configure_debug_boot() {
     
     local net_args=($(setup_network_args "$network_mode"))
     local qemu_args=()
+    graphics_args "${7:-std}"
     
     qemu_args=(-drive "file=${file//,/,,},format=$file_format,if=virtio,cache=writeback"
                -m "$memory"
@@ -345,8 +363,7 @@ configure_debug_boot() {
                -machine "q35"
                -cpu "$([ -n "$kvm_option" ] && echo host || echo max)"
                -smp "2"
-               -vga "virtio"
-               -display "gtk,show-cursor=on"
+               "${GRAPHICS_ARGS[@]}"
                -monitor "vc"
                -serial "file:/tmp/qemu-debug-$$.log"
                -d "guest_errors,unimp,trace:virtio*"
@@ -401,7 +418,17 @@ get_user_preferences() {
     
     audio=$(whiptail --title "Audio Configuration" --default-item "$default_audio" --menu "Select audio option:" 10 50 2 "${audio_options[@]}" 3>&1 1>&2 2>&3) || return 1
     
-    echo "$memory|$network|$audio"
+    # Graphics: asked only where this QEMU can do both
+    local graphics="std"
+    if qemu_has_3d; then
+        local graphics_options=(
+            "std" "Standard - works everywhere, no 3D"
+            "3d" "3D acceleration (VirGL) - for a desktop that needs OpenGL"
+        )
+        graphics=$(whiptail --title "Graphics Configuration" --default-item "std" --menu "Select the video card:\n\nA Linux desktop that stays black or is very slow wants 3D. Windows has no driver for it: Standard." 14 72 2 "${graphics_options[@]}" 3>&1 1>&2 2>&3) || return 1
+    fi
+
+    echo "$memory|$network|$audio|$graphics"
     return 0
 }
 

@@ -29,18 +29,50 @@ for f in "$MODULES"/**/*.sh; do source "$f"; done
 HOME="$work/home"; mkdir -p "$HOME"
 
 echo "the questions before a machine is started"
-ANSWERS=(["Memory Configuration"]=4096 ["Network Configuration"]=none ["Audio Configuration"]=no)
-check "answered: the three answers" "$(get_user_preferences 2048 3>&1)" "4096|none|no"
-for asked in "Memory Configuration" "Network Configuration" "Audio Configuration"; do
-    ANSWERS=(["Memory Configuration"]=4096 ["Network Configuration"]=none ["Audio Configuration"]=no); ANSWERS[$asked]="-"
+all_answers() { ANSWERS=(["Memory Configuration"]=4096 ["Network Configuration"]=none ["Audio Configuration"]=no ["Graphics Configuration"]=3d); }
+qemu_has_3d() { return 0; }; all_answers
+check "answered: the four answers" "$(get_user_preferences 2048 3>&1)" "4096|none|no|3d"
+for asked in "Memory Configuration" "Network Configuration" "Audio Configuration" "Graphics Configuration"; do
+    all_answers; ANSWERS[$asked]="-"
     out=$(get_user_preferences 2048 3>&1); check "Esc at \"$asked\": nothing to start with" "$? [$out]" "1 []"
 done
+qemu_has_3d() { return 1; }; all_answers; rm -f "$work/said"
+check "a QEMU without the 3D card: the plain one" "$(get_user_preferences 2048 3>&1)" "4096|none|no|std"
+check "and no question about it" "$(said 'Graphics Configuration')" no
+
+echo "the firmware a machine starts with"
+command() { [ "$2" = qemu-system-x86_64 ] || builtin command "$@"; }
+started=""; detect_file_format() { echo raw; }; check_kvm_support() { echo; }
+get_user_preferences() { started+="asked "; return 1; }    # as far as the questions: which mode it is, is known by then
+for row in BIOS UEFI Headless Debug; do
+    ANSWERS=(["Start in QEMU"]=$row); rm -f "$work/said"; : > "$LOG_FILE"
+    test_vm_qemu "$work/disk.img" > /dev/null 2>&1
+    case $row in BIOS) want=MBR ;; UEFI) want=UEFI ;; Headless) want=Headless ;; Debug) want=Debug ;; esac
+    check "the row $row is the mode $want" "$(grep -c " $want .*preferences cancelled" "$LOG_FILE")" 1
+done
+check "every row tells its firmware" "$(grep -c -- '--menu .* BIOS legacy boot.* UEFI UEFI firmware.* Headless BIOS,.* Debug BIOS,.* Custom BIOS,' "$work/said")" 1
+ANSWERS=(["Start in QEMU"]="-"); started=""; rm -f "$work/said"
+test_vm_qemu "$work/disk.img" > /dev/null 2>&1; check "Esc: nothing is asked, nothing starts" "$? [$started]" "1 []"
+check "and no box to close for it" "$(said 'cancelled')" no
+unset -f command get_user_preferences
+for f in "$MODULES"/qemu/*.sh; do source "$f"; done
 
 echo "the arguments of QEMU"
 check "no network is no network card, not the default one" "$(setup_network_args none)" "-nic none"
 configure_headless_boot "$work/disk.img" raw "" 1024 none
 check "headless: no monitor on a port of the computer" "$(printf '%s\n' "${QEMU_ARGS[@]}" | grep -ciE 'telnet|tcp:|:4444')" 0
 check "headless: console and monitor on the terminal" "$(printf '%s\n' "${QEMU_ARGS[@]}" | grep -cx 'mon:stdio')" 1
+# a firmware of this test: the UEFI machine is put together also where OVMF is not installed
+echo code > "$work/code.fd"; echo vars > "$work/ovmf-vars.fd"
+find_ovmf_firmware() { echo "$work/code.fd|$work/ovmf-vars.fd"; }
+args() { printf '%s\n' "${QEMU_ARGS[@]}" | tr '\n' ' '; }
+for boot in configure_mbr_boot configure_uefi_boot configure_debug_boot; do
+    $boot "$work/disk.img" raw "" 2048 none no 3d
+    check "$boot, 3D: the card that has OpenGL, in a window that has it" "$(args | grep -c -- '-device virtio-vga-gl -display gtk,gl=on')" 1
+    check "$boot, 3D: and no second card" "$(args | grep -c -- '-vga ')" 0
+    $boot "$work/disk.img" raw "" 2048 none no
+    check "$boot, not asked: the plain card" "$(args | grep -c -- '-vga virtio -display gtk,show-cursor=on') $(args | grep -c 'gl')" "1 0"
+done
 find_ovmf_firmware() { return 1; }; rm -f "$work/said"; QEMU_ARGS=()
 configure_uefi_boot "$work/disk.img" raw "" 2048 none no; check "UEFI without its firmware: an error" $? 1
 check "that says what to install" "$(said 'OVMF firmware not found')" yes
