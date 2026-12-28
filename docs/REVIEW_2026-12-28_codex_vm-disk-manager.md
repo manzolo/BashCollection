@@ -2,6 +2,15 @@
 
 > Chiesta in sola lettura (`codex exec -s read-only`) sulla 4.3.0 non ancora committata, con la scelta
 > dell'immagine e il menu principale riscritti. Il testo è quello di Codex, com'è arrivato.
+>
+> **Stato al 2026-12-28.** I 21 rilievi sono chiusi, e il testo sotto non viene aggiornato: percorsi e
+> numeri di riga sono quelli di allora. Nella 4.3.0: 2, 3, 4, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 18, 20, 21.
+> Nella 4.5.0: 1, 5, 11, 12, 19. Ognuno ha la sua prova in `tests/vm-disk-manager/` (`safety-test.sh`,
+> `browse-test.sh`, `test.sh`) o in `tests/lab/guest/vm-disk-manager.sh`. Sul 13 Codex esagerava: il
+> controllo fallito dopo il ridimensionamento dava «completed with warnings», non «riuscito»; ora è un errore.
+> Dei miglioramenti «at the margin» sono fatte le due funzioni doppie tolte e le prove estese; restano
+> aperti il codice morto `handle_lvm`/`resize_lvm`, lo smontaggio da «Active mounts» e la finestra della
+> dimensione che non mostra quella attuale.
 
 Read-only review completed. `bash -n` passed; ShellCheck reported warnings. I did not run the tool or tests, or modify files. Links below identify the reviewed code.
 
