@@ -141,18 +141,6 @@ jobs:
       - name: ssh-manager runs no host name, and stops only its own tunnels
         run: bash tests/ssh-manager/safety-test.sh
 
-      - name: manzolo-disk-clone system-disk guard
-        run: bash tests/manzolo-disk-clone/safety-test.sh
-
-      - name: manzolo-disk-clone stops an operation at the first command that fails
-        run: bash tests/manzolo-disk-clone/menu-errors-test.sh
-
-      - name: manzolo-disk-clone copies the partition table as it is
-        run: bash tests/manzolo-disk-clone/partition-table-test.sh
-
-      - name: manzolo-disk-clone knows when an image fits on a smaller disk
-        run: bash tests/manzolo-disk-clone/smaller-disk-test.sh
-
       - name: ubuntu-usb-installer stops at the first step that fails
         run: bash tests/ubuntu-usb-installer/safety-test.sh
 

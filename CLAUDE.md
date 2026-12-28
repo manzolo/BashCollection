@@ -98,7 +98,6 @@ done
 
 This pattern is used by:
 - `vm/chroot/manzolo-chroot.sh` → sources from `vm/chroot/manzolo-chroot/`
-- `disk/disk-cloner/manzolo-disk-clone.sh` → sources from `disk/disk-cloner/manzolo-disk-clone/`
 - `vm/vm-disk-manager.sh` → sources from `vm/vm-disk-manager/`
 - `vm/ventoy/ventoy-usb-test.sh` → sources from `vm/ventoy/usb-boot-test/`
 - `system/manzolo-app/manzolo-app.sh` → sources from `system/manzolo-app/manzolo-app/` (and runs the recipes in `recipes/`)
@@ -117,7 +116,7 @@ every tool lives under one of these seven domains:
 - `ventoy/ventoy-usb-test.sh` (installed as `usb-boot-test`): Test bootable USB/ISO in QEMU (UEFI/BIOS), TUI or CLI
 
 **`disk/`** — Physical/virtual disk and storage operations:
-- `disk-cloner/manzolo-disk-clone.sh`: Clone disks with UUID preservation, LUKS, dry-run (uses `partclone`)
+- `manzolo-disk-clone` is no longer here: since 3.0.0 it lives with its window in `~/Workspaces/apps/manzolo-disks` (`tool/`), which also has its tests; its suite of the lab runs from there (`tests/lab/run.sh`, through `LAB_SUITES`)
 - `disk-usage/`, `check-disk/`, `crypt/` (LUKS), `usb/`, `ubuntu-usb-installer/`
 
 **`system/`** — Host/OS administration:
@@ -226,7 +225,7 @@ tests/
 
 The test script is invoked by `.github/scripts/smoke-test-pkg.sh` after the basic `cmd` succeeds. It receives `$PKG_BIN` pointing at the installed wrapper (usually `/usr/local/bin/<pkg>`) and must exit 0 on success. Nothing under `tests/` is in the catalogue — these are CI fixtures, not tools. `tests/vm-create-disk/matrix-test.sh` is the exception to "run by CI": it creates real images through NBD with sudo, so it is run by hand.
 
-`tests/lab/` is the other thing run by hand: real virtual machines, thrown away at the end, in which `manzolo-disk-clone`, `vm-disk-manager`, `manzolo-chroot`, `share-manager`, `ssh-manager` and `usb-boot-test` work on real disks and servers through their menus (`tests/lab/lab.sh run [SUITE]`, about twenty minutes, no root). Run the suite of a tool before releasing it, and read `tests/lab/README.md` before adding a check. Two rules these suites guard: a tool detaches, deactivates or stops only what it attached, activated or started itself (NBD, LVM, LUKS, tunnels), and a copy on a disk is called done only after the disk was read back and compared with the source.
+`tests/lab/` is the other thing run by hand: real virtual machines, thrown away at the end, in which `vm-disk-manager`, `manzolo-chroot`, `share-manager`, `ssh-manager` and `usb-boot-test` work on real disks and servers through their menus (`tests/lab/lab.sh run [SUITE]`, about twenty minutes, no root). Run the suite of a tool before releasing it, and read `tests/lab/README.md` before adding a check. Two rules these suites guard: a tool detaches, deactivates or stops only what it attached, activated or started itself (NBD, LVM, LUKS, tunnels), and a copy on a disk is called done only after the disk was read back and compared with the source.
 
 ### CI helper scripts
 

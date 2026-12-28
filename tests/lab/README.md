@@ -8,9 +8,9 @@ root is needed on it.
 ```bash
 tests/lab/lab.sh prepare              # once: downloads Ubuntu and Debian, builds the machine
 tests/lab/lab.sh run                  # every suite, three machines at a time (LAB_JOBS)
-tests/lab/lab.sh run disk-clone       # one suite
-ONLY="mbr image" tests/lab/lab.sh run disk-clone     # some sections of it
-tests/lab/lab.sh shell disk-clone     # the machine of a suite with its disks, and a shell in it
+tests/lab/lab.sh run vm-disk-manager  # one suite
+ONLY="busy mount" tests/lab/lab.sh run vm-disk-manager   # some sections of it (the names are in its "want" lines)
+tests/lab/lab.sh shell vm-disk-manager   # the machine of a suite with its disks, and a shell in it
 LAB_SOURCE=/path/to/another/checkout tests/lab/lab.sh run ssh-manager   # the tools as they were
 ```
 
@@ -23,7 +23,7 @@ images).
 
 | Suite | What it proves |
 |---|---|
-| `disk-clone` | every byte of the clone (simple copy); partitions, identifiers and files with identifiers kept, on GPT, NVMe, MBR with logical partitions, sizes that are not round; the clones of a Debian start in BIOS and UEFI; what is refused; a copy that fails is never called a success, and leaves no image behind; disk → image → disk |
+| `disk-clone` | lives with its tool, in [manzolo-disks](https://github.com/manzolo/manzolo-disks) (`tests/lab/run.sh`): it runs on this lab from there, through `LAB_SUITES` |
 | `vm-disk-manager` | growing an image and its filesystem (ext, NTFS, btrfs, XFS; qcow2, raw, vdi, vmdk), the resized Debian starts; mounts through NBD and guestmount; LVM inside LUKS; **NBD devices, volume groups and LUKS mappings of others are still there at the end** |
 | `manzolo-chroot` | entering a system on a disk, from a configuration file, in an image, on LVM inside LUKS, on btrfs; nothing stays mounted; **someone else's NBD device in use and volume group are left alone** |
 | `share-manager` | Samba, NFS and SSHFS servers in the machine: add, edit, rename, delete, mount, status; the password is not in the process list; names that are not valid are refused |

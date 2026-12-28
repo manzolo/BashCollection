@@ -112,7 +112,7 @@ each tool lives under one of seven domain directories.
 - **usb-boot-test (ventoy-usb-test)** [`vm/ventoy/`]: Test USB/disks in QEMU with Windows/Generic profiles, integrated mouse, display controls and an interactive dashboard (UEFI/BIOS)
 
 ### [disk/](disk/) — Disk & storage operations
-- **manzolo-disk-clone** [`disk/disk-cloner/`]: Clone disks with UUID preservation, LUKS, dry-run
+- **manzolo-disk-clone**: clone disks with UUID preservation, LUKS, dry-run. It has grown a window and a repository of its own, with the same package and the same command: [manzolo-disks](https://github.com/manzolo/manzolo-disks)
 - **disk-usage**: Disk usage analysis
 - **luks-manager** [`disk/crypt/`]: LUKS encryption management
 - **check-disks**, **usb-inspector**, **ubuntu-usb-installer**
@@ -168,7 +168,6 @@ you ask for it, and keeps its own licence. Among them:
 
 | Used by | Program | Where it comes from |
 |---|---|---|
-| `manzolo-disk-clone` | partclone, ntfsclone (ntfs-3g), sgdisk, sfdisk, qemu-img, pv | distribution packages, mostly GPL |
 | `vm-*`, `mchroot`, `usb-boot-test`, `pi-*` | QEMU, OVMF (EDK II) | distribution packages; EDK II can also be built from its source |
 | `vm-disk-manager` | GParted Live | gparted.org, downloaded on request |
 | `pi-emulate` | Raspberry Pi OS, [qemu-rpi-kernel](https://github.com/dhruvvyas90/qemu-rpi-kernel) | their sites, downloaded on request |

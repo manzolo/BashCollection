@@ -9,6 +9,8 @@
 # Needs: qemu-system-x86_64 with KVM, qemu-img, cloud-localds, ssh, curl. No root.
 # LAB_JOBS (3) machines at a time; LAB_DIR (~/.cache/bashcollection-lab) keeps images and logs.
 # LAB_SOURCE: another checkout to test (a tool as it was, to see a test fail).
+# LAB_SUITES: a directory of suites that live elsewhere, with the tool they try (its files are
+#   put beside those of guest/, lib.sh is the one of here); LAB_SOURCE is then that tool's checkout.
 # ONLY="mbr p2v": only those sections of a suite (the names are in its "want" lines).
 set -uo pipefail
 
@@ -97,11 +99,18 @@ DATA
     echo "ready"
 }
 
+# suite_of NAME: the file of a suite, here or in LAB_SUITES
+suite_of() {
+    local dir
+    for dir in "$HERE/guest" ${LAB_SUITES:+"$LAB_SUITES"}; do [ -f "$dir/$1.sh" ] && { echo "$dir/$1.sh"; return 0; }; done
+    return 1
+}
+
 # The disks of a suite: lines "NAME BUS SIZE|IMAGE" after "# disks:" in its file; BUS: scsi, nvme or usb.
 # The name is the serial number: in the machine, /dev/disk/by-id tells which is which.
 start() {
-    local name=$1 suite=$HERE/guest/$1.sh disk bus what args=("-device" "virtio-scsi-pci,id=s")
-    [ -f "$suite" ] || die "there is no suite $name"
+    local name=$1 suite disk bus what args=("-device" "virtio-scsi-pci,id=s")
+    suite=$(suite_of "$name") || die "there is no suite $name"
     halt "$name"; rm -rf "${RUN:?}/$name"; mkdir -p "$RUN/$name"
     qemu-img create -q -f qcow2 -b "$DIR/machine.qcow2" -F qcow2 "$RUN/$name/disk.qcow2"
     while read -r _ disk bus what; do
@@ -117,8 +126,12 @@ start() {
         esac
     done < <(sed -n '/^# disks:/,/^#$/{/^#   /p}' "$suite")
     boot "$name" "$RUN/$name/disk.qcow2" "${args[@]}" || return 1
-    tar -C "$SOURCE" --exclude=.git --exclude=packages -cf - . | on "$name" 'mkdir -p /src && tar -C /src -xf -'
+    tar -C "$SOURCE" --exclude=.git --exclude=packages --exclude=dist --exclude=build -cf - . | on "$name" 'mkdir -p /src && tar -C /src -xf -'
     tar -C "$HERE" -cf - guest | on "$name" 'mkdir -p /lab && tar -C /lab -xf -'
+    if [ -n "${LAB_SUITES:-}" ]; then
+        tar -C "$LAB_SUITES" --exclude=lib.sh -cf - . | on "$name" 'tar -C /lab/guest -xf -'
+        tar -C "$ROOT/system" -cf - manzolo-dialog | on "$name" 'tar -C /lab -xf -'
+    fi
     if grep -q '^# image: debian' "$suite"; then on "$name" 'cat > /var/tmp/debian.qcow2' < "$DIR/debian.qcow2"; fi
 }
 

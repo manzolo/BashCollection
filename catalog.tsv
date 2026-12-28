@@ -25,7 +25,6 @@ pi-boot	dev-tools/raspbian/pi-boot.sh	-	-	lint
 pi-emulate	dev-tools/raspbian/pi-emulate.sh	-	dev-tools/raspbian/pi-emulate	lint
 check-disks	disk/check-disk/check-disks.sh	-	-	lint
 luks-manager	disk/crypt/luks-manager.sh	-	-	lint
-manzolo-disk-clone	disk/disk-cloner/manzolo-disk-clone.sh	-	disk/disk-cloner/manzolo-disk-clone	lint
 disk-usage	disk/disk-usage/disk-usage.sh	-	disk/disk-usage/disk-usage	pkg
 ubuntu-usb-installer	disk/ubuntu-usb-installer/ubuntu-usb-installer.sh	-	-	lint
 usb-inspector	disk/usb/usb-inspector.sh	-	disk/usb/usb-inspector	lint

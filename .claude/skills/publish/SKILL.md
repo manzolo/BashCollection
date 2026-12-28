@@ -15,7 +15,7 @@ Full release workflow for `$ARGUMENTS`: commit pending changes, then publish.
 
 ## Steps
 
-**ARGUMENTS** contains a command or alias from `catalog.tsv` (e.g. `manzolo-disk-clone`, `share-manager`). The match is exact: a name that is not in the catalogue publishes nothing.
+**ARGUMENTS** contains a command or alias from `catalog.tsv` (e.g. `vm-disk-manager`, `share-manager`). The match is exact: a name that is not in the catalogue publishes nothing.
 
 ### 1. Commit pending changes
 

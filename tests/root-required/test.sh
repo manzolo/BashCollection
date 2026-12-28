@@ -34,7 +34,6 @@ check() {  # command, script
 }
 
 check mchroot            vm/chroot/manzolo-chroot.sh
-check manzolo-disk-clone disk/disk-cloner/manzolo-disk-clone.sh
 check vm-disk-manager    vm/vm-disk-manager.sh
 check usb-boot-test      vm/ventoy/ventoy-usb-test.sh
 

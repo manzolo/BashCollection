@@ -4,7 +4,9 @@ set -u    # no pipefail: "tool | grep -q" would fail when grep, satisfied, leave
 SRC=/src SCREENS=/lab/screens
 mkdir -p "$SCREENS"
 export LC_ALL=C.UTF-8 TERM=xterm-256color
-ln -sf $SRC/system/manzolo-dialog/manzolo-dialog.sh /usr/local/bin/manzolo-dialog
+# manzolo-dialog: of the checkout that is tried, or (a suite from elsewhere) of the lab's own
+DIALOG=$SRC/system/manzolo-dialog/manzolo-dialog.sh; [ -f "$DIALOG" ] || DIALOG=/lab/manzolo-dialog/manzolo-dialog.sh
+ln -sf "$DIALOG" /usr/local/bin/manzolo-dialog
 failures=0 checks=0
 # where the suites are, whatever folder a suite moves to
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

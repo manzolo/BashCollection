@@ -496,5 +496,5 @@ grep -i error /tmp/manzolo-chroot.log
 ## See Also
 
 - [VM Disk Manager](../vm/README.md) - For VM disk operations
-- [Disk Cloner](../disk-cloner/README.md) - For disk cloning operations
+- [Disk Cloner](https://github.com/manzolo/manzolo-disks/blob/main/tool/README.md) - For disk cloning operations
 - Standard Linux commands: `chroot(1)`, `mount(8)`, `qemu-nbd(8)`, `cryptsetup(8)`
