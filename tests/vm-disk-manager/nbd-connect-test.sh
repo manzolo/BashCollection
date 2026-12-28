@@ -10,6 +10,7 @@ set -u   # no pipefail, like the tool: the status of a pipeline is the one of it
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 NBD_SH="${NBD_SH:-$repo_dir/vm/vm-disk-manager/mount/nbd.sh}"
 work=$(mktemp -d) || exit 1
+export VMDM_RUN_DIR="$work"    # the files of a run of the tool
 [ -d "$work" ] || exit 1
 trap 'rm -rf "$work"' EXIT
 fail=0

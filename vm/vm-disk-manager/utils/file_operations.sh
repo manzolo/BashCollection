@@ -1,32 +1,46 @@
 #!/bin/bash
 
-# Enhanced file lock check with proper logging
+# _image_users FILE: who has the image open, one "PID (program)" per line
+_image_users() {
+    lsof -w -- "$1" 2>/dev/null | tail -n +2 | awk '{print $2 " (" $1 ")"}' | sort -u
+}
+
+# check_file_lock FILE: 0 when nobody has the image open, so that it can be changed or attached.
+# Nobody is killed to get there: a qemu-nbd that is killed takes with it what its filesystem had
+# not written yet. What this run has on the image is let go of in order, if the user wants; what
+# belongs to others is named, and left.
 check_file_lock() {
-    local file=$1
-    
+    local file=$1 users
+
     log "Checking file lock for $file"
-    if lsof "$file" >/dev/null 2>&1; then
-        local processes=$(lsof "$file" 2>/dev/null | tail -n +2 | awk '{print $2 " (" $1 ")"}' | sort -u)
-        whiptail --title "File in Use" --yesno "The file is currently in use by the following processes:\n\n$processes\n\nDo you want to terminate these processes and continue?" 15 70
-        
-        if [ $? -eq 0 ]; then
-            lsof "$file" 2>/dev/null | tail -n +2 | awk '{print $2}' | sort -u | while read pid; do
-                kill "$pid" 2>/dev/null
-                sleep 1
-                kill -9 "$pid" 2>/dev/null
-            done
-            sleep 2
-            
-            if lsof "$file" >/dev/null 2>&1; then
-                log "Could not release file lock"
-                whiptail --msgbox "Could not release the file. Please try again later." 8 60
-            return 1
-            fi
-        else
+    users=$(_image_users "$file")
+    if [ -z "$users" ]; then
+        log "File lock check passed"
+        return 0
+    fi
+
+    # ours: the image attached by this run, with what is mounted from it
+    if [ -n "$NBD_DEVICE" ] && _nbd_serves "$NBD_DEVICE" "$file"; then
+        if ! whiptail --title "Image in use" --yesno "This run has the image attached on $NBD_DEVICE:\n\n${MOUNTED_PATHS[*]:-(nothing mounted)}\n\nUnmount and detach it, then go on?" 13 70; then
+            log "The image stays attached on $NBD_DEVICE"
             return 1
         fi
+        release_nbd_session || return 1
+        users=$(_image_users "$file")
     fi
-    
+
+    # ours: the machine started from it
+    if [ -n "$users" ] && [ -n "${QEMU_PID:-}" ] && grep -q "^$QEMU_PID " <<< "$users"; then
+        whiptail --title "Image in use" --msgbox "The machine started from this image is still running (PID $QEMU_PID).\n\nShut it down, or close its window, then try again." 11 70
+        return 1
+    fi
+
+    if [ -n "$users" ]; then
+        log "The image is in use by: $(tr '\n' ' ' <<< "$users")"
+        whiptail --title "Image in use" --msgbox "The image is currently in use by:\n\n$users\n\nNothing was touched. Close what is using it (another tool, a virtual machine, a mount), then try again." 15 70
+        return 1
+    fi
+
     log "File lock check passed"
     return 0
 }

@@ -128,7 +128,7 @@ test_vm_qemu() {
     log "Attempting to start QEMU with: $boot_description" >> "$LOG_FILE"
     log "Command: qemu-system-x86_64 ${qemu_args[*]}" >> "$LOG_FILE"
     
-    local error_log="/tmp/qemu-error-$$.log"
+    local error_log="$VMDM_RUN_DIR/qemu-error.log"
     
     # Handle different execution modes
     if [[ "${qemu_args[*]}" == *"-nographic"* ]]; then
@@ -198,11 +198,11 @@ test_vm_qemu() {
         esac
         
         if [[ "$choice" == "2" ]]; then
-            info_msg+="\n\nEFI Boot:\n- UEFI boot screen may take a moment\n- Serial log: /tmp/qemu-serial-$QEMU_PID.log"
+            info_msg+="\n\nEFI Boot:\n- UEFI boot screen may take a moment\n- Serial log, while this tool is open: $VMDM_RUN_DIR/qemu-serial.log"
         fi
         
         if [[ "$choice" == "5" ]]; then
-            info_msg+="\n\nDebug files:\n- Serial: /tmp/qemu-debug-$QEMU_PID.log\n- Trace: /tmp/qemu-trace-$QEMU_PID.log"
+            info_msg+="\n\nDebug files:\n(while this tool is open)\n- Serial: $VMDM_RUN_DIR/qemu-debug.log\n- Trace: $VMDM_RUN_DIR/qemu-trace.log"
         fi
         
         info_msg+="\n\nClose the QEMU window to terminate.\nIf network is not detected, check VirtIO or e1000 drivers in the guest OS."

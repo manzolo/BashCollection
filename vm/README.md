@@ -209,7 +209,7 @@ The script uses a modular design with helper modules in `vm-disk-manager/`:
 - NBD device management
 - LUKS/LVM cleanup
 - Backup prompts before destructive operations
-- Detailed logging to `/tmp/vm_image_manager_log_*.txt`
+- A log of each run, in a folder only root can enter; the last one stays in `/root/.local/share/vm-disk-manager/last.log`
 
 ---
 

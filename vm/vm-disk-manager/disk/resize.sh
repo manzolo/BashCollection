@@ -457,7 +457,7 @@ resize_ntfs_filesystem() {
             ntfsfix --clear-dirty "$target_dev" >/dev/null 2>&1
             echo 30
             echo "# Running chkdsk equivalent..."
-            ntfsfix --no-action "$target_dev" >/tmp/ntfs_check_$$.log 2>&1
+            ntfsfix --no-action "$target_dev" >"$VMDM_RUN_DIR/ntfs_check.log" 2>&1
             echo 60
             echo "# Resizing NTFS..."
             local ntfs_output final_output final_status
@@ -489,7 +489,7 @@ resize_ntfs_filesystem() {
 
         # Status of the work, not of the gauge
         local ntfs_result=${PIPESTATUS[0]}
-        rm -f /tmp/ntfs_check_$$.log
+        rm -f "$VMDM_RUN_DIR/ntfs_check.log"
         if [ "$ntfs_result" -eq 0 ]; then
             whiptail --msgbox "NTFS resized successfully!" 8 60
         else

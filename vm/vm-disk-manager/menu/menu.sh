@@ -7,6 +7,7 @@ handle_change_image() {
     new_file=$(select_file) || return 0
     [ -f "$new_file" ] || return 0
     [ "$new_file" != "$current_file" ] || return 0
+    settle_running_qemu || return 0
     log "Changing image to: $new_file"
     cleanup_all_state
     if [ -n "$NBD_DEVICE" ] || [ ${#MOUNTED_PATHS[@]} -gt 0 ]; then
@@ -42,16 +43,38 @@ handle_analyze_structure() {
     fi
 }
 
+# settle_running_qemu: before the image is left (exit, another image) with its machine still
+# running, the user says what becomes of it. Stopped here, it loses what it had not saved; left,
+# it goes on by itself and is no longer of this run. 1 when the user does not want to leave.
+settle_running_qemu() {
+    if [ -z "${QEMU_PID:-}" ] || ! kill -0 "$QEMU_PID" 2>/dev/null; then
+        QEMU_PID=""
+        return 0
+    fi
+    local answer
+    answer=$(whiptail --title "The machine is still running" --menu "The machine started from this image is still running (PID $QEMU_PID).\n\nStopping it here is pulling its plug: what the system inside has not saved is lost. Shut it down from inside first, if you can." 16 74 3 \
+        "Back"  "stay here: I shut it down myself" \
+        "Leave" "go on, and leave the machine running by itself" \
+        "Stop"  "stop it now" 3>&1 1>&2 2>&3) || return 1
+    case "$answer" in
+        Stop)
+            stop_qemu || { whiptail --msgbox "The QEMU process (PID: $QEMU_PID) could not be stopped." 8 60; return 1; }
+            ;;
+        Leave)
+            log "QEMU (PID: $QEMU_PID) left running by the user"
+            QEMU_PID=""
+            QEMU_LEFT=true    # its files in the folder of this run stay with it
+            ;;
+        *) return 1 ;;
+    esac
+}
+
 # New function to handle cleanup and state reset
 cleanup_all_state() {
     log "Performing full state cleanup"
     
-    # Terminate QEMU process if active
-    if [ -n "$QEMU_PID" ] && sudo kill -0 "$QEMU_PID" 2>/dev/null; then
-        whiptail --msgbox "Terminating active QEMU process (PID: $QEMU_PID)." 8 50
-        sudo kill "$QEMU_PID" 2>/dev/null || true
-        QEMU_PID=""
-    fi
+    # The machine of this run, if the user did not choose to leave it (settle_running_qemu)
+    stop_qemu || whiptail --msgbox "The QEMU process (PID: $QEMU_PID) could not be stopped." 8 60
 
     # What stands on the NBD device (mounts, volume groups, LUKS mappings), then the device. What
     # is still in use stays, and stays recorded.
@@ -142,7 +165,7 @@ main_menu() {
         )
         menu_box $((${#rows[@]} / 2)) "$(wc -l <<< "$text")"
         choice=$(whiptail --title "vm-disk-manager" ${last:+--default-item "$last"} \
-            --menu "$text" "${BOX[@]}" "${rows[@]}" 3>&1 1>&2 2>&3) || break
+            --menu "$text" "${BOX[@]}" "${rows[@]}" 3>&1 1>&2 2>&3) || choice="Exit"
         [ -z "$choice" ] || last=$choice
 
         case $choice in
@@ -158,7 +181,7 @@ main_menu() {
             "Start in QEMU")      test_vm_qemu "$current_file" ;;
             "Reset UEFI NVRAM")   handle_nvram_reset "$current_file" ;;
             "Other image")        handle_change_image; last="" ;;
-            "Exit")               break ;;
+            "Exit")               settle_running_qemu && break ;;
         esac
     done
 }

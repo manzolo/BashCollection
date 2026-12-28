@@ -5,6 +5,7 @@
 set -uo pipefail
 MODULES="${MODULES:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/vm/vm-disk-manager}"
 work=$(mktemp -d) || exit 1
+export VMDM_RUN_DIR="$work"    # the files of a run of the tool
 trap 'rm -rf "$work"' EXIT
 failed=0
 check() { if [ "$2" = "$3" ]; then echo "  ok   $1"; else echo "  FAIL $1: \"$2\", not \"$3\""; failed=1; fi; }

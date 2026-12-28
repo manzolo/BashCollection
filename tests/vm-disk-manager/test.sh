@@ -15,9 +15,9 @@ set -uo pipefail
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 CLEANUP_SH="${CLEANUP_SH:-$repo_dir/vm/vm-disk-manager/utils/cleanup.sh}"
 work=$(mktemp -d) || exit 1
+export VMDM_RUN_DIR="$work"    # the files of a run of the tool
 [ -d "$work" ] || exit 1
-foreign_nvram="/tmp/OVMF_VARS_999999991.fd"
-trap 'rm -rf "$work"; rm -f "$foreign_nvram" "/tmp/OVMF_VARS_$$.fd"' EXIT
+trap 'rm -rf "$work"' EXIT
 
 pass=0; fail=0
 check() {  # check "description" command...
@@ -113,10 +113,17 @@ check "our nbd0 still disconnected"              called "qemu-nbd --disconnect $
 # ---- 4. exit cleanup: temp NVRAM and kernel module --------------------
 echo "== cleanup (exit trap)"
 reset_world; WHIPTAIL_ANSWER=0
-touch "/tmp/OVMF_VARS_$$.fd" "$foreign_nvram"
-cleanup
-check "own temporary NVRAM removed"          test ! -e "/tmp/OVMF_VARS_$$.fd"
-check "foreign temporary NVRAM kept"         test -e "$foreign_nvram"
+VMDM_RUN_DIR="$work/vm-disk-manager.mine"; mkdir -p "$VMDM_RUN_DIR" "$work/vm-disk-manager.theirs" "$work/state"
+touch "$VMDM_RUN_DIR/OVMF_VARS.fd" "$work/vm-disk-manager.theirs/OVMF_VARS.fd"; echo "a line" > "$VMDM_RUN_DIR/log"
+LOG_FILE="$VMDM_RUN_DIR/log" STATE_DIR="$work/state" cleanup
+check "the files of this run are removed"    test ! -e "$work/vm-disk-manager.mine"
+check "those of another run are kept"        test -e "$work/vm-disk-manager.theirs/OVMF_VARS.fd"
+check "the log stays, as the last one"       grep -q "a line" "$work/state/last.log"
+mkdir -p "$VMDM_RUN_DIR"; QEMU_LEFT=true; cleanup; QEMU_LEFT=false
+check "with a machine left running, its files stay" test -d "$work/vm-disk-manager.mine"
+VMDM_RUN_DIR="$work/elsewhere"; mkdir -p "$VMDM_RUN_DIR"; cleanup
+check "a folder that is not of a run is never removed" test -d "$work/elsewhere"
+VMDM_RUN_DIR="$work"; LOG_FILE="$work/log"
 check "foreign nbd1 left alone on exit"      not_called "--disconnect $work/dev/nbd1"
 check "nbd module is not unloaded"           not_called "rmmod"
 check "our nbd0 disconnected on exit"        called "qemu-nbd --disconnect $work/dev/nbd0"

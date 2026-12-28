@@ -314,7 +314,7 @@ mount_with_nbd() {
         # Try mounting with detected filesystem type and user options
         if [ -n "$detected_fs" ] && [ -n "$uid_gid_opts" ]; then
             if mount -t "$detected_fs" -o "$safe_opts,$uid_gid_opts" "$device_to_mount" "$mount_point" 2>>"$LOG_FILE"; then
-                echo "mount_success=true" > "/tmp/mount_result_$$"
+                echo "mount_success=true" > "$VMDM_RUN_DIR/mount_result"
                 log "Mounted successfully with filesystem type: $detected_fs and user options"
             else
                 log "Mount failed with detected filesystem type and user options"
@@ -322,11 +322,11 @@ mount_with_nbd() {
         fi
         
         # Try without user options if that failed
-        if [ ! -f "/tmp/mount_result_$$" ] && [ -n "$detected_fs" ]; then
+        if [ ! -f "$VMDM_RUN_DIR/mount_result" ] && [ -n "$detected_fs" ]; then
             echo 70
             echo "# Retrying without user options..."
             if mount -t "$detected_fs" -o "$safe_opts" "$device_to_mount" "$mount_point" 2>>"$LOG_FILE"; then
-                echo "mount_success=true" > "/tmp/mount_result_$$"
+                echo "mount_success=true" > "$VMDM_RUN_DIR/mount_result"
                 log "Mounted successfully with filesystem type: $detected_fs"
             else
                 log "Mount failed with detected filesystem type: $detected_fs"
@@ -334,12 +334,12 @@ mount_with_nbd() {
         fi
         
         # Try auto-detection without specifying filesystem type
-        if [ ! -f "/tmp/mount_result_$$" ]; then
+        if [ ! -f "$VMDM_RUN_DIR/mount_result" ]; then
             echo 80
             echo "# Retrying with auto-detection..."
             if [ -n "$uid_gid_opts" ]; then
                 if mount -o "$safe_opts,$uid_gid_opts" "$device_to_mount" "$mount_point" 2>>"$LOG_FILE"; then
-                    echo "mount_success=true" > "/tmp/mount_result_$$"
+                    echo "mount_success=true" > "$VMDM_RUN_DIR/mount_result"
                     log "Mounted successfully with auto-detection and user options"
                 else
                     log "Mount failed with auto-detection and user options"
@@ -348,20 +348,20 @@ mount_with_nbd() {
         fi
         
         # Final attempt: basic mount with no options
-        if [ ! -f "/tmp/mount_result_$$" ]; then
+        if [ ! -f "$VMDM_RUN_DIR/mount_result" ]; then
             echo 90
             echo "# Final attempt with basic mount..."
             if mount -o "$safe_opts" "$device_to_mount" "$mount_point" 2>>"$LOG_FILE"; then
-                echo "mount_success=true" > "/tmp/mount_result_$$"
+                echo "mount_success=true" > "$VMDM_RUN_DIR/mount_result"
                 log "Mounted successfully with basic mount"
             else
                 log "All mount attempts failed"
-                echo "mount_success=false" > "/tmp/mount_result_$$"
+                echo "mount_success=false" > "$VMDM_RUN_DIR/mount_result"
             fi
         fi
         
         # Check final result
-        if [ -f "/tmp/mount_result_$$" ] && grep -q "mount_success=true" "/tmp/mount_result_$$"; then
+        if [ -f "$VMDM_RUN_DIR/mount_result" ] && grep -q "mount_success=true" "$VMDM_RUN_DIR/mount_result"; then
             echo 100
             echo "# Mounted successfully!"
             sleep 1
@@ -373,12 +373,12 @@ mount_with_nbd() {
     ) | whiptail --gauge "Mounting partition" 8 50 0
     
     # Check the actual mount result
-    if [ -f "/tmp/mount_result_$$" ] && grep -q "mount_success=true" "/tmp/mount_result_$$"; then
+    if [ -f "$VMDM_RUN_DIR/mount_result" ] && grep -q "mount_success=true" "$VMDM_RUN_DIR/mount_result"; then
         mount_success=true
-        rm -f "/tmp/mount_result_$$"
+        rm -f "$VMDM_RUN_DIR/mount_result"
     else
         mount_success=false
-        rm -f "/tmp/mount_result_$$"
+        rm -f "$VMDM_RUN_DIR/mount_result"
     fi
     
     # Verify the mount actually worked by checking if mount point contains the device

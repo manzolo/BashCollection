@@ -22,6 +22,7 @@ for tool in sgdisk parted; do
     command -v "$tool" >/dev/null || { echo "missing $tool (apt install gdisk parted)"; exit 2; }
 done
 work=$(mktemp -d) || exit 1
+export VMDM_RUN_DIR="$work"    # the files of a run of the tool
 [ -d "$work" ] || exit 1
 trap 'rm -rf "$work"' EXIT
 

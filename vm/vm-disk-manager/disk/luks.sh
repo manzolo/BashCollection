@@ -47,22 +47,20 @@ open_luks() {
             fi
         fi
         
-        local temp_pass_file=$(mktemp)
-        chmod 600 "$temp_pass_file"
-        echo -n "$password" > "$temp_pass_file"
-        unset password
-        
+        # The password goes to cryptsetup through a pipe, written by the shell itself: it is never
+        # a file (an unlock that is interrupted would leave it on the disk) nor an argument
         local luks_error=""
-        if timeout 30 cryptsetup luksOpen "$luks_part" "$mapper_name" --key-file "$temp_pass_file" 2>"$temp_pass_file.err"; then
-            rm -f "$temp_pass_file" "$temp_pass_file.err" 2>/dev/null
+        luks_error=$(printf '%s' "$password" | timeout 30 cryptsetup luksOpen "$luks_part" "$mapper_name" --key-file - 2>&1 >/dev/null)
+        local luks_status=$?
+        unset password
+        if [ $luks_status -eq 0 ]; then
             LUKS_MAPPED+=("$mapper_name")
             log "LUKS partition successfully opened: /dev/mapper/$mapper_name"
             echo "/dev/mapper/$mapper_name"
             return 0
         else
-            luks_error=$(cat "$temp_pass_file.err" 2>/dev/null || echo "Unknown error")
-            log "LUKS unlock attempt $attempt failed: $luks_error"
-            rm -f "$temp_pass_file" "$temp_pass_file.err" 2>/dev/null
+            [ $luks_status -ne 124 ] || luks_error="timeout"
+            log "LUKS unlock attempt $attempt failed: ${luks_error:-Unknown error}"
             
             if [[ $attempt -lt $max_attempts ]]; then
                 local retry_msg="Failed to unlock LUKS partition.\n\n"
@@ -113,8 +111,9 @@ activate_own_volume_groups() {
     while read -r vg; do
         [ -n "$vg" ] || continue
         log "Activating volume group of the image: $vg"
-        vgchange -ay "$vg" &>>"$LOG_FILE" || return 1
+        # recorded before: one activated only in part (a volume failed) is still ours to close
         [[ " ${OWN_VGS[*]} " == *" $vg "* ]] || OWN_VGS+=("$vg")
+        vgchange -ay "$vg" &>>"$LOG_FILE" || return 1
     done < <(own_volume_groups "$NBD_DEVICE")
 }
 

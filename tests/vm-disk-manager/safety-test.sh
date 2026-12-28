@@ -5,6 +5,7 @@
 set -uo pipefail
 MODULES="${MODULES:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/vm/vm-disk-manager}"
 work=$(mktemp -d) || exit 1
+export VMDM_RUN_DIR="$work"    # the files of a run of the tool
 trap 'rm -rf "$work"' EXIT
 failed=0
 check() { if [ "$2" = "$3" ]; then echo "  ok   $1"; else echo "  FAIL $1: \"$2\", not \"$3\""; failed=1; fi; }
@@ -111,6 +112,69 @@ e2fsck() { case " $* " in *" -n "*) return 4 ;; *) return 0 ;; esac; }; resize2f
 rm -f "$work/said"; resize_ext_filesystem /dev/none; check "is an error" $? 1
 check "that says to repair it first" "$(said 'found errors.*e2fsck -f')" yes
 check "and is not called a success" "$(said 'resized successfully')" no
+
+echo "an image somebody has open"
+for f in "$MODULES"/utils/*.sh; do source "$f"; done    # the real check_file_lock again
+NBD_DEVICE=""; MOUNTED_PATHS=(); QEMU_PID=""; killed=""
+kill() { case "$1" in -0) [ "$2" = "${alive:-}" ] ;; *) killed+="$* " ;; esac; }
+lsof() { printf 'COMMAND PID USER\n%s' "$open_by"; }
+open_by=""; rm -f "$work/said"; check_file_lock "$work/disk.img"; check "nobody: free, and nothing is asked" "$? $(said .)" "0 no"
+open_by=$'qemu-nbd 4242 root\nvirt-manager 77 andrea\n'; rm -f "$work/said"
+check_file_lock "$work/disk.img"; check "somebody else: not free" $? 1
+check "they are named" "$(said '4242 (qemu-nbd)') $(said '77 (virt-manager)')" "yes yes"
+check "no offer to terminate them" "$(said 'terminate')" no
+check "and nobody is killed" "[$killed]" "[]"
+NBD_DEVICE=/dev/nbd5; MOUNTED_PATHS=(/mnt/mine); _nbd_serves() { return 0; }; released=""
+release_nbd_session() { released=yes; open_by=""; NBD_DEVICE=""; }
+ANSWERS=(["Image in use"]="-"); rm -f "$work/said"; check_file_lock "$work/disk.img"
+check "attached by this run, answer no: it stays as it is" "$? [$released] [$killed]" "1 [] []"
+check "the question names what is mounted" "$(said 'attached on /dev/nbd5.*/mnt/mine')" yes
+ANSWERS=(); check_file_lock "$work/disk.img"
+check "answer yes: let go of in order, never killed" "$? [$released] [$killed]" "0 [yes] []"
+NBD_DEVICE=""; MOUNTED_PATHS=(); QEMU_PID=900; open_by=$'qemu-system 900 root\n'; rm -f "$work/said"
+check_file_lock "$work/disk.img"; check "the machine of this run: not free, and not killed" "$? [$killed]" "1 []"
+check "it says to shut it down" "$(said 'machine started from this image is still running')" yes
+unset -f lsof _nbd_serves release_nbd_session; for f in "$MODULES"/utils/*.sh; do source "$f"; done
+
+echo "a machine still running when the image is left"
+QEMU_PID=900; alive=900; QEMU_LEFT=false; killed=""
+ANSWERS=(["The machine is still running"]="-"); settle_running_qemu; check "Esc: stay, the machine goes on" "$? $QEMU_PID [$killed]" "1 900 []"
+ANSWERS=(["The machine is still running"]="Back"); settle_running_qemu; check "Back: the same" "$? $QEMU_PID [$killed]" "1 900 []"
+ANSWERS=(["The machine is still running"]="Leave"); settle_running_qemu
+check "Leave: go on, it is not killed and no longer of this run" "$? [$QEMU_PID] [$killed] $QEMU_LEFT" "0 [] [] true"
+QEMU_PID=900; alive=900; QEMU_LEFT=false; kill() { case "$1" in -0) [ "$2" = "${alive:-}" ] ;; *) killed+="$* "; alive="" ;; esac; }
+ANSWERS=(["The machine is still running"]="Stop"); settle_running_qemu
+check "Stop: stopped, seen gone, then forgotten" "$? [$QEMU_PID] [$killed]" "0 [] [900 ]"
+QEMU_PID=900; alive=900; killed=""; kill() { case "$1" in -0) [ "$2" = "${alive:-}" ] ;; *) killed+="$* " ;; esac; }    # one that does not die
+stop_qemu; check "one that does not stop is not forgotten" "$? $QEMU_PID [$killed]" "1 900 [900 -9 900 ]"
+QEMU_PID=901; alive=""; rm -f "$work/said"; settle_running_qemu; check "one that has already ended: nothing is asked" "$? [$QEMU_PID] $(said .)" "0 [] no"
+unset -f kill; QEMU_PID=""
+
+echo "the password of an encrypted partition"
+cryptsetup() {
+    case "$1" in
+        isLuks) return 0 ;; luksDump) echo "Version: 2" ;;
+        luksOpen) cat > "$work/key"; echo "$*" > "$work/key-args"; return "${open_status:-0}" ;;
+    esac
+}
+timeout() { shift; "$@"; }; mktemp() { echo "mktemp $*" >> "$work/mktemp-calls"; command mktemp "$@"; }
+ANSWERS=(["LUKS Password - Attempt 1/3"]='s3cr3t with spaces'); LUKS_MAPPED=(); : > "$work/mktemp-calls"; before=$(ls -A "$work" | sort)
+out=$(open_luks /dev/nbd9p1); check "opened: the mapping" "$? ${out##*/}" "0 luks_nbd9p1_$$"
+check "the password reaches cryptsetup whole, through a pipe" "$(cat "$work/key")" 's3cr3t with spaces'
+check "it is not among its arguments" "$(grep -c 's3cr3t' "$work/key-args") $(grep -c -- '--key-file -$' "$work/key-args")" "0 1"
+check "no temporary file is made for it" "$(wc -l < "$work/mktemp-calls")" 0
+check "and none is left behind" "$(grep -rl 's3cr3t' "$work" /tmp/vm-disk-manager.* 2>/dev/null | grep -vc "^$work/key$")" 0
+unset -f cryptsetup timeout mktemp
+
+echo "the volume groups of an image"
+OWN_VGS=(); pvscan() { :; }; own_volume_groups() { echo vgimage; }; vgchange() { return 5; }    # some volumes on, one failed
+activate_own_volume_groups; check "one activated only in part is an error" $? 1
+check "and is still ours to close" "${OWN_VGS[*]}" vgimage
+vgchange() { return 0; }; activate_own_volume_groups; check "one activated whole is recorded once" "$? ${OWN_VGS[*]}" "0 vgimage"
+unset -f pvscan own_volume_groups vgchange
+
+echo "the files of a run"
+check "no module writes under a name of /tmp that can be guessed" "$(grep -rnE --include='*.sh' '/tmp/[A-Za-z_.-]*\$\$|"/tmp/[a-z]' "$MODULES" | grep -vc '^\S*:[0-9]*:\s*#')" 0
 
 echo "what is in an image is not a program or a device of this computer"
 check "every mount of a partition of an image is nosuid,nodev" "$(grep -rhE --include='*.sh' '\bmount (-t [^ ]+ )?(-o [^ ]+ )?"\$(device_to_mount|target_dev|part|part_dev)"' "$MODULES" | grep -vc 'nosuid,nodev\|safe_opts')" 0

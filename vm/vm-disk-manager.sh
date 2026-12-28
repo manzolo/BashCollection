@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: vm-disk-manager
-# PKG_VERSION: 4.4.0
+# PKG_VERSION: 4.5.0
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -96,7 +96,14 @@ QEMU_PID=""
 INSTALLED_PACKAGES=()
 # shellcheck disable=SC2034  # set by the sourced modules
 CLEANUP_DONE=false
-LOG_FILE="/tmp/vm_image_manager_log_$$.txt"
+# The files of this run (log, what QEMU writes, results of the steps), in a folder of its own
+# that only root can enter: a name in /tmp that anybody can guess is a place where anybody can
+# put a link, and root then writes where the link goes. The cleanup removes it, and keeps the log
+# as last.log beside the last images used.
+VMDM_RUN_DIR=$(mktemp -d "${TMPDIR:-/tmp}/vm-disk-manager.XXXXXXXX") || { echo "vm-disk-manager: cannot make a temporary folder" >&2; exit 1; }
+# shellcheck disable=SC2034  # read by the sourced modules
+QEMU_LEFT=false
+LOG_FILE="$VMDM_RUN_DIR/log"
 # The last images used and the folder of the last one. In the home of root, whatever HOME sudo
 # has kept: not in /tmp nor in a folder of a user, where others could write what root then reads
 # (or put a link where root then writes)

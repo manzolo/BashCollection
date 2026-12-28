@@ -11,6 +11,7 @@ set -u
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 RESIZE_SH="${RESIZE_SH:-$repo_dir/vm/vm-disk-manager/disk/resize.sh}"
 work=$(mktemp -d) || exit 1
+export VMDM_RUN_DIR="$work"    # the files of a run of the tool
 [ -d "$work" ] || exit 1
 trap 'rm -rf "$work"' EXIT
 fail=0

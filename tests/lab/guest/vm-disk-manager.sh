@@ -18,7 +18,7 @@ STATE=$HOME/.local/share/vm-disk-manager; MAIN="Other image"
 start() { rm -f "$STATE/recent" "$STATE/last-dir"; ui vdm "cd ${2:-/work}; ${3:-}bash $TOOL ${1:-}"; }
 # open IMAGE: the tool, up to its main menu, as "sudo" by the user lab would start it
 open() { start "" /work "SUDO_USER=lab SUDO_UID=$(id -u lab) SUDO_GID=$(id -g lab) "; see "Choose a disk image" 20 && pick "$1 "; see "$MAIN" 20; }
-leave() { see "$MAIN" 40 && pick "Exit"; is "$1: the tool ends well" "$(ended 40)" 0; is "$1: nothing stays attached or mounted" "$(busy)" ""; }
+leave() { see "$MAIN" 40 && pick "Exit"; is "$1: the tool ends well" "$(ended 40)" 0; is "$1: nothing stays attached or mounted" "$(busy)" ""; is "$1: no file of the run is left in /tmp, and its log is kept" "$(ls -d /tmp/vm-disk-manager.* /tmp/tmp.* /tmp/mount_result_* 2>/dev/null) $([ -s "$STATE/last.log" ] && echo log)" " log"; }
 busy() { ls /sys/block/nbd[1-9]*/pid 2>/dev/null; mount | grep -E 'nbd_mount|vm_mount|guestmount'; [ -n "${FOREIGN:-}" ] || { ls /sys/block/nbd0/pid 2>/dev/null; dmsetup ls 2>/dev/null | grep -v '^No devices'; }; }
 attach() { qemu-nbd ${3:-} -f "$2" -c /dev/nbd8 "$1"; sleep 1; settle /dev/nbd8; }
 detach() { qemu-nbd -d /dev/nbd8 >/dev/null; sleep 1; }
@@ -71,7 +71,12 @@ open deb.qcow2; pick "Mount (NBD)" && see "Select the partition" 40 && pick "p1 
 m=$(findmnt -rno TARGET | grep nbd_mount); [ -f "$m/etc/debian_version" ]; result "the system is mounted" $?
 is "its root still belongs to root" "$(stat -c '%u:%g %a' "$m")" "0:0 755"
 findmnt -no OPTIONS "$m" | grep -q 'nosuid' && findmnt -no OPTIONS "$m" | grep -q 'nodev'; result "its setuid programs and device files do not count on this computer" $? "$(findmnt -no OPTIONS "$m")"
-pick "Just mount" && see "mounted at" && keys Enter; see "$MAIN" && pick "Active mounts" && see "Currently active" && see "nbd_mount"; result "it is in the list of the mounts" $?; keys Enter; leave mount
+pick "Just mount" && see "mounted at" && keys Enter; see "$MAIN" && pick "Active mounts" && see "Currently active" && see "nbd_mount"; result "it is in the list of the mounts" $?; keys Enter
+# to resize it the image must be free: this run has it mounted, and says so; nothing is pulled away
+pid=$(cat /sys/block/nbd0/pid); see "$MAIN" && pick "Resize" && see "Select the new size" && pick "Enter custom" && see "Enter the size" && line 4G; see "irreversible" && yes
+see "This run has the image attached"; result "mounted by this run: it asks before letting go of it" $?; no; sleep 2
+mountpoint -q "$m" && [ "$(cat /sys/block/nbd0/pid 2>/dev/null)" = "$pid" ]; result "saying no leaves it mounted and attached" $?
+is "and the image as large as it was" "$(qemu-img info -U --output=json deb.qcow2 | jq '."virtual-size"')" "$(qemu-img info --output=json /var/tmp/debian.qcow2 | jq '."virtual-size"')"; leave mount
 open deb.qcow2; pick "Mount (NBD)" && see "Select the partition" 40 && pick "p1 -" && see "like to do" 40 && pick "Chroot into" && see "isolated chroot" && keys Enter
 see "Entering isolated" 20; sleep 1; line 'echo "in: $(. /etc/os-release; echo $ID $VERSION_ID)"'; see "in: debian 13"; result "a shell inside the image" $?
 line 'echo "op""ts: $(grep -c " / / [a-z,]*nosuid" /proc/self/mountinfo)"'; sleep 1; screen | grep -q '^opts: 0'; result "where they count again: it is its own system" $? "$(screen | grep '^opts: ')"; line exit; see "cleaned up" 40 && keys Enter; leave chroot
@@ -131,8 +136,8 @@ for ((n = 0; n < 5; n++)); do screen | grep -q "$MAIN" && break; keys Enter; sle
 h=$(sha256sum sub/fat.qcow2); see "$MAIN" && pick "Partitions" && see "PARTITIONS" 40; screen > "$SCREENS/analysis.txt"; grep -q "Partition table .*GPT\|Partition table .*MBR" "$SCREENS/analysis.txt" && grep -qE '^ *. *1 +[0-9.]+ [KMG]iB .*ext4' "$SCREENS/analysis.txt" && grep -qE -- '- +[0-9.]+ MiB +\(free space\)' "$SCREENS/analysis.txt"; result "the analysis: a table with the partition and its filesystem" $? "$(grep -v '^ *$' "$SCREENS/analysis.txt" | tr -s ' ' | head -12 | tr '\n' '|')"; keys Enter; see "$MAIN" && pick "Details"; see "Virtual size" 20; screen > "$SCREENS/details.txt"; grep -q "Format .*qcow2" "$SCREENS/details.txt" && grep -q "Folder .*/work/sub" "$SCREENS/details.txt"; result "the details: file, image and disk on one page" $?; keys Enter
 is "looking at it does not change it" "$(sha256sum sub/fat.qcow2)" "$h"; leave small
 qemu-nbd -f qcow2 -c /dev/nbd0 "$PWD/sub/fat.qcow2"; sleep 1; pid=$(cat /sys/block/nbd0/pid); FOREIGN=1
-start "" /work/sub; see "Choose a disk image" 20 && pick "fat.qcow2 "; see "$MAIN" && pick "Mount (NBD)"; see "currently in use" 20; result "an image in use: it asks" $?; no; sleep 2
-[ "$(cat /sys/block/nbd0/pid 2>/dev/null)" = "$pid" ]; result "saying no leaves who uses it alone" $?
+start "" /work/sub; see "Choose a disk image" 20 && pick "fat.qcow2 "; see "$MAIN" && pick "Mount (NBD)"; see "currently in use" 20; result "an image in use by somebody else: it is said, with who" $? ; screen | grep -q "qemu-nbd"; result "who is named" $?; keys Enter; sleep 2
+[ "$(cat /sys/block/nbd0/pid 2>/dev/null)" = "$pid" ]; result "and is left alone" $?
 for ((n = 0; n < 5; n++)); do screen | grep -q "$MAIN" && break; keys Enter; sleep 1; done; leave in-use; qemu-nbd -d /dev/nbd0 >/dev/null
 fi
 if want choose; then

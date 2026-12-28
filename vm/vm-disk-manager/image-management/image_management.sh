@@ -8,7 +8,7 @@ detect_windows_image() {
         if [ -b "$part" ]; then
             local fs_type=$(blkid -o value -s TYPE "$part" 2>/dev/null)
             if [ "$fs_type" = "ntfs" ]; then
-                local temp_mount="/tmp/win_check_$$"
+                local temp_mount="$VMDM_RUN_DIR/win_check"
                 mkdir -p "$temp_mount"
                 if mount -o ro,nosuid,nodev "$part" "$temp_mount" 2>/dev/null; then
                     if [ -f "$temp_mount/Windows/System32/config/SYSTEM" ] || [ -f "$temp_mount/bootmgr" ]; then

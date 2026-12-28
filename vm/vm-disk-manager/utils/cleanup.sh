@@ -109,17 +109,34 @@ _nbd_serves() {
     [ -n "$pid" ] && tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null | grep -qxF -- "$2"
 }
 
+# stop_qemu: the machine this run started is stopped, and it is seen to be gone before it is
+# forgotten. Stopping it is pulling its plug. 1 if it is still there.
+stop_qemu() {
+    local n
+    [ -n "${QEMU_PID:-}" ] || return 0
+    if kill -0 "$QEMU_PID" 2>/dev/null; then
+        log "Stopping QEMU (PID: $QEMU_PID)"
+        kill "$QEMU_PID" 2>/dev/null
+        for ((n = 0; n < 10; n++)); do kill -0 "$QEMU_PID" 2>/dev/null || break; sleep 0.5; done
+        if kill -0 "$QEMU_PID" 2>/dev/null; then
+            kill -9 "$QEMU_PID" 2>/dev/null
+            for ((n = 0; n < 10; n++)); do kill -0 "$QEMU_PID" 2>/dev/null || break; sleep 0.5; done
+        fi
+        if kill -0 "$QEMU_PID" 2>/dev/null; then
+            log "QEMU (PID: $QEMU_PID) is still running"
+            return 1
+        fi
+    fi
+    QEMU_PID=""
+}
+
 # Comprehensive cleanup function
 cleanup() {
     log "Starting cleanup"
     
-    # Terminate QEMU if active
-    if [ -n "$QEMU_PID" ] && kill -0 "$QEMU_PID" 2>/dev/null; then
-        log "Terminating QEMU (PID: $QEMU_PID)"
-        kill "$QEMU_PID" 2>/dev/null
-        sleep 2
-        kill -9 "$QEMU_PID" 2>/dev/null
-    fi
+    # The machine of this run, if it is still there: one the user chose to leave running is no
+    # longer recorded (see settle_running_qemu)
+    stop_qemu
     
     # Interrupted while it was connecting: the device is ours if our image is on it
     if [ -z "$NBD_DEVICE" ] && [ -n "${NBD_PENDING:-}" ] && _nbd_serves "$NBD_PENDING" "$NBD_PENDING_FILE"; then
@@ -133,18 +150,20 @@ cleanup() {
     cleanup_nbd_devices
     release_own_mounts || log "Left mounted, still in use: ${MOUNTED_PATHS[*]}"
 
-    # Remove only the temporary NVRAM file this process created
-    # (qemu_utils.sh: /tmp/OVMF_VARS_$$.fd). A glob here used to delete the
-    # NVRAM of other running instances.
-    local own_nvram="${VMDM_TMP_DIR:-/tmp}/OVMF_VARS_$$.fd"
-    if [ -f "$own_nvram" ]; then
-        rm -f "$own_nvram" 2>/dev/null && log "Removed temporary NVRAM: $own_nvram"
+    # The folder of the files of this run, and only that: a glob on /tmp used to delete the
+    # NVRAM of other running instances. The log stays, as the last one. A machine left running
+    # still writes its files there: then the folder stays too.
+    log "Cleanup completed"
+    if [ -n "${STATE_DIR:-}" ] && [ -f "$LOG_FILE" ]; then
+        cp -f -- "$LOG_FILE" "$STATE_DIR/last.log" 2>/dev/null
+    fi
+    if [ "${QEMU_LEFT:-false}" != true ] && [ -d "${VMDM_RUN_DIR:-}" ] && [[ "$VMDM_RUN_DIR" == */vm-disk-manager.* ]]; then
+        rm -rf -- "$VMDM_RUN_DIR"
     fi
 
     # The nbd kernel module is left loaded on purpose: unloading it here could
     # break another tool that has just loaded it and not connected yet.
 
-    log "Cleanup completed"
     CLEANUP_DONE=true
 }
 

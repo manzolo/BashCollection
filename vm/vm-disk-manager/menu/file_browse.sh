@@ -150,7 +150,7 @@ browse_images() {
             @goto)
                 ROWS=(); TARGET_OF=()
                 menu_row "Type a path..." "of an image or of a folder" "@type"
-                for entry in "$LIBVIRT_IMAGES" "$(getent passwd "${SUDO_USER:-$USER}" 2>/dev/null | cut -d: -f6)" "$PWD" /media /mnt /; do
+                for entry in "$LIBVIRT_IMAGES" "$(getent passwd "${SUDO_USER:-${USER:-root}}" 2>/dev/null | cut -d: -f6)" "$PWD" /media /mnt /; do
                     [ -d "$entry" ] && [ "$entry" != "$dir" ] && [ -z "${TARGET_OF[$entry]+x}" ] && menu_row "$entry" "" "$entry"
                 done
                 menu_row "Hidden..." "folders and files that begin with a dot: $($hidden && echo shown || echo not shown)" "@hidden"

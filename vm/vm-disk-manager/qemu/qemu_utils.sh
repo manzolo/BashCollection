@@ -226,7 +226,7 @@ configure_mbr_boot() {
                "${GRAPHICS_ARGS[@]}"
                -boot "order=c,menu=on"
                -monitor "vc"
-               -serial "file:/tmp/qemu-serial-$$.log"
+               -serial "file:$VMDM_RUN_DIR/qemu-serial.log"
                -usb -device "usb-tablet"
                "${net_args[@]}")
     
@@ -279,7 +279,7 @@ configure_uefi_boot() {
                "${GRAPHICS_ARGS[@]}"
                -boot "order=c,menu=on"
                -monitor "vc"
-               -serial "file:/tmp/qemu-serial-$$.log"
+               -serial "file:$VMDM_RUN_DIR/qemu-serial.log"
                -usb -device "usb-tablet"
                "${net_args[@]}")
 
@@ -293,7 +293,7 @@ configure_uefi_boot() {
             log "Using persistent NVRAM: $persistent_nvram" >> "$LOG_FILE"
         else
             # Fallback to temporary NVRAM if persistent fails
-            local temp_vars="/tmp/OVMF_VARS_$$.fd"
+            local temp_vars="$VMDM_RUN_DIR/OVMF_VARS.fd"
             cp "$ovmf_vars" "$temp_vars"
             qemu_args+=(-drive "if=pflash,format=raw,readonly=on,file=$ovmf_code"
                        -drive "if=pflash,format=raw,file=$temp_vars")
@@ -365,9 +365,9 @@ configure_debug_boot() {
                -smp "2"
                "${GRAPHICS_ARGS[@]}"
                -monitor "vc"
-               -serial "file:/tmp/qemu-debug-$$.log"
+               -serial "file:$VMDM_RUN_DIR/qemu-debug.log"
                -d "guest_errors,unimp,trace:virtio*"
-               -D "/tmp/qemu-trace-$$.log"
+               -D "$VMDM_RUN_DIR/qemu-trace.log"
                -no-reboot
                "${net_args[@]}")
     
