@@ -126,7 +126,9 @@ Without menus:
   partition: one partition into the free space of a disk (the one BYTE is in, or the first with
   room), as a new partition of the same kind, of the same size or larger ("max": all that space).
   A smaller size can be told, or be all the space there is: an ext2/3/4 or an NTFS is then made
-  smaller on the copy, never below what it holds, and a swap area is made again. Other kinds are not.
+  smaller on the copy, never below what it holds, and a swap area is made again. A FAT, an exFAT
+  or an XFS with data only is made NEW in the smaller partition, and its files are copied into it
+  and compared. Other kinds are not.
   The copy gets identifiers of its own, unless --keep-ids. Nothing else on the disk is touched.
   partition-to-image: the image of a small disk with a table and that partition alone, with its
   kind, name and identifiers; only what is in use is read. The partition must not be mounted.

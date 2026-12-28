@@ -724,7 +724,7 @@ is "nothing is left behind" "$(ls /tmp | grep -c clone_)" 0
 blank "$OUT" "$TWO"
 fi
 
-if want fit || want fitboot || want small; then
+if want fit || want fitboot || want small || want files; then
 T=$'\t'
 batch() { st=0; out=$(env -u TERM bash "$TOOL" "$@" < /dev/null 2>&1) || st=$?; }
 status() { is "$1" "$st" "$2"; [ "$st" = "$2" ] || tr '\r' '\n' <<< "$out" | grep -v '^ *$' | tail -n 14 | cut -c1-220 | sed 's/^/       | /'; }
@@ -960,15 +960,16 @@ is "the plan with no place told: the first space it fits in" "$(plan_of --source
 is "an XFS of 400 MiB into the hole of 800: as it is" "$(plan_of --source "$(part "$OUT" 4)" --target "$NVA" --at "$hole" | cut -f1-2)" "plan${T}as-it-is"
 sgdisk -n3:18432:+700M "$NVA" >/dev/null 2>&1; settle "$NVA"; left=$((hole + 750 * M))    # the hole is of 100 MiB now
 said=$(plan_of --source "$(part "$OUT" 4)" --target "$NVA" --at "$left"); is "an XFS into a smaller space: no, in one line" "$(cut -f1-2 <<< "$said") $(wc -l <<< "$said")" "plan${T}no 1"
-grep -q "xfs filesystem is not made smaller" <<< "$said"; result "an XFS: the reason" $? "$said"
+grep -q "it needs .* at least" <<< "$said"; result "an XFS: the reason, with what it needs" $? "$said"
 said=$(plan_of --source "$(part "$OUT" 5)" --target "$NVA" --at "$left"); grep -q "is encrypted" <<< "$said"; result "a LUKS partition: the reason" $? "$said"
-said=$(plan_of --source "$(part "$OUT" 6)" --target "$NVA" --at "$left"); grep -q "vfat filesystem is not made smaller" <<< "$said"; result "a FAT: the reason" $? "$said"
+is "a FAT with little in it into 100 MiB: made new, its files copied" "$(plan_of --source "$(part "$OUT" 6)" --target "$NVA" --at "$left" | cut -f1-2)" "plan${T}remake"
 said=$(plan_of --source "$(part "$OUT" 1)" --target "$NVA" --at "$left"); grep -q "it needs .* at least" <<< "$said" && grep -q "are in use" <<< "$said"; result "an ext4 into less than it can be: the reason, with the numbers" $? "$said"
 is "a swap area of 200 MiB into 100: made again, smaller" "$(plan_of --source "$(part "$OUT" 3)" --target "$NVA" --at "$left" | cut -f1-2)" "plan${T}shrink"
 is "the plan wrote nothing" "$(hash "$OUT")" "$before"
 target
 
 # an ext4, all the hole
+whole=$(grep -c 'whole first part is copied' /var/log/clone_script.log)
 paste --source "$(part "$OUT" 1)" --target "$NVA" --at "$hole" --size max; status "an ext4 into the hole: a question waits" 3
 said confirm "made SMALLER" && said confirm "is only read"; result "it says that the copy is made smaller, and that the source is only read" $? "$(grep '^@@' <<< "$out" | cut -c1-400)"
 is "nothing was written yet" "$(table "$NVA")" "$tab"
@@ -976,6 +977,7 @@ paste --source "$(part "$OUT" 1)" --target "$NVA" --at "$hole" --size max --appr
 is "ext4: where it was asked, as large as it was asked" "$(begins "$c") $(size_of "$c")" "$hole $((800 * M))"
 is "ext4: kind and name of the partition" "$(kind_of "$c")" "$(kind_of "$(part "$OUT" 1)")"
 is "ext4: every file" "$(contents_of "$c")" "$home"
+[ "$(grep -c 'whole first part is copied' /var/log/clone_script.log)" = "$whole" ] && tail -n 40 /var/log/clone_script.log | grep -q 'Copying [0-9.]*MB of the first 839MB'; result "ext4: only what is in use was copied, not the whole first part" $? "$(grep 'Copying\|not trusted' /var/log/clone_script.log | tail -n 2)"
 ext_fills "$c"; result "ext4: a sound filesystem, as large as its partition" $?
 is "ext4: its label" "$(blkid -p -o value -s LABEL "$c")" home
 [ -n "$(uuid_of "$c")" ] && [ "$(uuid_of "$c")" != "$(uuid_of "$(part "$OUT" 1)")" ]; result "ext4: an identifier of its own" $?
@@ -997,6 +999,7 @@ paste --source "$(part "$OUT" 2)" --target "$NVA" --at "$hole" --size $((700 * M
 paste --source "$(part "$OUT" 2)" --target "$NVA" --at "$hole" --size $((700 * M + 524288)) --keep-ids --yes; status "an NTFS into the hole, 700 MiB and a half: status 0" 0; settle "$NVA"; c=$(part "$NVA" 3)
 is "ntfs: where it was asked, as large as it was asked" "$(begins "$c") $(size_of "$c")" "$hole $((700 * M + 524288))"
 is "ntfs: every file" "$(contents_of "$c")" "$win"
+is "ntfs: only what is in use was copied, not the whole first part" "$(grep -c 'whole first part is copied' /var/log/clone_script.log)" "$whole"
 ntfsresize --info --force --no-progress-bar "$c" >/dev/null 2>&1; result "ntfs: a sound NTFS" $?
 [ $(( $(size_of "$c") / 512 - $(od -An -tu8 -j40 -N8 "$c") )) -le 8 ]; result "ntfs: as large as its partition" $?
 is "ntfs: the identifier of the original, as asked" "$(uuid_of "$c")" "$(uuid_of "$(part "$OUT" 2)")"
@@ -1021,9 +1024,8 @@ untouched swap
 
 # what is not made smaller, and why
 target
-paste --source "$(part "$OUT" 4)" --target "$NVA" --at "$hole" --size $((300 * M)) --yes; refused "an XFS" "xfs filesystem is not made smaller"
+paste --source "$(part "$OUT" 4)" --target "$NVA" --at "$hole" --size $((300 * M)) --yes; refused "an XFS into less than it needs" "cannot be made as small"
 paste --source "$(part "$OUT" 5)" --target "$NVA" --at "$hole" --size $((64 * M)) --yes; refused "a LUKS partition" "is encrypted"
-paste --source "$(part "$OUT" 6)" --target "$NVA" --at "$hole" --size $((100 * M)) --yes; refused "a FAT" "vfat filesystem is not made smaller"
 paste --source "$(part "$OUT" 1)" --target "$NVA" --at "$hole" --size 1000 --yes; refused "a size of nothing" "cannot be made as small"
 paste --source "$(part "$OUT" 1)" --target "$NVA" --at "$hole" --yes; refused "no size told, and a hole smaller than it" "do not fit"
 m=$(mktemp -d); mount "$(part "$OUT" 1)" "$m"; dd if=/dev/zero of="$m/big" bs=1M status=none 2>/dev/null; umount "$m"
@@ -1033,6 +1035,12 @@ ntfs-3g "$(part "$OUT" 2)" "$m"; { printf 'hibr'; head -c 8192 /dev/zero; } > "$
 paste --source "$(part "$OUT" 2)" --target "$NVA" --at "$hole" --size max --yes; refused "a Windows that was not shut down" "Windows did not shut it down"
 is "and its plan says no" "$(plan_of --source "$(part "$OUT" 2)" --target "$NVA" --at "$hole" | cut -f1-2)" "plan${T}no"
 ntfs-3g -o remove_hiberfile "$(part "$OUT" 2)" "$m"; rm -f "$m/hiberfil.sys"; umount "$m"; rmdir "$m"; settle "$OUT"; before=$(hash "$OUT")
+# a volume that waits for a check (so does ntfsfix leave it): the reason is that, not that it cannot be read
+ntfsfix "$(part "$OUT" 2)" >/dev/null 2>&1; settle "$OUT"
+said=$(plan_of --source "$(part "$OUT" 2)" --target "$NVA" --at "$hole"); grep -q "^plan${T}no${T}" <<< "$said" && grep -q "waits for a check" <<< "$said" && ! grep -q "cannot be read" <<< "$said"; result "an NTFS that waits for a check: no, and what to do" $? "$said"
+ntfsfix -d "$(part "$OUT" 2)" >/dev/null 2>&1; settle "$OUT"
+is "the mark taken away again: its plan says yes" "$(plan_of --source "$(part "$OUT" 2)" --target "$NVA" --at "$hole" | cut -f1-2)" "plan${T}shrink"
+before=$(hash "$OUT")
 
 # a disk with no table, and no place told: a table is written, and all of the disk is taken
 blank "$NVA"
@@ -1065,4 +1073,177 @@ is "no table is left on it, nor a partition" "$(blkid -p -o value -s PTTYPE "$NV
 is "and nothing of the work" "$(left_of_fit)" "0 0 0"
 is "the source is as before, after all of it" "$(hash "$OUT")" "$before"
 rm -f /work/small.out; blank "$OUT" "$NVA" "$LIT"
+fi
+
+if want files; then
+section "one partition into a smaller space, its files copied to a new filesystem (FAT, exFAT, XFS)"
+M=1048576
+table() { sfdisk -d "$1" 2>/dev/null | grep -v '^device:'; }
+begins() { echo $(( $(cat "/sys/class/block/${1#/dev/}/start") * 512 )); }
+plan_of() { bash "$TOOL" --plan "$@" 2>&1; }
+paste() { batch --batch partition "$@"; }
+target() {
+    blank "$NVA"; sgdisk -n1:2048:+8M -c1:first -n2:1656832:+8M -c2:second "$NVA" >/dev/null; settle "$NVA"
+    head -c 8M /dev/urandom > "$(part "$NVA" 1)"; head -c 8M /dev/urandom > "$(part "$NVA" 2)"; settle "$NVA"
+    others=$(hash "$(part "$NVA" 1)")$(hash "$(part "$NVA" 2)"); tab=$(table "$NVA")
+}
+hole=$(( (2048 + 16384) * 512 )); rest=$(( (1656832 + 16384) * 512 ))
+left_all() { echo "$(left_of_fit) $(grep -c manzolo_clone_fit /proc/mounts)"; }
+untouched() { is "$1: the partitions that were there are as before" "$(hash "$(part "$NVA" 1)")$(hash "$(part "$NVA" 2)")" "$others"; is "$1: the source is as before" "$(hash "$OUT")" "$before"; is "$1: nothing is left of the work, nothing is mounted" "$(left_all)" "0 0 0 0"; }
+refused() { status "$1: status 1" 1; said message "$2"; result "$1: the reason" $? "$(grep '^@@' <<< "$out" | cut -c1-300)"; is "$1: nothing was written" "$(table "$NVA")$(hash "$(part "$NVA" 1)")$(hash "$(part "$NVA" 2)")" "$tab$others"; }
+# mark FILE BITS: the marks of a file of a FAT or of an exFAT that is mounted (1 read only, 2 hidden, 4 system)
+mark() { python3 -c 'import fcntl,os,struct,sys
+fd=os.open(sys.argv[1],os.O_RDONLY); h=struct.unpack("I",fcntl.ioctl(fd,0x80047210,b"\0\0\0\0"))[0]; fcntl.ioctl(fd,0x40047211,struct.pack("I",h|int(sys.argv[2])))' "$1" "$2"; }
+# marks DEVICE: those of every file and folder, in one number; then how many have one
+marks() { local m said; m=$(mktemp -d); mount -o ro "$1" "$m"; said=$(cd "$m" && find . -mindepth 1 | LC_ALL=C sort | python3 -c 'import fcntl,os,struct,sys
+n=0
+for p in sys.stdin.read().splitlines():
+    fd=os.open(p,os.O_RDONLY); v=struct.unpack("I",fcntl.ioctl(fd,0x80047210,b"\0\0\0\0"))[0]&0x27; os.close(fd); n+=1 if v&7 else 0; print(p,v)
+print("marked",n)'); umount "$m"; rmdir "$m"; echo "$(grep -v '^marked' <<< "$said" | sha256sum | cut -c1-16) $(grep '^marked' <<< "$said")"; }
+# more DIR: what a copy file by file could lose
+more() { mkdir "$1/empty folder"; head -c 20M /dev/urandom > "$1/big"; touch -d '2019-03-04 05:06:08' "$1/big" "$1/readme"; }
+
+blank "$OUT"
+sgdisk -n1:2048:+1400M -t1:0700 -c1:fat -n2:0:+1400M -t2:0700 -c2:exfat -n3:0:+1400M -t3:8300 -c3:xfs -n4:0:+200M -t4:ef00 -c4:EFI \
+    -n5:0:+100M -t5:0700 -c5:fat16 -n6:0:+400M -t6:8300 -c6:dirty "$OUT" >/dev/null; settle "$OUT"
+F=$(part "$OUT" 1); E=$(part "$OUT" 2); X=$(part "$OUT" 3)
+mkfs.vfat -F32 -n "DATI FAT" "$F" >/dev/null; mkfs.exfat -q -L "Dati Ex" "$E" >/dev/null; mkfs.xfs -qf -L xfsdata "$X"
+mkfs.vfat -F32 -n EFI "$(part "$OUT" 4)" >/dev/null; mkfs.vfat -F16 -n SIXTEEN "$(part "$OUT" 5)" >/dev/null; mkfs.xfs -qf "$(part "$OUT" 6)"
+m=$(mktemp -d)
+mount -o utf8 "$F" "$m"; spread "$m" 20; fill "$m"; more "$m"; mark "$m/readme" 7; mark "$m/a dir" 2; mark "$m/perché.txt" 2; umount "$m"
+mount "$E" "$m"; spread "$m" 20; fill "$m"; more "$m"; mark "$m/readme" 7; mark "$m/a dir" 2; mark "$m/perché.txt" 2; umount "$m"
+mount "$X" "$m"; spread "$m" 20; fill "$m"; more "$m"; ln "$m/readme" "$m/a dir/same"; ln -s "a dir/numbers" "$m/link"; chown 1234:4321 "$m/big"; chmod 4750 "$m/big"
+setfattr -n user.note -v "kept" "$m/readme"; truncate -s 300M "$m/sparse"; mkfifo "$m/pipe"; umount "$m"
+mount "$(part "$OUT" 5)" "$m"; fill "$m"; umount "$m"
+mount "$(part "$OUT" 6)" "$m"; fill "$m"; sync; xfs_io -x -c 'shutdown' "$m" 2>/dev/null; umount "$m"; rmdir "$m"; settle "$OUT"
+before=$(hash "$OUT"); fat=$(contents_of "$F"); ex=$(contents_of "$E"); xfs=$(contents_of "$X"); sixteen=$(contents_of "$(part "$OUT" 5)")
+times() { local m; m=$(mktemp -d); mount -o ro${2:+,$2} "$1" "$m"; stat -c '%Y' "$m/big" "$m/readme" | tr '\n' ' '; umount "$m"; rmdir "$m"; }
+target
+
+# the plans
+for p in "$F" "$E" "$X"; do
+    plan=$(plan_of --source "$p" --target "$NVA" --at "$hole"); t=$(blkid -p -o value -s TYPE "$p")
+    is "the plan of the $t into the hole: its files into a new one, as large as the hole" "$(cut -f1-4 <<< "$plan")" "plan${T}remake${T}$hole${T}$((800 * M))"
+    least=$(cut -f5 <<< "$plan"); used=$(cut -f6 <<< "$plan")
+    [ "$used" -gt $((100 * M)) ] && [ "$least" -gt "$used" ] && [ "$least" -le $((800 * M)) ] && [ $((least % M)) = 0 ]; result "$t: the least it needs, in whole megabytes, more than what is in use" $? "$plan"
+done
+least_fat=$(plan_of --source "$F" --target "$NVA" --at "$hole" | cut -f5)
+said=$(plan_of --source "$(part "$OUT" 4)" --target "$NVA" --at "$hole"); is "an EFI partition of 200 MiB into 800: as it is" "$(cut -f1-2 <<< "$said")" "plan${T}as-it-is"
+sgdisk -n3:18432:+700M "$NVA" >/dev/null 2>&1; settle "$NVA"; left=$((hole + 750 * M))    # the hole is of 100 MiB now
+said=$(plan_of --source "$(part "$OUT" 4)" --target "$NVA" --at "$left"); grep -q "^plan${T}no${T}" <<< "$said" && grep -q "a computer starts from" <<< "$said"; result "an EFI partition into less: no, it is not one of data" $? "$said"
+said=$(plan_of --source "$F" --target "$NVA" --at "$left"); grep -q "^plan${T}no${T}" <<< "$said" && grep -q "it needs .* at least" <<< "$said" && [ "$(cut -f4 <<< "$said")" = "$least_fat" ]; result "the FAT into 100 MiB: no, with what it needs" $? "$said"
+target
+said=$(plan_of --source "$(part "$OUT" 6)" --target "$NVA" --at "$hole"); is "an XFS of 400 MiB that was not closed well, into 800: as it is" "$(cut -f1-2 <<< "$said")" "plan${T}as-it-is"
+sgdisk -n3:18432:+450M "$NVA" >/dev/null 2>&1; settle "$NVA"
+said=$(plan_of --source "$(part "$OUT" 6)" --target "$NVA" --at $((hole + 460 * M))); grep -q "^plan${T}no${T}" <<< "$said" && grep -q "not closed well" <<< "$said"; result "the same into 350: no, it was not closed well" $? "$said"
+is "the plans wrote nothing, left nothing" "$(hash "$OUT") $(left_all)" "$before 0 0 0 0"
+target
+
+# a FAT
+paste --source "$F" --target "$NVA" --at "$hole" --size max; status "a FAT into the hole: a question waits" 3
+said confirm "made SMALLER" && said confirm "NEW filesystem" && said confirm "is only read" && said confirm "\"read only\" of the files are kept" && said confirm "of creation"; result "it says that a new filesystem is made, what is not kept, and that the source is only read" $? "$(grep '^@@' <<< "$out" | cut -c1-500)"
+is "nothing was written yet" "$(table "$NVA")" "$tab"
+paste --source "$F" --target "$NVA" --at "$hole" --size max --approve "$(token)"; status "with its token: status 0" 0; settle "$NVA"; c=$(part "$NVA" 3)
+is "fat: where it was asked, as large as it was asked" "$(begins "$c") $(size_of "$c")" "$hole $((800 * M))"
+is "fat: a FAT32 with its label" "$(blkid -p -o value -s VERSION "$c") $(blkid -p -o value -s LABEL "$c")" "FAT32 DATI FAT"
+is "fat: every file" "$(contents_of "$c")" "$fat"
+is "fat: hidden, system, read only as they were, three of them" "$(marks "$c")" "$(marks "$F" | sed 's/marked.*//')marked 3"
+is "fat: the dates of the files" "$(times "$c")" "$(times "$F")"
+fsck.fat -n "$c" >/dev/null 2>&1; result "fat: a sound filesystem" $?
+[ -n "$(uuid_of "$c")" ] && [ "$(uuid_of "$c")" != "$(uuid_of "$F")" ]; result "fat: an identifier of its own" $?
+untouched fat
+target
+paste --source "$F" --target "$NVA" --at "$hole" --size $((least_fat - M)) --yes; refused "a megabyte less than the least" "cannot be made as small"
+paste --source "$F" --target "$NVA" --at "$hole" --size "$least_fat" --keep-ids --yes; status "the least, with the identifiers: status 0" 0; settle "$NVA"; c=$(part "$NVA" 3)
+is "fat, least: as large as asked, every file, the identifier of the original" "$(size_of "$c") $(contents_of "$c") $(uuid_of "$c")" "$least_fat $fat $(uuid_of "$F")"
+paste --source "$(part "$OUT" 5)" --target "$NVA" --at "$rest" --size $((40 * M)) --yes; status "a FAT16 of 100 MiB into 40: status 0" 0; settle "$NVA"; c=$(part "$NVA" 4)
+is "fat16: still a FAT16, its label, every file" "$(blkid -p -o value -s VERSION "$c") $(blkid -p -o value -s LABEL "$c") $(contents_of "$c")" "FAT16 SIXTEEN $sixteen"
+
+# an exFAT
+target
+paste --source "$E" --target "$NVA" --at "$hole" --size max; said confirm "of the files are kept"; result "an exFAT: it tells of the marks of the files" $? "$(grep '^@@' <<< "$out" | cut -c1-500)"
+paste --source "$E" --target "$NVA" --at "$hole" --size max --yes; status "an exFAT into the hole: status 0" 0; settle "$NVA"; c=$(part "$NVA" 3)
+is "exfat: where it was asked, as large as it was asked" "$(begins "$c") $(size_of "$c")" "$hole $((800 * M))"
+is "exfat: its kind and its label" "$(blkid -p -o value -s TYPE "$c") $(blkid -p -o value -s LABEL "$c")" "exfat Dati Ex"
+is "exfat: every file" "$(contents_of "$c")" "$ex"
+is "exfat: hidden, system, read only as they were, three of them" "$(marks "$c")" "$(marks "$E" | sed 's/marked.*//')marked 3"
+is "exfat: the dates of the files" "$(times "$c")" "$(times "$E")"
+fsck.exfat -n "$c" >/dev/null 2>&1; result "exfat: a sound filesystem" $?
+[ -n "$(uuid_of "$c")" ] && [ "$(uuid_of "$c")" != "$(uuid_of "$E")" ]; result "exfat: an identifier of its own" $?
+untouched exfat
+paste --source "$E" --target "$NVA" --at "$rest" --size $((400 * M)) --keep-ids --yes; status "the exFAT again, 400 MiB, with the identifiers: status 0" 0; settle "$NVA"; c=$(part "$NVA" 4)
+is "exfat, second: every file, the identifier of the original" "$(contents_of "$c") $(uuid_of "$c")" "$ex $(uuid_of "$E")"
+
+# an XFS
+target
+feats() { xfs_db -r -c version "$1" 2>/dev/null; }
+extra() { local m; m=$(mktemp -d); mount -o ro,norecovery,nouuid "$1" "$m"; echo "$(getfattr --only-values -n user.note "$m/readme" 2>/dev/null) $(stat -c '%h %U:%G %a' "$m/readme" "$m/big" | tr '\n' ' ')$(readlink "$m/link") $(stat -c '%F' "$m/pipe") $(stat -c '%s' "$m/sparse") $([ "$(stat -c '%b' "$m/sparse")" -lt 2048 ] && echo sparse)"; umount "$m"; rmdir "$m"; }
+paste --source "$X" --target "$NVA" --at "$hole" --size max --yes; status "an XFS into the hole: status 0" 0; settle "$NVA"; c=$(part "$NVA" 3)
+is "xfs: where it was asked, as large as it was asked" "$(begins "$c") $(size_of "$c")" "$hole $((800 * M))"
+is "xfs: its kind and its label" "$(blkid -p -o value -s TYPE "$c") $(blkid -p -o value -s LABEL "$c")" "xfs xfsdata"
+is "xfs: every file, with modes, owners and links" "$(contents_of "$c")" "$xfs"
+is "xfs: attributes, hard links, owner, a link, a pipe, a file with holes" "$(extra "$c")" "$(extra "$X")"
+is "xfs: the dates of the files" "$(times "$c" norecovery,nouuid)" "$(times "$X" norecovery,nouuid)"
+is "xfs: the features of the original" "$(feats "$c")" "$(feats "$X")"
+xfs_repair -n "$c" >/dev/null 2>&1; result "xfs: a sound filesystem" $?
+[ -n "$(uuid_of "$c")" ] && [ "$(uuid_of "$c")" != "$(uuid_of "$X")" ]; result "xfs: an identifier of its own" $?
+untouched xfs
+paste --source "$X" --target "$NVA" --at "$rest" --size $((600 * M)) --keep-ids --yes; status "the XFS again, 600 MiB, with the identifiers: status 0" 0; settle "$NVA"; c=$(part "$NVA" 4)
+is "xfs, second: every file, the identifier of the original" "$(contents_of "$c") $(uuid_of "$c")" "$xfs $(uuid_of "$X")"
+untouched "xfs, second"
+
+# what is refused when the work is asked
+target; sgdisk -n3:18432:+450M "$NVA" >/dev/null 2>&1; settle "$NVA"; tab=$(table "$NVA")
+paste --source "$(part "$OUT" 6)" --target "$NVA" --at $((hole + 460 * M)) --size max --yes; status "the XFS that was not closed well: status 1" 1
+said message "not closed well"; result "and the reason" $? "$(grep '^@@' <<< "$out" | cut -c1-300)"
+paste --source "$(part "$OUT" 4)" --target "$NVA" --at $((hole + 460 * M)) --size $((100 * M)) --yes; status "the EFI partition made smaller: status 1" 1
+said message "a computer starts from"; result "and the reason" $? "$(grep '^@@' <<< "$out" | cut -c1-300)"
+printf '\001' | dd of="$(part "$OUT" 5)" bs=1 seek=37 conv=notrunc status=none; settle "$OUT"
+sgdisk -n4:940032:+290M "$NVA" >/dev/null 2>&1; settle "$NVA"    # 50 MiB are left there
+said=$(plan_of --source "$(part "$OUT" 5)" --target "$NVA" --at $((hole + 750 * M)) ); printf '\000' | dd of="$(part "$OUT" 5)" bs=1 seek=37 conv=notrunc status=none; settle "$OUT"
+grep -q "^plan${T}no${T}" <<< "$said" && grep -q "not closed well" <<< "$said"; result "a FAT with the mark of one left open: no" $? "$said"
+is "the source is as it was, nothing is left" "$(hash "$OUT") $(left_all)" "$before 0 0 0 0"
+
+# a stop while the files are copied
+for kind in "$F" "$E" "$X"; do
+    target; t=$(blkid -p -o value -s TYPE "$kind")
+    env -u TERM bash "$TOOL" --batch partition --source "$kind" --target "$NVA" --at "$hole" --size max --yes < /dev/null > /work/files.out 2>&1 & run=$!
+    caught=no; for ((n = 0; n < 600; n++)); do if grep -q 'Copying the files' /work/files.out 2>/dev/null; then caught=yes; break; fi; kill -0 $run 2>/dev/null || break; sleep 0.05; done
+    sleep 0.3; bash "$TOOL" --stop "$(awk -F'\t' '$2 == "pid" { print $3 }' /work/files.out | head -n 1)" 2>/dev/null; st=0; wait $run || st=$?
+    is "a stop while the files of the $t are copied: caught at work, status 1" "$caught $st" "yes 1"
+    sleep 1; settle "$NVA"
+    is "$t, stopped: the table is as it was" "$(table "$NVA")" "$tab"
+    untouched "$t, stopped"
+done
+# what a new filesystem would not be, or would not hold
+blank "$OUT"; sgdisk -n1:2048:+400M -t1:8300 -n2:0:+1500M -t2:8300 -n3:0:+100M -t3:0700 "$OUT" >/dev/null; settle "$OUT"
+mkfs.xfs -qf -n version=ci "$(part "$OUT" 1)"; mkfs.xfs -qf -L shared "$(part "$OUT" 2)"; mkfs.vfat -F16 -r 1024 -n ROOTFUL "$(part "$OUT" 3)" >/dev/null
+m=$(mktemp -d); mount "$(part "$OUT" 1)" "$m"; fill "$m"; umount "$m"
+mount "$(part "$OUT" 2)" "$m"; head -c 150M /dev/urandom > "$m/one"; for n in 2 3 4 5 6; do cp --reflink=always "$m/one" "$m/copy $n"; done; umount "$m"
+mount "$(part "$OUT" 3)" "$m"; for ((n = 1; n <= 600; n++)); do echo "$n" > "$m/file with a long name number $n"; done 2>/dev/null; rooted=$(ls "$m" | wc -l); umount "$m"; rmdir "$m"; settle "$OUT"
+before=$(hash "$OUT"); target; sgdisk -n3:18432:+500M "$NVA" >/dev/null 2>&1; settle "$NVA"; left=$((hole + 510 * M))    # 290 MiB are left there
+said=$(plan_of --source "$(part "$OUT" 1)" --target "$NVA" --at "$left"); grep -q "^plan${T}no${T}" <<< "$said" && grep -q "does not make again (ASCII_CI)" <<< "$said"; result "an XFS that takes A for a: no, a new one would not" $? "$said"
+target
+said=$(plan_of --source "$(part "$OUT" 2)" --target "$NVA" --at "$hole"); grep -q "^plan${T}no${T}" <<< "$said" && [ "$(cut -f5 <<< "$said")" -gt $((850 * M)) ]; result "an XFS with six files that share their blocks: counted six times, too much for 800 MiB" $? "$said"
+[ "$rooted" -gt 150 ]; result "(the FAT16 has more files in its top folder than a new one would hold: $rooted)" $?
+paste --source "$(part "$OUT" 3)" --target "$NVA" --at "$hole" --size $((40 * M)) --yes; status "a FAT16 with a large top folder into 40 MiB: status 0" 0; settle "$NVA"; c=$(part "$NVA" 3)
+is "its top folder holds as many entries as the original's, and every file is there" "$(od -An -tu2 -j17 -N2 "$c" | tr -d ' ') $(contents_of "$c")" "1024 $(contents_of "$(part "$OUT" 3)")"
+# a measure that is stopped: nothing stays mounted
+target; sgdisk -n3:18432:+500M "$NVA" >/dev/null 2>&1; settle "$NVA"
+for ((n = 0; n < 12; n++)); do
+    bash "$TOOL" --plan --source "$(part "$OUT" 2)" --target "$NVA" --at "$left" > /dev/null 2>&1 & run=$!
+    sleep "0.$((n * 7 % 10))$((n % 10))"; kill -TERM $run 2>/dev/null; wait $run 2>/dev/null
+done; sleep 1
+is "twelve measures of an XFS stopped at different moments: nothing is left, nothing is mounted" "$(left_all)" "0 0 0 0"
+is "the sources are as before" "$(hash "$OUT")" "$before"
+# a file as large as a FAT allows: fsck.fat takes it for a broken one, and it is not
+blank "$OUT"; sgdisk -n1:2048:+4600M -t1:0700 "$OUT" >/dev/null; settle "$OUT"; F=$(part "$OUT" 1); mkfs.vfat -F32 -n LARGE "$F" >/dev/null
+m=$(mktemp -d); mount "$F" "$m"; head -c 4294967295 /dev/zero > "$m/as large as it can be"; echo x > "$m/small"; umount "$m"; rmdir "$m"; settle "$OUT"
+fsck.fat -n "$F" >/dev/null 2>&1; is "(fsck.fat does take it for a broken one: the trial is a trial)" $? 1
+target; said=$(plan_of --source "$F" --target "$NVA" --at "$hole")
+grep -q "^plan${T}no${T}" <<< "$said" && grep -q "it needs .* at least" <<< "$said" && ! grep -q "has errors" <<< "$said"; result "a FAT with a file of 4 GiB less one byte: sound, only too large for the hole" $? "$said"
+# and one that is broken for real: its two tables do not agree
+head -c 4096 /dev/urandom | dd of="$F" bs=1 seek=$((32 * 512 + 8192)) conv=notrunc status=none; settle "$OUT"
+said=$(plan_of --source "$F" --target "$NVA" --at "$hole"); grep -q "^plan${T}no${T}" <<< "$said" && grep -q "has errors" <<< "$said" && ! grep -q "fsck.fat -a" <<< "$said"; result "a FAT that is broken for real: no, and no advice that would lose files" $? "$said"
+rm -f /work/files.out; blank "$OUT" "$NVA"
 fi

@@ -14,10 +14,23 @@ FIT_PLAN=()     # "NUMBER START SECTORS SECTORS-ON-THE-SOURCE kept|shrunk TYPE",
 FIT_WHY=""      # why there is no plan
 FIT_NAMES=()    # the devices of the mapper that are up
 FIT_LOOP="" FIT_DIR=""
+FIT_MOUNTS=()    # what is mounted in FIT_DIR (remake_files.sh)
 
 # Lets go of what a shrinking copy set up: on its end, and on every other way out (p2v_release)
 fit_release() {
     local n try
+    # what is mounted in the folder of the work goes first: the folder is removed, never what is in them
+    for ((n = ${#FIT_MOUNTS[@]} - 1; n >= 0; n--)); do
+        for ((try = 0; try < 75; try++)); do
+            mountpoint -q "${FIT_MOUNTS[n]}" 2>/dev/null || break
+            umount "${FIT_MOUNTS[n]}" 2>/dev/null || sleep 0.2
+        done
+        if mountpoint -q "${FIT_MOUNTS[n]}" 2>/dev/null; then
+            log "⚠ ${FIT_MOUNTS[n]} could not be unmounted (umount ${FIT_MOUNTS[n]}): it is left as it is"
+            return 1
+        fi
+    done
+    FIT_MOUNTS=()
     if [ ${#FIT_NAMES[@]} -gt 0 ]; then udevadm settle 2>/dev/null || true; fi
     # after a stop, the program that was at work on them may not have gone yet
     for ((n = ${#FIT_NAMES[@]} - 1; n >= 0; n--)); do
@@ -39,9 +52,9 @@ fit_release() {
         if [ -e "$FIT_DIR/after" ]; then
             for n in $(losetup -j "$FIT_DIR/after" 2>/dev/null | cut -d: -f1); do losetup -d "$n" 2>/dev/null || true; done
         fi
-        rm -rf "$FIT_DIR"
+        rm -rf --one-file-system "$FIT_DIR"
     fi
-    FIT_NAMES=() FIT_LOOP="" FIT_DIR=""
+    FIT_NAMES=() FIT_LOOP="" FIT_DIR="" REMAKE_ORIGIN=""
 }
 
 # fit_minimum PARTITION TYPE: the bytes its filesystem can be made as small as here, with room to
@@ -76,7 +89,15 @@ fit_minimum() {
             # What cannot be read is not taken for a Windows that was shut down.
             command -v ntfsls >/dev/null 2>&1 && command -v ntfscat >/dev/null 2>&1 \
                 || { echo "ntfsls and ntfscat (package ntfs-3g) are not installed, to see whether Windows was shut down"; return 1; }
-            said=$(LC_ALL=C ntfsls -a "$part" 2>/dev/null) || { echo "its files cannot be read, to see whether Windows was shut down"; return 1; }
+            if ! said=$(LC_ALL=C ntfsls -a "$part" 2>&1); then
+                # it says why it does not open the volume: that is the reason, not that it cannot be read
+                if grep -Eqi 'scheduled for check|unclean|safely closed|dirty|chkdsk' <<< "$said"; then
+                    echo "it was not closed well, or waits for a check: start Windows, let it check the disk (chkdsk /f), shut it down for real (shutdown /s /t 0), then try again"
+                elif grep -qi 'hibernat' <<< "$said"; then
+                    echo "Windows did not shut it down: it is hibernated, or was shut down with fast startup on. Start Windows and shut it down for real (shutdown /s /t 0, or Restart then power off), or turn fast startup off, then try again"
+                else echo "its files cannot be read, to see whether Windows was shut down"; fi
+                return 1
+            fi
             if grep -qix 'hiberfil\.sys' <<< "$said"; then
                 # hibernated: the file begins with "hibr", or is shorter than a page (so does Linux read it)
                 # its first page only: the file is as large as the memory, and ntfscat is cut short
@@ -292,12 +313,14 @@ fit_write_table() {
 # partclone, which reads the map of the filesystem; if it does not answer, or tells less than the
 # filesystem says it uses, all of it.
 fit_used_ranges() {
-    local source="$1" bytes="$3" used="$4" tool=partclone.extfs map="$FIT_DIR/map" ranges="" told
+    local source="$1" bytes="$3" used="$4" tool=partclone.extfs map="$FIT_DIR/map" ranges="" told slack=0
     [ "$2" = ntfs ] && tool=partclone.ntfs
     rm -f "$map"
     if command -v "$tool" >/dev/null 2>&1 && "$tool" -D -s "$source" -o "$map" -L "$FIT_DIR/map.log" >/dev/null 2>&1; then
         told=$(grep '+' "$map" | while read -r o l _; do echo "$((l))"; done | awk '{ s += $1 } END { printf "%.0f\n", s }') || told=0
-        if [[ "$used" =~ ^[0-9]+$ ]] && [ "${told:-0}" -ge "$used" ]; then
+        # ntfsresize tells what is in use in millions of bytes, rounded: that much less is the same
+        [ "$2" != ntfs ] || slack=1000000
+        if [[ "$used" =~ ^[0-9]+$ ]] && [ $(( ${told:-0} + slack )) -ge "$used" ]; then
             ranges=$(grep '+' "$map" | while read -r o l _; do echo "$((o)) $((l))"; done | awk -v T="$bytes" '
                 function out(b, e) { while (e - b > 268435456) { printf "%.0f 268435456\n", b; b += 268435456 } printf "%.0f %.0f\n", b, e - b }
                 $1 >= T { next }
@@ -425,7 +448,7 @@ ntfs_tell_start() {
         [[ "$at" =~ ^[0-9]+$ ]] || continue
         at=$((at * bytes))
         [ $((at + bytes)) -le "$(blockdev --getsize64 "$part")" ] || continue
-        if [ "$(dd if="$part" bs=1 skip=$((at + 3)) count=4 status=none 2>/dev/null)" != NTFS ]; then
+        if [ "$(dd if="$part" bs=1 skip=$((at + 3)) count=4 status=none 2>/dev/null | tr -d '\0')" != NTFS ]; then
             # ntfsresize leaves no spare copy after the new end: the first sector, already told, is put there
             if [ "$at" -gt 0 ] && [ "$DRY_RUN" != true ]; then
                 log "    The NTFS on $part gets the spare copy of its first sector (at byte $at)"

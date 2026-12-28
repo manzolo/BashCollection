@@ -235,6 +235,10 @@ paste_measure() {
         if [ "$fs_type" = swap ]; then min=1048576; return 0; fi
         case "$fs_type" in
             ext2|ext3|ext4|ntfs) ;;
+            vfat|exfat|xfs)
+                # not made smaller: made new, and its files copied (remake_files.sh)
+                remake_minimum "$source" "$fs_type" || { MEASURE_WHY="$REMAKE_WHY."; return 1; }
+                min=$REMAKE_MIN; return 0 ;;
             *) MEASURE_WHY="$(why_not_smaller "$source" "$fs_type")."; return 1 ;;
         esac
         if ! min=$(fit_minimum "$source" "$fs_type"); then
@@ -270,17 +274,20 @@ paste_measure() {
     fi
     least || return 1
     used=$(list_used "$source" "$fs_type" 2>/dev/null || true)
+    if remake_kind "$fs_type"; then used=$REMAKE_USED; fi
     if [ $((want * sector)) -lt "$min" ]; then
         MEASURE_WHY="$source cannot be made as small as $(p2v_as_shown $((want * sector))): it needs $(p2v_as_shown "$min") at least"
-        if [[ "$used" =~ ^[0-9]+$ ]] && [ "$fs_type" != swap ]; then MEASURE_WHY+=" ($(p2v_as_shown "$used") are in use, and its filesystem needs room to be moved)"; fi
+        if [[ "$used" =~ ^[0-9]+$ ]] && [ "$fs_type" != swap ]; then MEASURE_WHY+=" ($(p2v_as_shown "$used") are in use, and its filesystem needs room to work in)"; fi
         MEASURE_WHY+="."; MEASURE_MIN=$min MEASURE_USED=$used; return 1
     fi
     MEASURE_SECTORS=$want MEASURE_HOW=shrunk MEASURE_MIN=$min MEASURE_USED=$used
+    if remake_kind "$fs_type"; then MEASURE_HOW=remade; fi
 }
 
 # plan_partition: what "--batch partition" would do with --source PARTITION --target DISK [--at BYTE],
 # on one line. "plan as-it-is START ROOM": it fits as it is. "plan shrink START ROOM LEAST USED": it
-# fits made smaller, between LEAST and ROOM bytes. "plan no REASON", or "plan no REASON LEAST USED"
+# fits made smaller, between LEAST and ROOM bytes; "plan remake", with the same numbers, when that
+# is done by copying its files to a new filesystem. "plan no REASON", or "plan no REASON LEAST USED"
 # when it could be made smaller, but not as small as that space. Nothing is written.
 plan_partition() {
     local source="$BATCH_SOURCE" target="$BATCH_TARGET" sector
@@ -295,7 +302,9 @@ plan_partition() {
         printf 'plan\tno\t%s%s\n' "$(tr -s '\n' ' ' <<< "$MEASURE_WHY" | sed 's/ *$//')" "${MEASURE_MIN:+$(printf '\t%s\t%s' "$MEASURE_MIN" "${MEASURE_USED:-0}")}"
         return 0
     fi
-    if [ "$MEASURE_HOW" = shrunk ]; then
+    if [ "$MEASURE_HOW" = remade ]; then
+        printf 'plan\tremake\t%s\t%s\t%s\t%s\n' $((PLACE_START * sector)) $((MEASURE_SECTORS * sector)) "$MEASURE_MIN" "${MEASURE_USED:-0}"
+    elif [ "$MEASURE_HOW" = shrunk ]; then
         printf 'plan\tshrink\t%s\t%s\t%s\t%s\n' $((PLACE_START * sector)) $((MEASURE_SECTORS * sector)) "$MEASURE_MIN" "${MEASURE_USED:-0}"
     else
         printf 'plan\tas-it-is\t%s\t%s\n' $((PLACE_START * sector)) $((PLACE_ROOM * sector))
@@ -306,6 +315,7 @@ paste_partition() {
     local source="$BATCH_SOURCE" target source_disk
     local sector source_bytes source_sectors want_sectors table new_table="" fs_type fs_uuid kind tool
     local start="" room="" number name attrs uuid identity part note="" same_id=false how
+    REMAKE_NOTE=""
 
     if [ ! -b "$source" ] || [ ! -e "/sys/class/block/${source##*/}/partition" ]; then
         paste_error "${source:-(nothing)} is not a partition."; return 1
@@ -338,7 +348,10 @@ paste_partition() {
     fi
 
     # an identifier of its own: with what, or why not
-    if [ "$BATCH_KEEP_IDS" != true ]; then
+    if [ "$how" = remade ]; then
+        # the new filesystem is born with the identifier that was asked
+        [ "$BATCH_KEEP_IDS" != true ] || note="\n\nThe copy keeps the identifiers of the original: do not leave the two attached to the same system."
+    elif [ "$BATCH_KEEP_IDS" != true ]; then
         tool=$(paste_id_tool "$fs_type")
         if [ -n "$tool" ]; then
             if ! command -v "$tool" >/dev/null 2>&1; then
@@ -352,6 +365,9 @@ paste_partition() {
         note="\n\nThe copy keeps the identifiers of the original: do not leave the two attached to the same system."
     fi
     [ -z "$new_table" ] || note="\n\n$target has no partition table: a new one ($new_table) is written on it.$note"
+    if [ "$how" = remade ]; then
+        note="$note\n\nThe copy is made SMALLER than $source: $(p2v_as_shown $((want_sectors * sector))) for $(p2v_as_shown "$source_bytes"). A $fs_type cannot be made smaller: a NEW filesystem is made in the new partition, with the label of the original, and its files ($(p2v_as_shown "${MEASURE_USED:-0}") in use) are copied into it one by one, then compared with the originals. $(remake_lost "$fs_type") $source is only read."
+    fi
     if [ "$how" = shrunk ]; then
         note="$note\n\nThe copy is made SMALLER than $source: $(p2v_as_shown $((want_sectors * sector))) for $(p2v_as_shown "$source_bytes")."
         if [ "$fs_type" = swap ]; then note="$note A swap area holds nothing to keep: a new one is made."
@@ -399,9 +415,14 @@ paste_partition() {
     if [ "$fs_type" = swap ] && { [ "$BATCH_KEEP_IDS" != true ] || [ "$how" = shrunk ]; }; then
         create_swap_partition "$source" "$part" "$BATCH_KEEP_IDS" || return 1
     else
-        if [ "$how" = shrunk ]; then fit_copy_shrunk "$source" "$part" "$fs_type" || return 1
+        if [ "$how" = remade ]; then
+            remake_copy "$source" "$part" "$fs_type" "$BATCH_KEEP_IDS" || return 1
+            if [ "$BATCH_KEEP_IDS" != true ] && [ -n "$fs_uuid" ] && [ "$(blkid -p -o value -s UUID "$part" 2>/dev/null)" = "$fs_uuid" ]; then
+                paste_error "The new filesystem came out with the identifier of the original."; return 1
+            fi
+        elif [ "$how" = shrunk ]; then fit_copy_shrunk "$source" "$part" "$fs_type" || return 1
         else copy_filesystem "$source" "$part" "$fs_type" "$fs_uuid" || return 1; fi
-        if [ "$BATCH_KEEP_IDS" != true ] && [ "$same_id" = false ] && [ -n "$fs_type" ]; then
+        if [ "$BATCH_KEEP_IDS" != true ] && [ "$same_id" = false ] && [ -n "$fs_type" ] && [ "$how" != remade ]; then
             log "Giving $part an identifier of its own"
             if ! new_filesystem_id "$part" "$fs_type" || [ "$(blkid -p -o value -s UUID "$part" 2>/dev/null)" = "$fs_uuid" ]; then
                 paste_error "The copy could not be given an identifier of its own (the log has the details)."; return 1
@@ -414,5 +435,5 @@ paste_partition() {
     PASTE_NUMBER="" PASTE_TABLE=""
     udevadm settle 2>/dev/null || true
     log "✓ $source pasted on $part"
-    dialog --title "Success" --msgbox "PARTITION PASTED!\n\nSource: $source\nCopy: $part (${fs_type:-no filesystem}, $(p2v_as_shown "$(blockdev --getsize64 "$part")"))\nIdentifier: $(blkid -p -o value -s UUID "$part" 2>/dev/null || echo none)" 12 74
+    dialog --title "Success" --msgbox "PARTITION PASTED!\n\nSource: $source\nCopy: $part (${fs_type:-no filesystem}, $(p2v_as_shown "$(blockdev --getsize64 "$part")"))\nIdentifier: $(blkid -p -o value -s UUID "$part" 2>/dev/null || echo none)${REMAKE_NOTE:+\n\n$REMAKE_NOTE}" 12 74
 }

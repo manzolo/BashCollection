@@ -117,10 +117,22 @@ hybrid GPT/MBR, a BIOS boot partition that would have to move, an ext4 with its 
 
 `partition` pastes one partition into the free space of a disk, and that space may be smaller than the partition:
 `--size` takes a size below the original, or `max` for all the space there is. An ext2/3/4 or an NTFS is then made
-smaller on the copy in the same way, never below what it holds plus a margin, and a swap area is made again; the
-other kinds (FAT, exFAT, XFS, Btrfs, LUKS, LVM) are refused with the reason. `--plan --source PARTITION --target DISK
-[--at BYTE]` tells beforehand: `plan as-it-is START ROOM`, `plan shrink START BYTES LEAST USED`, or `plan no REASON`
-(with `LEAST USED` after the reason when it is only that the space is too small).
+smaller on the copy in the same way, never below what it holds plus a margin, and a swap area is made again.
+A FAT, an exFAT or an XFS cannot be made smaller: a new filesystem of the same kind is made in the new partition,
+with the label of the original (its identifier too with `--keep-ids`, and for an XFS the same features), its files
+are copied into it and each is then compared with its original. That is a copy of the files, not of the
+filesystem, so it is done for partitions of data only: not for an EFI or a recovery partition, nor for one marked
+active, and not for one that was not closed well. On a FAT and an exFAT the marks "hidden", "system" and "read
+only" are given to the copy when python3 is there (the tool tells if it could not), the short 8.3 names are made
+again; on an XFS blocks shared between files are copied apart (and counted so when the space is measured), quotas
+and `chattr` flags are not kept, and an XFS of a kind the tool cannot ask `mkfs.xfs` for (one that takes A for a,
+the old V4, a log or a realtime part on another device) is refused. In all three the dates of the last change are
+kept, those of creation and of last reading are of the day of the copy. To measure and to copy, the tool mounts
+the source read only: do that with disks you trust, as with anything that is mounted. The other
+kinds (Btrfs, LUKS, LVM) are refused with the reason. `--plan --source PARTITION --target DISK [--at BYTE]` tells
+beforehand: `plan as-it-is START ROOM`, `plan shrink START BYTES LEAST USED`, `plan remake START BYTES LEAST USED`
+(its files into a new filesystem), or `plan no REASON` (with `LEAST USED` after the reason when it is only that
+the space is too small).
 
 What is copied into a smaller partition is read back and compared before the filesystem is made smaller. `--plan` tells beforehand, writing
 nothing: `plan as-it-is`, or `plan fit` and a line `part NUMBER START BYTES BYTES-ON-THE-SOURCE kept|shrunk` for

@@ -21,7 +21,7 @@ RUN=$DIR/run${LAB_SLOT:+-$LAB_SLOT}
 UBUNTU=https://cloud-images.ubuntu.com/resolute/current
 DEBIAN=https://cloud.debian.org/images/cloud/trixie/latest
 PACKAGES="tmux dialog whiptail fzf jq mc python3 pv parted gdisk kpartx bc file psmisc lsof rsync tree
-    qemu-utils qemu-system-x86 ovmf partclone e2fsprogs dosfstools mtools ntfs-3g xfsprogs btrfs-progs
+    qemu-utils qemu-system-x86 ovmf partclone e2fsprogs dosfstools mtools exfatprogs ntfs-3g xfsprogs btrfs-progs
     cryptsetup lvm2 mdadm cloud-guest-utils guestfs-tools guestmount libguestfs-tools
     samba smbclient cifs-utils nfs-kernel-server nfs-common sshfs sshpass autossh openssh-server netcat-openbsd curl"
 

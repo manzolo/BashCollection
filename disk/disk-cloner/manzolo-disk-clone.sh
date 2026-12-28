@@ -1,11 +1,11 @@
 #!/bin/bash
 # PKG_NAME: manzolo-disk-clone
-# PKG_VERSION: 2.13.0
+# PKG_VERSION: 2.14.0
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
 # PKG_DEPENDS: bash (>= 4.0), dialog, partclone, qemu-utils, parted, gdisk, pv, dmsetup
-# PKG_RECOMMENDS: cryptsetup, lvm2, manzolo-dialog
+# PKG_RECOMMENDS: cryptsetup, lvm2, manzolo-dialog, rsync, dosfstools, exfatprogs, xfsprogs
 # PKG_SUGGESTS: pv
 # PKG_MAINTAINER: Manzolo <manzolo@libero.it>
 # PKG_DESCRIPTION: Clone disks between physical and virtual formats
@@ -147,6 +147,8 @@ main() {
     check_root "$@"
     if [ "$BATCH_OPERATION" = list ]; then list_disks; exit 0; fi
     if [ "$BATCH_OPERATION" = plan ]; then
+        # measuring an XFS mounts it for a moment: let go on every way out, a stop too
+        trap 'fit_release || true' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
         if [ -b "$BATCH_SOURCE" ] && [ -e "/sys/class/block/${BATCH_SOURCE##*/}/partition" ]; then plan_partition; else plan_disks; fi
         exit
     fi
