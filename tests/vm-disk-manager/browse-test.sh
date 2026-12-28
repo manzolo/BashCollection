@@ -3,6 +3,7 @@
 # for, whatever its name. The functions run for real on folders made here; whiptail is replaced
 # by one that writes down what it was asked and answers from a list.
 set -uo pipefail
+export LC_ALL=C    # the order of the names in a folder is that of the language: here, one for everybody
 MODULES="${MODULES:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/vm/vm-disk-manager}"
 work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
@@ -59,7 +60,7 @@ check "and Esc there ends the choice" "$(cat "$work/status")" 1
 echo "the folders"
 echo "$work/vms" > "$LAST_DIR_FILE"
 check "an image of the folder" "$(choose deb.qcow2)" "$work/vms/deb.qcow2"
-check "the parent, the folders, the images; no other file, nothing hidden" "$(rows)" "..|none/|sub/|deb.qcow2|my disk.img|./-odd.raw|win.VMDK|All files...|Go to...|"
+check "the parent, the folders, the images; no other file, nothing hidden" "$(rows)" "..|none/|sub/|./-odd.raw|deb.qcow2|my disk.img|win.VMDK|All files...|Go to...|"
 check "a folder says how many images it has" "$(grep -P '^sub/\t' "$work/rows" | cut -f2)" "2 images"
 check "one without says nothing" "$(grep -P '^none/\t' "$work/rows" | cut -f2)" ""
 check "the files left out are counted" "$(grep -P '^All files' "$work/rows" | cut -f2 | cut -d' ' -f1)" 2
