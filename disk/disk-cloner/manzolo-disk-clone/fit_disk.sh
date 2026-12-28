@@ -79,8 +79,10 @@ fit_minimum() {
             said=$(LC_ALL=C ntfsls -a "$part" 2>/dev/null) || { echo "its files cannot be read, to see whether Windows was shut down"; return 1; }
             if grep -qix 'hiberfil\.sys' <<< "$said"; then
                 # hibernated: the file begins with "hibr", or is shorter than a page (so does Linux read it)
-                info=$(ntfscat "$part" hiberfil.sys 2>/dev/null | head -c 4096 | od -An -v -tx1 | tr -d ' \n') \
-                    || { echo "the file Windows wakes up from cannot be read"; return 1; }
+                # its first page only: the file is as large as the memory, and ntfscat is cut short
+                # (that is no failure of it; one that reads nothing is)
+                info=$({ ntfscat "$part" hiberfil.sys 2>/dev/null || true; } | head -c 4096 | od -An -v -tx1 | tr -d ' \n') || info=""
+                [ -n "$info" ] || { echo "the file Windows wakes up from cannot be read"; return 1; }
                 if [ ${#info} -lt 8192 ] || [[ "${info:0:8}" =~ ^(68|48)(69|49)(62|42)(72|52)$ ]]; then said=hibr; fi
             fi
             if [ "$said" = hibr ]; then
@@ -330,6 +332,9 @@ fit_copy_shrunk() {
     FIT_DIR=$(mktemp -d "${TMPDIR:-/tmp}/manzolo_clone_fit_XXXXXX") || return 1
     # what the tool of the filesystem writes after the new end: little (the test of this tool
     # measures it); if it were more than this, the snapshot breaks and the copy is refused
+    if [ "$(df -B1 --output=avail "$FIT_DIR" 2>/dev/null | tail -n 1 | tr -d ' ')" -lt 67108864 ] 2>/dev/null; then
+        log "    ❌ ${TMPDIR:-/tmp} has less than 64 MiB free: there is no room to work in"; return 1
+    fi
     truncate -s 1G "$FIT_DIR/after" || return 1
     FIT_LOOP=$(losetup --find --show "$FIT_DIR/after") || { FIT_LOOP=""; return 1; }
     # the source as a device that cannot be written, whatever is put on top of it
@@ -424,7 +429,8 @@ ntfs_tell_start() {
             # ntfsresize leaves no spare copy after the new end: the first sector, already told, is put there
             if [ "$at" -gt 0 ] && [ "$DRY_RUN" != true ]; then
                 log "    The NTFS on $part gets the spare copy of its first sector (at byte $at)"
-                dd if="$part" of="$part" bs="$bytes" count=1 seek=$((at / bytes)) conv=notrunc,fsync status=none 2>> "$LOGFILE" || true
+                dd if="$part" of="$part" bs="$bytes" count=1 seek=$((at / bytes)) conv=notrunc,fsync status=none 2>> "$LOGFILE" \
+                    || { log "    ❌ The spare copy of the first sector could not be written on $part"; return 1; }
             fi
             continue
         fi
@@ -434,6 +440,11 @@ ntfs_tell_start() {
         if [ "$DRY_RUN" = true ]; then continue; fi
         # shellcheck disable=SC2059  # the bytes are the format
         printf "$(printf '\\x%02x\\x%02x\\x%02x\\x%02x' $((start & 255)) $((start >> 8 & 255)) $((start >> 16 & 255)) $((start >> 24 & 255)))" \
-            | dd of="$part" bs=1 seek=$((at + 28)) conv=notrunc,fsync status=none
+            | dd of="$part" bs=1 seek=$((at + 28)) conv=notrunc,fsync status=none 2>> "$LOGFILE" \
+            || { log "    ❌ The NTFS on $part could not be told where it begins (at byte $at)"; return 1; }
+        # read back: a write that did not get there is not taken for done
+        if [ "$(od -An -tu4 -j $((at + 28)) -N4 "$part" 2>/dev/null | tr -d ' ')" != "$start" ]; then
+            log "    ❌ The NTFS on $part does not tell where it begins, after it was written (at byte $at)"; return 1
+        fi
     done
 }

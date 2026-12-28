@@ -117,6 +117,7 @@ Without menus:
   manzolo-disk-clone --batch edit-partition   --source PARTITION [--label LABEL] [--part-name NAME]
   manzolo-disk-clone --list                 the disks and their partitions, one per line
   manzolo-disk-clone --plan --source DISK --target DISK    what disk-to-disk --keep-ids would do
+  manzolo-disk-clone --plan --source PARTITION --target DISK [--at BYTE]    whether it fits there, and how small it can be
   manzolo-disk-clone --stop PID             ends a run started without menus ("@@ pid" tells its number)
 
   disk-to-disk --keep-ids copies partition by partition, also on a smaller disk: when the
@@ -124,6 +125,8 @@ Without menus:
   NTFS) are made smaller, never below what they hold. The source is not touched.
   partition: one partition into the free space of a disk (the one BYTE is in, or the first with
   room), as a new partition of the same kind, of the same size or larger ("max": all that space).
+  A smaller size can be told, or be all the space there is: an ext2/3/4 or an NTFS is then made
+  smaller on the copy, never below what it holds, and a swap area is made again. Other kinds are not.
   The copy gets identifiers of its own, unless --keep-ids. Nothing else on the disk is touched.
   partition-to-image: the image of a small disk with a table and that partition alone, with its
   kind, name and identifiers; only what is in use is read. The partition must not be mounted.

@@ -85,7 +85,7 @@ new_partition() {
         paste_error "The $fs filesystem could not be made on $part (the log has the details)."; return 1
     fi
     sync "$part" 2>/dev/null || sync
-    PASTE_NUMBER=""
+    PASTE_NUMBER="" PASTE_TABLE=""
     udevadm settle 2>/dev/null || true
     log "✓ $part made"
     dialog --title "Success" --msgbox "PARTITION MADE!\n\n$part: $([ "$fs" = none ] && echo "no filesystem" || echo "$fs"), $(p2v_as_shown "$(blockdev --getsize64 "$part")")" 10 70

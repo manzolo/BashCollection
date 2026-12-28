@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: manzolo-disk-clone
-# PKG_VERSION: 2.12.2
+# PKG_VERSION: 2.13.0
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -146,7 +146,10 @@ main() {
     parse_args "$@"
     check_root "$@"
     if [ "$BATCH_OPERATION" = list ]; then list_disks; exit 0; fi
-    if [ "$BATCH_OPERATION" = plan ]; then plan_disks; exit; fi
+    if [ "$BATCH_OPERATION" = plan ]; then
+        if [ -b "$BATCH_SOURCE" ] && [ -e "/sys/class/block/${BATCH_SOURCE##*/}/partition" ]; then plan_partition; else plan_disks; fi
+        exit
+    fi
     if [ "$BATCH_OPERATION" = stop ]; then stop_run "$BATCH_NAME"; exit; fi
     trap cleanup EXIT INT TERM
     check_dependencies

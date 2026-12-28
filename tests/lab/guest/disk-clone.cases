@@ -555,8 +555,8 @@ tab=$(table "$OUT")
 paste --source "$(part "$MIX" 12)" --target "$OUT" --at $((2 * 1048576)) --yes; status "a byte that is in a partition: status 1" 1
 said message "no free space"; result "and the reason" $?
 paste --source "$(part "$MIX" 12)" --target "$OUT" --at there --yes; status "a place that is not a number: status 1" 1
-paste --source "$(part "$MIX" 2)" --target "$OUT" --size 1000 --yes; status "smaller than the original: status 1" 1
-said message "cannot be smaller"; result "and the reason" $?
+paste --source "$(part "$MIX" 2)" --target "$OUT" --size 1000 --yes; status "smaller than what it holds: status 1" 1
+said message "cannot be made as small"; result "and the reason" $?
 is "the table is as before" "$(table "$OUT")" "$tab"
 
 end=$(( $(begins "$(part "$OUT" 10)") + $(blockdev --getsize64 "$(part "$OUT" 10)") ))
@@ -724,7 +724,7 @@ is "nothing is left behind" "$(ls /tmp | grep -c clone_)" 0
 blank "$OUT" "$TWO"
 fi
 
-if want fit || want fitboot; then
+if want fit || want fitboot || want small; then
 T=$'\t'
 batch() { st=0; out=$(env -u TERM bash "$TOOL" "$@" < /dev/null 2>&1) || st=$?; }
 status() { is "$1" "$st" "$2"; [ "$st" = "$2" ] || tr '\r' '\n' <<< "$out" | grep -v '^ *$' | tail -n 14 | cut -c1-220 | sed 's/^/       | /'; }
@@ -871,6 +871,9 @@ m=$(mktemp -d); ntfs-3g -o remove_hiberfile "$(part "$OUT" 3)" "$m"; rm -f "$m/h
 grep -q "Windows did not shut it down" <<< "$(bash "$TOOL" --plan --source "$OUT" --target "$NVA" 2>&1)"; result "a file to wake up from shorter than a page: not shut down either" $?
 ntfs-3g -o remove_hiberfile "$(part "$OUT" 3)" "$m"; rm -f "$m/hiberfil.sys"; head -c 65536 /dev/zero > "$m/hiberfil.sys"; umount "$m"; settle "$OUT"
 is "a file to wake up from that is empty inside: Windows was shut down" "$(bash "$TOOL" --plan --source "$OUT" --target "$NVA" | head -n 1)" "plan${T}fit"
+# as large as the memory of a PC, more than a pipe holds: reading its first page is not a failure
+ntfs-3g "$(part "$OUT" 3)" "$m"; head -c 64M /dev/zero > "$m/hiberfil.sys"; umount "$m"; settle "$OUT"
+for n in 1 2 3 4 5; do is "a large file to wake up from, empty inside ($n): Windows was shut down" "$(bash "$TOOL" --plan --source "$OUT" --target "$NVA" | head -n 1)" "plan${T}fit"; done
 ntfs-3g "$(part "$OUT" 3)" "$m"; rm -f "$m/hiberfil.sys"; umount "$m"; rmdir "$m"; settle "$OUT"
 # a name that looks like the table, and a journal on another partition
 plain=$(bash "$TOOL" --plan --source "$OUT" --target "$NVA")
@@ -908,4 +911,158 @@ ext_fills "$(part "$TWO" 3)"; result "MBR: a sound ext4, as large as its partiti
 is "MBR: the NTFS knows where it begins" "$(od -An -tu4 -j28 -N4 "$(part "$TWO" 2)" | tr -d ' ')" "$(cat /sys/class/block/$(basename "$(part "$TWO" 2)")/start)"
 is "MBR: the identifiers of the filesystems" "$(uuid_of "$(part "$TWO" 1)") $(uuid_of "$(part "$TWO" 2)") $(uuid_of "$(part "$TWO" 3)")" "$(uuid_of "$(part "$OUT" 1)") $(uuid_of "$(part "$OUT" 2)") $(uuid_of "$(part "$OUT" 3)")"
 is "nothing is left of the work" "$(left_of_fit)" "0 0 0"
+fi
+
+if want small; then
+section "one partition into a free space smaller than it is"
+M=1048576
+table() { sfdisk -d "$1" 2>/dev/null | grep -v '^device:'; }
+begins() { echo $(( $(cat "/sys/class/block/${1#/dev/}/start") * 512 )); }
+kind_of() { lsblk -dno PARTTYPE,PARTLABEL "$1" | tr -s ' \n' ' '; }
+ntfs_serials() { local bk; bk=$(( $(od -An -tu8 -j40 -N8 "$1" | tr -d ' ') * 512 )); echo "$(od -An -tx8 -j72 -N8 "$1" | tr -d ' ') $(od -An -tx8 -j$((bk + 72)) -N8 "$1" | tr -d ' ')"; }
+ntfs_starts() { local bk; bk=$(( $(od -An -tu8 -j40 -N8 "$1" | tr -d ' ') * 512 )); echo "$(od -An -tu4 -j28 -N4 "$1" | tr -d ' ') $(od -An -tu4 -j$((bk + 28)) -N4 "$1" | tr -d ' ')"; }
+plan_of() { bash "$TOOL" --plan "$@" 2>&1; }
+paste() { batch --batch partition "$@"; }
+# the target: two small partitions with bytes of their own, a hole of 800 MiB between them, the
+# rest free. The second has a name that looks like a line of the table.
+target() {
+    blank "$NVA"; sgdisk -n1:2048:+8M -c1:first -n2:1656832:+8M -c2:'old size=7, start=9' "$NVA" >/dev/null; settle "$NVA"
+    head -c 8M /dev/urandom > "$(part "$NVA" 1)"; head -c 8M /dev/urandom > "$(part "$NVA" 2)"; settle "$NVA"
+    others=$(hash "$(part "$NVA" 1)")$(hash "$(part "$NVA" 2)"); tab=$(table "$NVA")
+}
+hole=$(( (2048 + 16384) * 512 )); rest=$(( (1656832 + 16384) * 512 ))
+untouched() { is "$1: the partitions that were there are as before" "$(hash "$(part "$NVA" 1)")$(hash "$(part "$NVA" 2)")" "$others"; is "$1: the source is as before" "$(hash "$OUT")" "$before"; is "$1: nothing is left of the work" "$(left_of_fit)" "0 0 0"; }
+refused() { status "$1: status 1" 1; said message "$2"; result "$1: the reason" $? "$(grep '^@@' <<< "$out" | cut -c1-300)"; is "$1: nothing was written" "$(table "$NVA")$(hash "$(part "$NVA" 1)")$(hash "$(part "$NVA" 2)")" "$tab$others"; }
+
+echo "   (the disks: source $(( $(size_of "$OUT") / M )) MiB, target $(( $(size_of "$NVA") / M )) MiB, small $(( $(size_of "$LIT") / M )) MiB)"
+blank "$OUT"
+sgdisk -n1:2048:+1800M -t1:8300 -c1:home -n2:0:+1800M -t2:0700 -c2:'Basic data' -n3:0:+200M -t3:8200 -c3:swap -n4:0:+400M -t4:8300 -c4:xfs \
+    -n5:0:+128M -t5:8309 -c5:secret -n6:0:+200M -t6:0700 -c6:fat "$OUT" >/dev/null; settle "$OUT"
+mkfs.ext4 -qL home "$(part "$OUT" 1)"; mkfs.ntfs -Qq -L windows "$(part "$OUT" 2)" >/dev/null 2>&1; mkswap -L myswap "$(part "$OUT" 3)" >/dev/null
+mkfs.xfs -qf "$(part "$OUT" 4)"; echo -n secret | cryptsetup luksFormat -q --type luks2 --pbkdf pbkdf2 --pbkdf-force-iterations 1000 "$(part "$OUT" 5)" -
+mkfs.vfat -F32 "$(part "$OUT" 6)" >/dev/null
+m=$(mktemp -d)
+mount "$(part "$OUT" 1)" "$m"; spread "$m" 50; fill "$m"; umount "$m"
+ntfs-3g "$(part "$OUT" 2)" "$m"; spread "$m" 50; fill "$m"; umount "$m"; rmdir "$m"; settle "$OUT"
+before=$(hash "$OUT"); home=$(contents_of "$(part "$OUT" 1)"); win=$(contents_of "$(part "$OUT" 2)")
+target
+
+# the plan: one line, and the numbers
+plan=$(plan_of --source "$(part "$OUT" 1)" --target "$NVA" --at "$hole")
+is "the plan of an ext4 into the hole: made smaller, from its first byte, as large as the hole" "$(cut -f1-4 <<< "$plan")" "plan${T}shrink${T}$hole${T}$((800 * M))"
+least=$(cut -f5 <<< "$plan"); used=$(cut -f6 <<< "$plan")
+[ "$used" -gt $((200 * M)) ] && [ "$least" -gt "$used" ] && [ "$least" -le $((800 * M)) ] && [ $((least % M)) = 0 ]; result "the least it can be: whole megabytes, more than what is in use, not more than the hole" $? "$plan"
+is "the plan of the NTFS: made smaller too" "$(plan_of --source "$(part "$OUT" 2)" --target "$NVA" --at "$hole" | cut -f1-4)" "plan${T}shrink${T}$hole${T}$((800 * M))"
+is "the plan of the swap area into 800 MiB: as it is" "$(plan_of --source "$(part "$OUT" 3)" --target "$NVA" --at "$hole" | cut -f1-2)" "plan${T}as-it-is"
+# with no place told: the first space it fits in as it is, or the first it fits in made smaller
+if [ $(( $(size_of "$NVA") - rest )) -gt $((1802 * M)) ]; then want="plan${T}as-it-is${T}$rest"; else want="plan${T}shrink${T}$hole"; fi
+is "the plan with no place told: the first space it fits in" "$(plan_of --source "$(part "$OUT" 1)" --target "$NVA" | cut -f1-3)" "$want"
+is "an XFS of 400 MiB into the hole of 800: as it is" "$(plan_of --source "$(part "$OUT" 4)" --target "$NVA" --at "$hole" | cut -f1-2)" "plan${T}as-it-is"
+sgdisk -n3:18432:+700M "$NVA" >/dev/null 2>&1; settle "$NVA"; left=$((hole + 750 * M))    # the hole is of 100 MiB now
+said=$(plan_of --source "$(part "$OUT" 4)" --target "$NVA" --at "$left"); is "an XFS into a smaller space: no, in one line" "$(cut -f1-2 <<< "$said") $(wc -l <<< "$said")" "plan${T}no 1"
+grep -q "xfs filesystem is not made smaller" <<< "$said"; result "an XFS: the reason" $? "$said"
+said=$(plan_of --source "$(part "$OUT" 5)" --target "$NVA" --at "$left"); grep -q "is encrypted" <<< "$said"; result "a LUKS partition: the reason" $? "$said"
+said=$(plan_of --source "$(part "$OUT" 6)" --target "$NVA" --at "$left"); grep -q "vfat filesystem is not made smaller" <<< "$said"; result "a FAT: the reason" $? "$said"
+said=$(plan_of --source "$(part "$OUT" 1)" --target "$NVA" --at "$left"); grep -q "it needs .* at least" <<< "$said" && grep -q "are in use" <<< "$said"; result "an ext4 into less than it can be: the reason, with the numbers" $? "$said"
+is "a swap area of 200 MiB into 100: made again, smaller" "$(plan_of --source "$(part "$OUT" 3)" --target "$NVA" --at "$left" | cut -f1-2)" "plan${T}shrink"
+is "the plan wrote nothing" "$(hash "$OUT")" "$before"
+target
+
+# an ext4, all the hole
+paste --source "$(part "$OUT" 1)" --target "$NVA" --at "$hole" --size max; status "an ext4 into the hole: a question waits" 3
+said confirm "made SMALLER" && said confirm "is only read"; result "it says that the copy is made smaller, and that the source is only read" $? "$(grep '^@@' <<< "$out" | cut -c1-400)"
+is "nothing was written yet" "$(table "$NVA")" "$tab"
+paste --source "$(part "$OUT" 1)" --target "$NVA" --at "$hole" --size max --approve "$(token)"; status "with its token: status 0" 0; settle "$NVA"; c=$(part "$NVA" 3)
+is "ext4: where it was asked, as large as it was asked" "$(begins "$c") $(size_of "$c")" "$hole $((800 * M))"
+is "ext4: kind and name of the partition" "$(kind_of "$c")" "$(kind_of "$(part "$OUT" 1)")"
+is "ext4: every file" "$(contents_of "$c")" "$home"
+ext_fills "$c"; result "ext4: a sound filesystem, as large as its partition" $?
+is "ext4: its label" "$(blkid -p -o value -s LABEL "$c")" home
+[ -n "$(uuid_of "$c")" ] && [ "$(uuid_of "$c")" != "$(uuid_of "$(part "$OUT" 1)")" ]; result "ext4: an identifier of its own" $?
+untouched ext4
+
+# the least it can be, and a megabyte less
+target
+paste --source "$(part "$OUT" 1)" --target "$NVA" --at "$hole" --size $((least - M)) --yes; refused "a megabyte less than the least" "cannot be made as small"
+paste --source "$(part "$OUT" 1)" --target "$NVA" --at "$hole" --size "$least" --keep-ids --yes; status "the least it can be: status 0" 0; settle "$NVA"; c=$(part "$NVA" 3)
+is "least: as large as it was asked" "$(size_of "$c")" "$least"
+is "least: every file" "$(contents_of "$c")" "$home"
+ext_fills "$c"; result "least: a sound filesystem, as large as its partition" $?
+is "least: the identifiers of the original, as asked" "$(uuid_of "$c") $(lsblk -dno PARTUUID "$c")" "$(uuid_of "$(part "$OUT" 1)") $(lsblk -dno PARTUUID "$(part "$OUT" 1)")"
+untouched least
+
+# an NTFS, with a size that is told; then another with an identifier of its own, where there is room
+target
+paste --source "$(part "$OUT" 2)" --target "$NVA" --at "$hole" --size $((700 * M + 524288)) --keep-ids; said confirm "Windows checks a volume"; result "an NTFS: it tells of the check Windows will do" $?
+paste --source "$(part "$OUT" 2)" --target "$NVA" --at "$hole" --size $((700 * M + 524288)) --keep-ids --yes; status "an NTFS into the hole, 700 MiB and a half: status 0" 0; settle "$NVA"; c=$(part "$NVA" 3)
+is "ntfs: where it was asked, as large as it was asked" "$(begins "$c") $(size_of "$c")" "$hole $((700 * M + 524288))"
+is "ntfs: every file" "$(contents_of "$c")" "$win"
+ntfsresize --info --force --no-progress-bar "$c" >/dev/null 2>&1; result "ntfs: a sound NTFS" $?
+[ $(( $(size_of "$c") / 512 - $(od -An -tu8 -j40 -N8 "$c") )) -le 8 ]; result "ntfs: as large as its partition" $?
+is "ntfs: the identifier of the original, as asked" "$(uuid_of "$c")" "$(uuid_of "$(part "$OUT" 2)")"
+is "ntfs: both boot sectors know where it begins" "$(ntfs_starts "$c")" "$(( $(begins "$c") / 512 )) $(( $(begins "$c") / 512 ))"
+paste --source "$(part "$OUT" 2)" --target "$NVA" --at "$rest" --size $((900 * M)) --yes; status "the NTFS again, 900 MiB, after the second: status 0" 0; settle "$NVA"; c=$(part "$NVA" 4)
+is "ntfs, second: where it was asked, as large as it was asked" "$(begins "$c") $(size_of "$c")" "$rest $((900 * M))"
+is "ntfs, second: every file" "$(contents_of "$c")" "$win"
+[ -n "$(uuid_of "$c")" ] && [ "$(uuid_of "$c")" != "$(uuid_of "$(part "$OUT" 2)")" ]; result "ntfs, second: an identifier of its own" $?
+read -r one two <<< "$(ntfs_serials "$c")"; [ "$one" = "$two" ]; result "ntfs, second: the same serial in both boot sectors" $? "$one $two"
+is "ntfs, second: both boot sectors know where it begins" "$(ntfs_starts "$c")" "$(( $(begins "$c") / 512 )) $(( $(begins "$c") / 512 ))"
+ntfsresize --info --force --no-progress-bar "$c" >/dev/null 2>&1; result "ntfs, second: a sound NTFS" $?
+untouched ntfs
+
+# a swap area: made again
+target
+paste --source "$(part "$OUT" 3)" --target "$NVA" --at "$hole" --size $((50 * M)) --yes; status "a swap area in 50 MiB: status 0" 0; settle "$NVA"; c=$(part "$NVA" 3)
+is "swap: its size, its kind, its label" "$(size_of "$c") $(blkid -p -o value -s TYPE -s LABEL "$c" | sort | tr '\n' ' ')" "$((50 * M)) myswap swap "
+[ "$(uuid_of "$c")" != "$(uuid_of "$(part "$OUT" 3)")" ]; result "swap: an identifier of its own" $?
+paste --source "$(part "$OUT" 3)" --target "$NVA" --at "$((hole + 60 * M))" --size $((50 * M)) --keep-ids --yes; status "and with the identifiers kept: status 0" 0; settle "$NVA"
+is "swap, kept: the identifier of the original" "$(uuid_of "$(part "$NVA" 4)")" "$(uuid_of "$(part "$OUT" 3)")"
+untouched swap
+
+# what is not made smaller, and why
+target
+paste --source "$(part "$OUT" 4)" --target "$NVA" --at "$hole" --size $((300 * M)) --yes; refused "an XFS" "xfs filesystem is not made smaller"
+paste --source "$(part "$OUT" 5)" --target "$NVA" --at "$hole" --size $((64 * M)) --yes; refused "a LUKS partition" "is encrypted"
+paste --source "$(part "$OUT" 6)" --target "$NVA" --at "$hole" --size $((100 * M)) --yes; refused "a FAT" "vfat filesystem is not made smaller"
+paste --source "$(part "$OUT" 1)" --target "$NVA" --at "$hole" --size 1000 --yes; refused "a size of nothing" "cannot be made as small"
+paste --source "$(part "$OUT" 1)" --target "$NVA" --at "$hole" --yes; refused "no size told, and a hole smaller than it" "do not fit"
+m=$(mktemp -d); mount "$(part "$OUT" 1)" "$m"; dd if=/dev/zero of="$m/big" bs=1M status=none 2>/dev/null; umount "$m"
+paste --source "$(part "$OUT" 1)" --target "$NVA" --at "$hole" --size max --yes; refused "an ext4 that is full" "cannot be made"
+mount "$(part "$OUT" 1)" "$m"; rm "$m/big"; umount "$m"
+ntfs-3g "$(part "$OUT" 2)" "$m"; { printf 'hibr'; head -c 8192 /dev/zero; } > "$m/hiberfil.sys"; umount "$m"; settle "$OUT"
+paste --source "$(part "$OUT" 2)" --target "$NVA" --at "$hole" --size max --yes; refused "a Windows that was not shut down" "Windows did not shut it down"
+is "and its plan says no" "$(plan_of --source "$(part "$OUT" 2)" --target "$NVA" --at "$hole" | cut -f1-2)" "plan${T}no"
+ntfs-3g -o remove_hiberfile "$(part "$OUT" 2)" "$m"; rm -f "$m/hiberfil.sys"; umount "$m"; rmdir "$m"; settle "$OUT"; before=$(hash "$OUT")
+
+# a disk with no table, and no place told: a table is written, and all of the disk is taken
+blank "$NVA"
+paste --source "$(part "$OUT" 1)" --target "$NVA" --size $((1000 * M)) --yes; status "an empty disk, 1000 MiB of it: status 0" 0; settle "$NVA"
+is "empty disk: a GPT, the size that was asked" "$(blkid -p -o value -s PTTYPE "$NVA") $(size_of "$(part "$NVA" 1)")" "gpt $((1000 * M))"
+is "empty disk: every file" "$(contents_of "$(part "$NVA" 1)")" "$home"
+ext_fills "$(part "$NVA" 1)"; result "empty disk: a sound filesystem, as large as its partition" $?
+is "empty disk: nothing is left of the work" "$(left_of_fit)" "0 0 0"
+target
+
+# stopped while it works, at several moments: the half partition is not left, nor what worked on it
+for late in 0 0.05 0.2 1 3; do
+    env -u TERM bash "$TOOL" --batch partition --source "$(part "$OUT" 2)" --target "$NVA" --at "$hole" --size max --yes < /dev/null > /work/small.out 2>&1 & run=$!
+    caught=no; for ((n = 0; n < 600; n++)); do if dmsetup ls 2>/dev/null | grep -q manzolo_fit; then caught=yes; break; fi; kill -0 $run 2>/dev/null || break; sleep 0.05; done
+    sleep "$late"
+    bash "$TOOL" --stop "$(awk -F'\t' '$2 == "pid" { print $3 }' /work/small.out | head -n 1)" 2>/dev/null; st=0; wait $run || st=$?
+    is "a stop $late s after the filesystem began to be made smaller: caught at work, status 1" "$caught $st" "yes 1"
+    sleep 1; settle "$NVA"
+    is "stop at $late s: the table and the other partitions are as before" "$(table "$NVA")$(hash "$(part "$NVA" 1)")$(hash "$(part "$NVA" 2)")" "$tab$others"
+    is "stop at $late s: nothing is left of the work" "$(left_of_fit)" "0 0 0"
+done
+# the same on a disk that had no table: the table that was written goes away with the partition
+blank "$NVA"; zero=$(hash "$NVA" $((4 * M)))
+env -u TERM bash "$TOOL" --batch partition --source "$(part "$OUT" 2)" --target "$NVA" --size $((1000 * M)) --yes < /dev/null > /work/small.out 2>&1 & run=$!
+caught=no; for ((n = 0; n < 600; n++)); do if dmsetup ls 2>/dev/null | grep -q manzolo_fit; then caught=yes; break; fi; kill -0 $run 2>/dev/null || break; sleep 0.05; done
+sleep 0.5; bash "$TOOL" --stop "$(awk -F'\t' '$2 == "pid" { print $3 }' /work/small.out | head -n 1)" 2>/dev/null; st=0; wait $run || st=$?
+is "a stop on a disk that had no table: caught at work, status 1" "$caught $st" "yes 1"
+sleep 1; settle "$NVA"
+is "no table is left on it, nor a partition" "$(blkid -p -o value -s PTTYPE "$NVA")$(lsblk -nro NAME "$NVA" | wc -l)" "1"
+is "and nothing of the work" "$(left_of_fit)" "0 0 0"
+is "the source is as before, after all of it" "$(hash "$OUT")" "$before"
+rm -f /work/small.out; blank "$OUT" "$NVA" "$LIT"
 fi

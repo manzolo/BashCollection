@@ -228,8 +228,8 @@ p2v_detach_loop() {
 }
 
 p2v_release() {
-    paste_undo
-    fit_release
+    # what works on the new partition goes first; if it does not go, the partition is left to be seen
+    if fit_release; then paste_undo; else PASTE_NUMBER="" PASTE_TABLE=""; fi
     p2v_detach_loop
     if [ -n "$P2V_TEMP_IMAGE" ]; then
         # a loop device attached just before a stop, whose name was never told
