@@ -99,6 +99,17 @@ check "foreign nbd1 disconnected on request" called "qemu-nbd --disconnect $work
 check "foreign mount unmounted on request"   called "umount /mnt/theirs"
 check "free nbd2 never touched"              not_called "nbd2"
 
+# ---- 3b. --all, answer yes, but a LUKS mapping stands on the device ----
+echo "== cleanup_nbd_devices --all, answer yes, volumes open on the device"
+reset_world; WHIPTAIL_ANSWER=0
+mkdir -p "$work/sys/nbd1/nbd1p1/holders/dm-3/dm"; echo luks_theirs > "$work/sys/nbd1/nbd1p1/holders/dm-3/dm/name"
+cleanup_nbd_devices --all
+check "the device is not pulled from under them" not_called "--disconnect $work/dev/nbd1"
+check "nobody is killed for it"                  not_called "fuser -km $work/dev/nbd1"
+check "nothing of it is unmounted"               not_called "/mnt/theirs"
+check "the user is told which volume"            grep -q "whiptail.*Left attached.*luks_theirs" "$CALLS"
+check "our nbd0 still disconnected"              called "qemu-nbd --disconnect $work/dev/nbd0"
+
 # ---- 4. exit cleanup: temp NVRAM and kernel module --------------------
 echo "== cleanup (exit trap)"
 reset_world; WHIPTAIL_ANSWER=0

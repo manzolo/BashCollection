@@ -85,22 +85,3 @@ show_detailed_info() {
 
     whiptail --title "Details of $(basename "$file")" --msgbox "$info" 25 100
 }
-
-# Function to safely get a numeric size for resizing
-get_size() {
-    local size_input=$(whiptail --title "Resize Image" --inputbox "Enter new size (e.g., 20G, 50M):" 8 60 3>&1 1>&2 2>&3)
-    local result=$?
-    
-    if [ $result -ne 0 ]; then
-        return 1
-    fi
-    
-    # Convert to bytes
-    local size_bytes=$(numfmt --from=iec "$size_input" 2>/dev/null)
-    if [ -z "$size_bytes" ]; then
-        whiptail --msgbox "Invalid size format. Please use a format like 20G or 50M." 8 60
-        return 1
-    fi
-    
-    echo "$size_input"
-}

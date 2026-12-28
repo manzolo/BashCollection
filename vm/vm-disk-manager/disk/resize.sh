@@ -131,8 +131,9 @@ resize_ext_filesystem() {
         whiptail --msgbox "Ext filesystem resized successfully!" 8 60
         return 0
     elif [ $result -eq 2 ]; then
-        whiptail --msgbox "Ext resize completed with warnings.\nThe filesystem should be functional but a manual check is recommended." 10 60
-        return 0
+        # it is larger, and it is not sound: not a success, and not to be started as it is
+        whiptail --title "Filesystem errors" --msgbox "The filesystem was resized, but the check that follows found errors in it.\n\nRepair it before the image is started or mounted: with the image attached (qemu-nbd -c), run e2fsck -f on the partition.\n\nDetails: $LOG_FILE" 14 72
+        return 1
     else
         whiptail --msgbox "Error resizing ext filesystem.\nCheck the log file for details." 10 60
         return 1
@@ -518,7 +519,7 @@ grow_mounted_filesystem() {
     (
         echo 10
         echo "# Mounting the $fs_name filesystem..."
-        if ! mount "$target_dev" "$mount_dir" 2>>"$LOG_FILE"; then
+        if ! mount -o nosuid,nodev "$target_dev" "$mount_dir" 2>>"$LOG_FILE"; then
             log "Cannot mount $target_dev to grow it"
             exit 1
         fi

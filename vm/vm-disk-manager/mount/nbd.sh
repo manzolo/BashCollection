@@ -30,7 +30,7 @@ connect_nbd() {
     # The state of this run is of one device: a second one would make it forget the first
     if [ -n "$NBD_DEVICE" ]; then
         log "$NBD_DEVICE is still attached by this session"
-        whiptail --msgbox "This session still has $NBD_DEVICE attached:\n\n${MOUNTED_PATHS[*]:-(nothing mounted)}\n\nLet go of it first: Mount/Unmount > NBD Cleaner." 12 70
+        whiptail --msgbox "This session still has $NBD_DEVICE attached:\n\n${MOUNTED_PATHS[*]:-(nothing mounted)}\n\nLet go of it first: Clean NBD, in the main menu." 12 70
         return 1
     fi
 
@@ -297,8 +297,10 @@ mount_with_nbd() {
         echo 40
         echo "# Attempting to mount..."
         
-        # Prepare mount options
-        local mount_opts=""
+        # Prepare mount options. A setuid program or a device file of the image would be one of
+        # this computer for whoever can reach the mount point: neither counts here (the chroot,
+        # which is the system of the image, gives them back inside its own namespace)
+        local safe_opts="nosuid,nodev"
         local uid_gid_opts=""
         if [ -n "$original_user" ]; then
             local original_uid=$(id -u "$original_user" 2>/dev/null)
@@ -311,7 +313,7 @@ mount_with_nbd() {
         echo 60
         # Try mounting with detected filesystem type and user options
         if [ -n "$detected_fs" ] && [ -n "$uid_gid_opts" ]; then
-            if mount -t "$detected_fs" -o "$uid_gid_opts" "$device_to_mount" "$mount_point" 2>>"$LOG_FILE"; then
+            if mount -t "$detected_fs" -o "$safe_opts,$uid_gid_opts" "$device_to_mount" "$mount_point" 2>>"$LOG_FILE"; then
                 echo "mount_success=true" > "/tmp/mount_result_$$"
                 log "Mounted successfully with filesystem type: $detected_fs and user options"
             else
@@ -323,7 +325,7 @@ mount_with_nbd() {
         if [ ! -f "/tmp/mount_result_$$" ] && [ -n "$detected_fs" ]; then
             echo 70
             echo "# Retrying without user options..."
-            if mount -t "$detected_fs" "$device_to_mount" "$mount_point" 2>>"$LOG_FILE"; then
+            if mount -t "$detected_fs" -o "$safe_opts" "$device_to_mount" "$mount_point" 2>>"$LOG_FILE"; then
                 echo "mount_success=true" > "/tmp/mount_result_$$"
                 log "Mounted successfully with filesystem type: $detected_fs"
             else
@@ -336,7 +338,7 @@ mount_with_nbd() {
             echo 80
             echo "# Retrying with auto-detection..."
             if [ -n "$uid_gid_opts" ]; then
-                if mount -o "$uid_gid_opts" "$device_to_mount" "$mount_point" 2>>"$LOG_FILE"; then
+                if mount -o "$safe_opts,$uid_gid_opts" "$device_to_mount" "$mount_point" 2>>"$LOG_FILE"; then
                     echo "mount_success=true" > "/tmp/mount_result_$$"
                     log "Mounted successfully with auto-detection and user options"
                 else
@@ -349,7 +351,7 @@ mount_with_nbd() {
         if [ ! -f "/tmp/mount_result_$$" ]; then
             echo 90
             echo "# Final attempt with basic mount..."
-            if mount "$device_to_mount" "$mount_point" 2>>"$LOG_FILE"; then
+            if mount -o "$safe_opts" "$device_to_mount" "$mount_point" 2>>"$LOG_FILE"; then
                 echo "mount_success=true" > "/tmp/mount_result_$$"
                 log "Mounted successfully with basic mount"
             else
@@ -431,7 +433,7 @@ mount_with_nbd() {
                 fi
                 ;;
             3)
-                whiptail --msgbox "Partition mounted at: $mount_point\n\nReturning to menu. Use 'Active Mount Points' to manage." 10 70 3>&1 1>&2 2>&3
+                whiptail --msgbox "Partition mounted at: $mount_point\n\nIt stays mounted until Clean NBD, another image or the exit." 10 70 3>&1 1>&2 2>&3
                 return 0
                 ;;
             *)

@@ -52,13 +52,19 @@ The most powerful tool in this collection for managing QEMU/KVM virtual disk ima
 ### Usage
 
 ```bash
-sudo vm-disk-manager
+sudo vm-disk-manager                 # choose the image from the menus
+sudo vm-disk-manager disk.qcow2      # this image: straight to the main menu
 ```
 
-The script will:
-1. Check and install dependencies
-2. Present a file browser to select a disk image
-3. Show the main menu with available operations
+Without an image on the command line the tool offers the last images used, those of the
+folder it was started in and those of `/var/lib/libvirt/images`. *Browse...* goes through the
+folders: only folders and disk images are listed (a folder says how many images it has),
+*All files...* shows the rest, *Go to...* takes a path or a known place. In every menu the first
+letter of a row goes to it, and Esc goes back.
+
+The main menu is one list of everything the tool does, in four groups: look (details,
+partitions), mount (NBD, guestmount, active mounts, NBD cleaner), change (resize, GParted Live,
+compress), start (QEMU, UEFI NVRAM).
 
 ### Screenshots
 

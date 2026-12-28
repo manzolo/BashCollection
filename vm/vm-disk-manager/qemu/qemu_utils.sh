@@ -71,23 +71,31 @@ find_ovmf_firmware() {
     return 0
 }
 
+# nvram_file_of IMAGE: where the UEFI settings of an image are kept. The name has the path of
+# the image in it: two images called disk.qcow2 in two folders are two machines. One kept under
+# the name alone, as it was before 4.3.0, goes to the first image of that name that asks.
+nvram_file_of() {
+    local image dir name
+    image=$(readlink -f -- "$1" 2>/dev/null) || image=$1
+    dir="$HOME/.local/share/vm-disk-manager/nvram"
+    name="$(basename -- "$image").$(printf '%s' "$image" | sha1sum | cut -c1-10).nvram.fd"
+    if [ ! -e "$dir/$name" ] && [ -f "$dir/$(basename -- "$image").nvram.fd" ]; then
+        mv -n -- "$dir/$(basename -- "$image").nvram.fd" "$dir/$name" 2>/dev/null
+    fi
+    echo "$dir/$name"
+}
+
 # Get or create persistent NVRAM file for a VM disk
 # This allows UEFI settings (boot order, etc.) to persist across VM reboots
 get_persistent_nvram() {
     local vm_disk="$1"
     local ovmf_vars_template="$2"
 
-    # Create NVRAM storage directory
-    local nvram_dir="$HOME/.local/share/vm-disk-manager/nvram"
-    if [ ! -d "$nvram_dir" ]; then
-        mkdir -p "$nvram_dir" 2>/dev/null || nvram_dir="/tmp/vm-disk-manager-nvram"
-        mkdir -p "$nvram_dir"
-        log "Created NVRAM storage directory: $nvram_dir" >> "$LOG_FILE"
-    fi
-
-    # Generate NVRAM filename based on VM disk path (sanitize the name)
-    local vm_basename=$(basename "$vm_disk")
-    local nvram_file="$nvram_dir/${vm_basename}.nvram.fd"
+    # Where it cannot be kept the machine gets a temporary one (see the caller): a folder of
+    # /tmp with a name anybody can guess is not a place for what QEMU, as root, writes
+    local nvram_file
+    nvram_file=$(nvram_file_of "$vm_disk")
+    mkdir -p "$(dirname "$nvram_file")" 2>/dev/null || return 1
 
     # If NVRAM file doesn't exist and we have a template, create it
     if [ ! -f "$nvram_file" ] && [ -n "$ovmf_vars_template" ] && [ -f "$ovmf_vars_template" ]; then
@@ -108,9 +116,8 @@ get_persistent_nvram() {
 # Reset NVRAM for a specific VM (delete the persistent NVRAM file)
 reset_nvram() {
     local vm_disk="$1"
-    local nvram_dir="$HOME/.local/share/vm-disk-manager/nvram"
-    local vm_basename=$(basename "$vm_disk")
-    local nvram_file="$nvram_dir/${vm_basename}.nvram.fd"
+    local nvram_file
+    nvram_file=$(nvram_file_of "$vm_disk")
 
     if [ -f "$nvram_file" ]; then
         rm -f "$nvram_file"
@@ -161,8 +168,8 @@ setup_network_args() {
             fi
             ;;
         "none")
-            # No networking
-            net_args=()
+            # No network card at all: with no argument QEMU adds its default one, with NAT
+            net_args=(-nic none)
             log "No networking configured" >> "$LOG_FILE"
             ;;
         *)
@@ -226,8 +233,8 @@ configure_uefi_boot() {
     local network_mode=${5:-user}
     local audio_enabled=${6:-yes}
 
-    local ovmf_info=$(find_ovmf_firmware)
-    if [ $? -ne 0 ]; then
+    local ovmf_info
+    if ! ovmf_info=$(find_ovmf_firmware); then
         local install_cmd="sudo apt install ovmf"
         if command -v dnf &>/dev/null; then
             install_cmd="sudo dnf install edk2-ovmf"
@@ -261,8 +268,8 @@ configure_uefi_boot() {
 
     if [ -n "$ovmf_vars" ] && [ "$ovmf_vars" != "$ovmf_code" ]; then
         # Use separate CODE and VARS (modern approach with persistent NVRAM)
-        local persistent_nvram=$(get_persistent_nvram "$file" "$ovmf_vars")
-        if [ $? -eq 0 ] && [ -f "$persistent_nvram" ]; then
+        local persistent_nvram
+        if persistent_nvram=$(get_persistent_nvram "$file" "$ovmf_vars") && [ -f "$persistent_nvram" ]; then
             # Use persistent NVRAM for this VM
             qemu_args+=(-drive "if=pflash,format=raw,readonly=on,file=$ovmf_code"
                        -drive "if=pflash,format=raw,file=${persistent_nvram//,/,,}")
@@ -311,8 +318,9 @@ configure_headless_boot() {
                -cpu "$([ -n "$kvm_option" ] && echo host || echo max)"
                -smp "2"
                -nographic
-               -serial "stdio"
-               -monitor "telnet:127.0.0.1:4444,server,nowait"
+               # console and monitor on this terminal (Ctrl+A C, Ctrl+A X): a monitor on a TCP port
+               # is QEMU, running as root, at the orders of whoever is on this computer
+               -serial "mon:stdio"
                "${net_args[@]}")
     
     log "Headless boot configuration: file=$file, format=$file_format, memory=$memory, network=$network_mode, audio=disabled" >> "$LOG_FILE"
@@ -371,10 +379,9 @@ get_user_preferences() {
         "8192" "8 GB RAM"
     )
     
-    local memory=$(whiptail --title "Memory Configuration" --menu "Select RAM amount:" 12 50 4 "${memory_options[@]}" --default-item "$default_memory" 3>&1 1>&2 2>&3)
-    if [ $? -ne 0 ]; then
-        return 1  # User cancelled, exit function with error
-    fi
+    # Esc at any of the three questions: no machine is started
+    local memory network audio
+    memory=$(whiptail --title "Memory Configuration" --default-item "$default_memory" --menu "Select RAM amount:" 12 50 4 "${memory_options[@]}" 3>&1 1>&2 2>&3) || return 1
     
     # Network selection
     local network_options=(
@@ -384,10 +391,7 @@ get_user_preferences() {
         "none" "No Network"
     )
     
-    local network=$(whiptail --title "Network Configuration" --menu "Select networking:" 12 60 4 "${network_options[@]}" --default-item "$default_network" 3>&1 1>&2 2>&3)
-    if [ $? -ne 0 ]; then
-        return 1  # User cancelled, exit function with error
-    fi
+    network=$(whiptail --title "Network Configuration" --default-item "$default_network" --menu "Select networking:" 12 60 4 "${network_options[@]}" 3>&1 1>&2 2>&3) || return 1
     
     # Audio selection
     local audio_options=(
@@ -395,10 +399,7 @@ get_user_preferences() {
         "no" "Disable Audio"
     )
     
-    local audio=$(whiptail --title "Audio Configuration" --menu "Select audio option:" 10 50 2 "${audio_options[@]}" --default-item "$default_audio" 3>&1 1>&2 2>&3)
-    if [ $? -ne 0 ]; then
-        return 1  # User cancelled, exit function with error
-    fi
+    audio=$(whiptail --title "Audio Configuration" --default-item "$default_audio" --menu "Select audio option:" 10 50 2 "${audio_options[@]}" 3>&1 1>&2 2>&3) || return 1
     
     echo "$memory|$network|$audio"
     return 0

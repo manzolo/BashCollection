@@ -35,6 +35,9 @@ run_chroot_isolated() {
     unshare -m bash -c "
         set -e
         mount --make-rprivate /
+        # The image was mounted without setuid programs and device files (mount/nbd.sh): inside
+        # its own system they count again, and only in this namespace
+        mount -o remount,bind,suid,dev '$root' 2>/dev/null || true
 
         # Ensure required mountpoints exist
         for d in proc sys dev dev/pts run; do

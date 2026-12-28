@@ -1,25 +1,20 @@
 #!/bin/bash
 
-# A simple function to get file info (already in your script, but for context)
-get_file_info() {
-    local file=$1
-    local size_on_disk=$(du -sh "$file" 2>/dev/null | awk '{print $1}')
-    local virtual_size=$(sudo qemu-img info "$file" 2>/dev/null | grep "virtual size" | awk '{print $3$4}')
-    local format=$(sudo qemu-img info "$file" 2>/dev/null | grep "file format:" | awk '{print $3}')
-    echo "$size_on_disk" "$virtual_size" "$format"
-}
-
-# New function to handle the "Change Image" action
+# Another image: what stands on the current one is let go of first, and if something of it is
+# still in use the current one stays, with what it has. Esc keeps the current one.
 handle_change_image() {
-    local new_file=$(select_file)
-    if [ $? -eq 0 ] && [ -f "$new_file" ]; then
-        log "Changing image to: $new_file"
-        cleanup_all_state
-        current_file="$new_file"
-        #whiptail --msgbox "Image changed successfully!\n\nNew image: $(basename "$new_file")" 10 60
-    else
-        whiptail --msgbox "Selection cancelled. Staying on the current image." 8 60
+    local new_file
+    new_file=$(select_file) || return 0
+    [ -f "$new_file" ] || return 0
+    [ "$new_file" != "$current_file" ] || return 0
+    log "Changing image to: $new_file"
+    cleanup_all_state
+    if [ -n "$NBD_DEVICE" ] || [ ${#MOUNTED_PATHS[@]} -gt 0 ]; then
+        log "Still on $current_file: ${NBD_DEVICE:-} ${MOUNTED_PATHS[*]} still in use"
+        whiptail --title "Still in use" --msgbox "$(basename "$current_file") is still in use, and stays the current image:\n\n${MOUNTED_PATHS[*]:-$NBD_DEVICE}\n\nClose what is using it, then Clean NBD, and choose the other image again." 13 72
+        return 1
     fi
+    current_file="$new_file"
 }
 
 # New function to handle the "Resize Image" action
@@ -69,39 +64,6 @@ cleanup_all_state() {
     log "State cleanup complete."
 }
 
-handle_mount_menu() {
-    local file=$1
-    while true; do
-        local menu_title="Mount/Unmount Options for $(basename "$file")"
-        local menu_items=(
-            "1" "🗂️  Safe Mount (guestmount)"
-            "2" "💾 Advanced Mount (NBD)"
-            "3" "📋 Active Mount Points"
-            "4" "🧹 NBD Cleaner"
-            "5" "🚪 Back to Main Menu"
-        )
-        local choice=$(whiptail --title "$menu_title" --menu "Select a mounting option:" 20 70 12 "${menu_items[@]}" 3>&1 1>&2 2>&3)
-
-        case $choice in
-            1)
-                mount_with_guestmount "$file"
-                ;;
-            2)
-                mount_with_nbd "$file"
-                ;;
-            3)
-                show_active_mounts
-                ;;
-            4)
-                cleanup_nbd_devices --all
-                ;;
-            5|"")
-                return
-                ;;
-        esac
-    done
-}
-
 handle_image_compression() {
     local file=$1
     local filename=$(basename -- "$file")
@@ -124,40 +86,10 @@ handle_image_compression() {
     fi
 }
 
-handle_disk_ops_menu() {
-    local file=$1
-    while true; do
-        local menu_title="Disk Operations for $(basename "$file")"
-        local menu_items=(
-            "1" "📏 Resize Image"
-            "2" "🔧 Launch GParted Live"
-            "3" "⬇️  Compress Image"
-            "4" "🚪 Back to Main Menu"
-        )
-        local choice=$(whiptail --title "$menu_title" --menu "Select a disk operation:" 20 70 12 "${menu_items[@]}" 3>&1 1>&2 2>&3)
-
-        case $choice in
-            1)
-                handle_resize_image
-                ;;
-            2)
-                gparted_boot "$file"
-                ;;
-            3)
-                handle_image_compression "$file"
-                ;;
-            4|"")
-                return
-                ;;
-        esac
-    done
-}
-
 handle_nvram_reset() {
     local file=$1
-    local nvram_dir="$HOME/.local/share/vm-disk-manager/nvram"
-    local vm_basename=$(basename "$file")
-    local nvram_file="$nvram_dir/${vm_basename}.nvram.fd"
+    local nvram_file
+    nvram_file=$(nvram_file_of "$file")
 
     if [ -f "$nvram_file" ]; then
         if whiptail --title "Reset UEFI NVRAM" --yesno "This will reset all UEFI settings for this VM:\n\n- Boot order\n- Boot entries\n- UEFI configuration\n\nNVRAM file: $nvram_file\n\nAre you sure you want to reset?" 16 70; then
@@ -172,106 +104,61 @@ handle_nvram_reset() {
     fi
 }
 
-handle_analysis_menu() {
-    local file=$1
-    while true; do
-        local menu_title="Analysis and Info for $(basename "$file")"
-        local menu_items=(
-            "1" "🔍 Analyze Structure"
-            "2" "ℹ️  Detailed File Information"
-            "3" "🔧 Reset UEFI NVRAM"
-            "4" "🚪 Back to Main Menu"
-        )
-        local choice=$(whiptail --title "$menu_title" --menu "Select an analysis option:" 20 70 12 "${menu_items[@]}" 3>&1 1>&2 2>&3)
-
-        case $choice in
-            1)
-                handle_analyze_structure
-                ;;
-            2)
-                show_detailed_info "$file"
-                ;;
-            3)
-                handle_nvram_reset "$file"
-                ;;
-            4|"")
-                return
-                ;;
-        esac
-    done
-}
-
-# --- Funzione del Menu Principale ---
+# Everything the tool does, in one menu: the name of a row is the action, its first letter goes
+# to it, and the menu comes back on the action that was just done.
 main_menu() {
-    local file=$1
-    local current_file="$file"
-
-    # Ensure cleanup is performed on script exit
-    trap cleanup_all_state EXIT
+    local current_file=$1 choice last="" text size_on_disk virtual_size format
+    local BOX
 
     while true; do
-        # Get file information using the helper function
-        local file_info=($(get_file_info "$current_file"))
-        local size_on_disk="${file_info[0]}"
-        local virtual_size="${file_info[1]}"
-        local format="${file_info[2]}"
-
-        local status_info=""
-        
-        # Check for active QEMU processes
-        if [ -n "$QEMU_PID" ] && sudo kill -0 "$QEMU_PID" 2>/dev/null; then
-            status_info+="🟢 QEMU active (PID: $QEMU_PID)"
+        read -r size_on_disk virtual_size format <<< "$(get_file_info "$current_file")"
+        text="$(basename "$current_file")   $format, $virtual_size ($size_on_disk on disk)"$'\n'"$(dirname "$current_file")"
+        if [ -n "$QEMU_PID" ] && kill -0 "$QEMU_PID" 2>/dev/null; then
+            text+=$'\n'"QEMU is running (PID $QEMU_PID)"
         fi
-        
-        # Check for active mounts
         if [ ${#MOUNTED_PATHS[@]} -gt 0 ]; then
-            if [ -n "$status_info" ]; then
-                status_info+="\n"
-            fi
-            status_info+="📁 Mounted: ${#MOUNTED_PATHS[@]} path(s)"
+            text+=$'\n'"Mounted: ${MOUNTED_PATHS[*]}"
         fi
-        
-        local menu_items=(
-            "1" "🖼️  Change Image"
-            "2" "📁 Mount/Unmount Options"
-            "3" "🔧 Disk Operations"
-            "4" "🚀 Test with QEMU"
-            "5" "🔍 Analysis and Info"
-            "6" "🚪 Exit"
-        )
-        
-        local temp_text_file=$(mktemp)
-        echo -e "Image: $(basename "$current_file") (Size: $size_on_disk | Virt: $virtual_size)\nFormat: $format" > "$temp_text_file"
 
-        if [ -n "$status_info" ]; then
-            echo -e "\nStatus:\n$status_info" >> "$temp_text_file"
-        fi
-        
-        echo -e "\n\nWhat would you like to do?" >> "$temp_text_file"
-        
-        local choice=$(whiptail --title "Disk Image Manager" --menu "$(cat "$temp_text_file")" 20 70 12 "${menu_items[@]}" 3>&1 1>&2 2>&3)
-        
-        rm "$temp_text_file"
+        local rows=(
+            ""                   "── Look ──"
+            "Details"            "the file, the image and what is on the disk, on one page"
+            "Partitions"         "only the table of what is on the disk"
+            ""                   "── Mount ──"
+            "Mount (NBD)"        "a partition, also in LUKS or LVM: files, a shell, a chroot"
+            "Mount (guestmount)" "the system of the image, through libguestfs"
+            "Active mounts"      "what this run has mounted"
+            "Clean NBD"          "detach the NBD devices that were left attached"
+            ""                   "── Change ──"
+            "Resize"             "the image, then a partition and its filesystem"
+            "GParted Live"       "the partitions, by hand, in a machine started on the image"
+            "Compress"           "a compressed qcow2 copy, beside the image"
+            ""                   "── Start ──"
+            "Start in QEMU"      "the image as a machine, BIOS or UEFI"
+            "Reset UEFI NVRAM"   "forget the boot entries and the UEFI settings of this image"
+            ""                   "──"
+            "Other image"        "leave this one and choose another"
+            "Exit"               ""
+        )
+        menu_box $((${#rows[@]} / 2)) "$(wc -l <<< "$text")"
+        choice=$(whiptail --title "vm-disk-manager" ${last:+--default-item "$last"} \
+            --menu "$text" "${BOX[@]}" "${rows[@]}" 3>&1 1>&2 2>&3) || break
+        [ -z "$choice" ] || last=$choice
 
         case $choice in
-            1)
-                handle_change_image
-                ;;
-            2)
-                handle_mount_menu "$current_file"
-                ;;
-            3)
-                handle_disk_ops_menu "$current_file"
-                ;;
-            4)
-                test_vm_qemu "$current_file"
-                ;;
-            5)
-                handle_analysis_menu "$current_file"
-                ;;
-            6|"")
-                break
-                ;;
+            "Details")            show_detailed_info "$current_file" ;;
+            "Partitions")         handle_analyze_structure ;;
+            "Mount (NBD)")        mount_with_nbd "$current_file" ;;
+            "Mount (guestmount)") mount_with_guestmount "$current_file" ;;
+            "Active mounts")      show_active_mounts ;;
+            "Clean NBD")          cleanup_nbd_devices --all ;;
+            "Resize")             handle_resize_image ;;
+            "GParted Live")       gparted_boot "$current_file" ;;
+            "Compress")           handle_image_compression "$current_file" ;;
+            "Start in QEMU")      test_vm_qemu "$current_file" ;;
+            "Reset UEFI NVRAM")   handle_nvram_reset "$current_file" ;;
+            "Other image")        handle_change_image; last="" ;;
+            "Exit")               break ;;
         esac
     done
 }

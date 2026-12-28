@@ -1,34 +1,3 @@
-# Function to gather user preferences for RAM, network, and audio
-get_user_preferences() {
-    local default_memory=$1
-    
-    # Selezione RAM
-    local memory=$(whiptail --title "Select RAM" --inputbox "Enter RAM size (MB):" 8 50 "$default_memory" 3>&1 1>&2 2>&3)
-    if [ $? -ne 0 ] || [ -z "$memory" ]; then
-        log "RAM selection cancelled" >> "$LOG_FILE"
-        return 1
-    fi
-    
-    # Selezione rete
-    local network_options=("virtio-net" "VirtIO Network" "e1000" "Intel E1000" "none" "No Network")
-    local network=$(whiptail --title "Select Network" --menu "Choose network type:" 12 50 3 "${network_options[@]}" 3>&1 1>&2 2>&3)
-    if [ $? -ne 0 ] || [ -z "$network" ]; then
-        log "Network selection cancelled" >> "$LOG_FILE"
-        return 1
-    fi
-    
-    # Selezione audio
-    local audio_options=("ac97" "AC97 Audio" "hda" "Intel HDA" "none" "No Audio")
-    local audio=$(whiptail --title "Select Audio" --menu "Choose audio type:" 12 50 3 "${audio_options[@]}" 3>&1 1>&2 2>&3)
-    if [ $? -ne 0 ] || [ -z "$audio" ]; then
-        log "Audio selection cancelled" >> "$LOG_FILE"
-        return 1
-    fi
-    
-    echo "$memory|$network|$audio"
-    return 0
-}
-
 # Main QEMU test function
 test_vm_qemu() {
     local file=$1
@@ -120,7 +89,7 @@ test_vm_qemu() {
             configure_headless_boot "$file" "$file_format" "$kvm_option" "$memory" "$network"
             qemu_args=("${QEMU_ARGS[@]}")
             boot_description="Headless Mode (${memory}MB RAM, Network: $network, Audio: disabled)"
-            whiptail --msgbox "Headless mode starting.\n\nSSH Access: ssh -p 2222 user@localhost\nMonitor: telnet localhost 4444\n\nTo exit QEMU:\n- Use 'quit' in monitor console\n- Or press Ctrl+A, then X" 14 60
+            whiptail --msgbox "Headless mode starting.\n\nSSH access (with the user network): ssh -p 2222 user@localhost\n\nThe console of the machine is this terminal.\n- Ctrl+A, then X: stop QEMU\n- Ctrl+A, then C: the QEMU monitor, and back" 14 66
             ;;
         4)
             # Custom Boot
@@ -232,7 +201,7 @@ test_vm_qemu() {
                 info_msg+="\n\nFeatures:\n- VirtIO disk and network for better performance\n- SSH forwarding: ssh -p 2222 user@localhost (virtio-net)\n- SSH forwarding: ssh -p 2223 user@localhost (e1000)"
                 ;;
             3)
-                info_msg+="\n\nAccess:\n- SSH: ssh -p 2222 user@localhost\n- Monitor: telnet localhost 4444"
+                info_msg+="\n\nAccess:\n- SSH: ssh -p 2222 user@localhost"
                 ;;
             4)
                 info_msg+="\n\nCustom configuration applied."

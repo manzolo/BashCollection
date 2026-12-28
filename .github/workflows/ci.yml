@@ -129,6 +129,12 @@ jobs:
       - name: vm-disk-manager says when what a progress bar shows has failed
         run: bash tests/vm-disk-manager/gauge-status-test.sh
 
+      - name: vm-disk-manager offers the images, and the row taken is the file it stands for
+        run: bash tests/vm-disk-manager/browse-test.sh
+
+      - name: vm-disk-manager starts nothing that was cancelled, and hands nothing of an image to other users
+        run: bash tests/vm-disk-manager/safety-test.sh
+
       - name: share-manager keeps its configuration, and touches only its own mounts
         run: bash tests/share-manager/config-test.sh
 

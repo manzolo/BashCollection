@@ -13,18 +13,21 @@ mkdir -p /work && cd /work || exit 1
 modprobe nbd max_part=16
 want() { [ -z "${ONLY:-}" ] || [[ " $ONLY " == *" $1 "* ]]; }
 
+# The state of a run before is put away: every image is chosen from the folders, starting in /work
+STATE=$HOME/.local/share/vm-disk-manager; MAIN="Other image"
+start() { rm -f "$STATE/recent" "$STATE/last-dir"; ui vdm "cd ${2:-/work}; ${3:-}bash $TOOL ${1:-}"; }
 # open IMAGE: the tool, up to its main menu, as "sudo" by the user lab would start it
-open() { rm -f /tmp/vm_disk_manager_last_dir; ui vdm "cd /work; SUDO_USER=lab SUDO_UID=$(id -u lab) SUDO_GID=$(id -g lab) bash $TOOL"; see "AT YOUR OWN RISK" && keys Enter; see "File Browser" 20 && pick " $1 ("; see "What would you like" 20; }
-leave() { see "What would you like" 40 && pick "Exit"; is "$1: the tool ends well" "$(ended 40)" 0; is "$1: nothing stays attached or mounted" "$(busy)" ""; }
+open() { start "" /work "SUDO_USER=lab SUDO_UID=$(id -u lab) SUDO_GID=$(id -g lab) "; see "Choose a disk image" 20 && pick "$1 "; see "$MAIN" 20; }
+leave() { see "$MAIN" 40 && pick "Exit"; is "$1: the tool ends well" "$(ended 40)" 0; is "$1: nothing stays attached or mounted" "$(busy)" ""; }
 busy() { ls /sys/block/nbd[1-9]*/pid 2>/dev/null; mount | grep -E 'nbd_mount|vm_mount|guestmount'; [ -n "${FOREIGN:-}" ] || { ls /sys/block/nbd0/pid 2>/dev/null; dmsetup ls 2>/dev/null | grep -v '^No devices'; }; }
 attach() { qemu-nbd ${3:-} -f "$2" -c /dev/nbd8 "$1"; sleep 1; settle /dev/nbd8; }
 detach() { qemu-nbd -d /dev/nbd8 >/dev/null; sleep 1; }
 # resize SIZE yes|no(backup) ROW-OF-THE-PARTITION TEXT-AT-THE-END
 resize() {
-    pick "Disk Operations" && see "Select a disk operation" && pick "Resize Image" && see "Select the new size" && pick "Enter custom" && see "Enter the size" && line "$1"
+    pick "Resize" && see "Select the new size" && pick "Enter custom" && see "Enter the size" && line "$1"
     see "irreversible" && yes; see "Highly recommended" && answer "$2"
     see "Select the partition" 60 && pick "$3"; see "$4" 90 && keys Enter
-    see "Resizing completed" 40 && keys Enter; see "Select a disk operation" && keys Escape
+    see "Resizing completed" 40 && keys Enter
 }
 one_partition() {    # FILE FORMAT MKFS...: an image with a partition, whose filesystem has some files
     local f=$1 fmt=$2; shift 2; rm -f "$f"; qemu-img create -q -f "$fmt" "$f" 400M; attach "$f" "$fmt"
@@ -55,8 +58,8 @@ while IFS='|' read -r file format mkfs text; do
 done <<< $'ntfs.qcow2|qcow2|mkfs.ntfs -Qq|NTFS resized successfully\nbtrfs.qcow2|qcow2|mkfs.btrfs -qf|Btrfs filesystem resized\next3.raw|raw|mkfs.ext3 -q|resized successfully\nxfs.raw|raw|mkfs.xfs -qf|XFS filesystem resized'
 for format in vdi vmdk; do    # what QEMU cannot resize is refused before the backup, and stays as it is
     qemu-img create -q -f $format "no.$format" 100M; h=$(sha256sum < "no.$format"); open "no.$format"
-    pick "Disk Operations" && see "Select a disk operation" && pick "Resize Image" && see "Select the new size" && pick "Enter custom" && see "Enter the size" && line 700M; see "irreversible" && yes
-    see "cannot be resized"; result "$format: refused, and says why" $?; keys Enter; see "Select a disk operation" && keys Escape; leave "no.$format"
+    pick "Resize" && see "Select the new size" && pick "Enter custom" && see "Enter the size" && line 700M; see "irreversible" && yes
+    see "cannot be resized"; result "$format: refused, and says why" $?; keys Enter; leave "no.$format"
     is "$format: the image is as it was" "$(sha256sum < "no.$format")" "$h"; rm -f "no.$format"
 done
 fi
@@ -64,27 +67,29 @@ fi
 if want mount; then
 section "mount: what is looked at does not change"
 cp /var/tmp/debian.qcow2 deb.qcow2
-open deb.qcow2; pick "Mount/Unmount" && see "Select a mounting" && pick "Advanced Mount" && see "Select the partition" 40 && pick "p1 -" && see "like to do" 40
+open deb.qcow2; pick "Mount (NBD)" && see "Select the partition" 40 && pick "p1 -" && see "like to do" 40
 m=$(findmnt -rno TARGET | grep nbd_mount); [ -f "$m/etc/debian_version" ]; result "the system is mounted" $?
 is "its root still belongs to root" "$(stat -c '%u:%g %a' "$m")" "0:0 755"
-pick "Just mount" && see "mounted at" && keys Enter; see "Select a mounting" && pick "Active Mount" && see "nbd_mount"; result "it is in the list of the mounts" $?; keys Enter; see "Select a mounting" && keys Escape; leave mount
-open deb.qcow2; pick "Mount/Unmount" && see "Select a mounting" && pick "Advanced Mount" && see "Select the partition" 40 && pick "p1 -" && see "like to do" 40 && pick "Chroot into" && see "isolated chroot" && keys Enter
-see "Entering isolated" 20; sleep 1; line 'echo "in: $(. /etc/os-release; echo $ID $VERSION_ID)"'; see "in: debian 13"; result "a shell inside the image" $?; line exit; see "cleaned up" 40 && keys Enter; see "Select a mounting" && keys Escape; leave chroot
-open deb.qcow2; pick "Mount/Unmount" && see "Select a mounting" && pick "Safe Mount"; for ((n = 0; n < 600; n++)); do screen | grep -qiE 'error|like to do|shell|mounted at' && break; sleep 0.2; done; screen > "$SCREENS/guestmount.txt"
+findmnt -no OPTIONS "$m" | grep -q 'nosuid' && findmnt -no OPTIONS "$m" | grep -q 'nodev'; result "its setuid programs and device files do not count on this computer" $? "$(findmnt -no OPTIONS "$m")"
+pick "Just mount" && see "mounted at" && keys Enter; see "$MAIN" && pick "Active mounts" && see "Currently active" && see "nbd_mount"; result "it is in the list of the mounts" $?; keys Enter; leave mount
+open deb.qcow2; pick "Mount (NBD)" && see "Select the partition" 40 && pick "p1 -" && see "like to do" 40 && pick "Chroot into" && see "isolated chroot" && keys Enter
+see "Entering isolated" 20; sleep 1; line 'echo "in: $(. /etc/os-release; echo $ID $VERSION_ID)"'; see "in: debian 13"; result "a shell inside the image" $?
+line 'echo "op""ts: $(grep -c " / / [a-z,]*nosuid" /proc/self/mountinfo)"'; sleep 1; screen | grep -q '^opts: 0'; result "where they count again: it is its own system" $? "$(screen | grep '^opts: ')"; line exit; see "cleaned up" 40 && keys Enter; leave chroot
+open deb.qcow2; pick "Mount (guestmount)"; for ((n = 0; n < 600; n++)); do screen | grep -qiE 'error|like to do|shell|mounted at' && break; sleep 0.2; done; screen > "$SCREENS/guestmount.txt"
 ! grep -qi error "$SCREENS/guestmount.txt"; result "guestmount" $? "$(grep -v '^ *$' "$SCREENS/guestmount.txt" | head -4 | tr -s ' \n' ' ')"
-for ((n = 0; n < 8; n++)); do screen | grep -q "Select a mounting" && break; keys Enter; sleep 1; screen | grep -q '[$#] *$' && line exit; sleep 2; done; see "Select a mounting" 30 && keys Escape; leave guestmount
+for ((n = 0; n < 8; n++)); do screen | grep -q "$MAIN" && break; keys Enter; sleep 1; screen | grep -q '[$#] *$' && line exit; sleep 2; done; leave guestmount
 fi
 
 if want busy; then
 section "an image somebody is still writing on"
 cp /var/tmp/debian.qcow2 deb.qcow2
-open deb.qcow2; pick "Mount/Unmount" && see "Select a mounting" && pick "Advanced Mount" && see "Select the partition" 40 && pick "p1 -" && see "like to do" 40 && pick "Just mount" && see "mounted at" && keys Enter
+open deb.qcow2; pick "Mount (NBD)" && see "Select the partition" 40 && pick "p1 -" && see "like to do" 40 && pick "Just mount" && see "mounted at" && keys Enter
 m=$(findmnt -rno TARGET | grep nbd_mount); rm -f /tmp/stop; (n=0; while [ ! -f /tmp/stop ]; do echo "line $n"; n=$((n + 1)); sleep 0.1; done > "$m/root/diary"; echo "$n" > /tmp/lines) & writer=$!
-see "Select a mounting" && pick "NBD Cleaner"; see "is still in use" 40; result "the cleaner says it is in use" $?; keys Enter
+see "$MAIN" && pick "Clean NBD"; see "is still in use" 40; result "the cleaner says it is in use" $?; keys Enter
 kill -0 $writer 2>/dev/null; result "who writes is not killed" $?; mountpoint -q "$m"; result "the image is still mounted, in sight" $?; [ -s /sys/block/nbd0/pid ]; result "and attached" $?
-for ((n = 0; n < 5; n++)); do screen | grep -q "Select a mounting" && break; keys Enter; sleep 1; done
-touch /tmp/stop; wait $writer; pick "NBD Cleaner"; for ((n = 0; n < 60; n++)); do [ -e /sys/block/nbd0/pid ] || break; sleep 0.5; done; is "when it has finished it can be let go of" "$(busy)" ""
-for ((n = 0; n < 5; n++)); do screen | grep -q "Select a mounting" && break; keys Enter; sleep 1; done; keys Escape; leave busy
+for ((n = 0; n < 5; n++)); do screen | grep -q "$MAIN" && break; keys Enter; sleep 1; done
+touch /tmp/stop; wait $writer; pick "Clean NBD"; for ((n = 0; n < 60; n++)); do [ -e /sys/block/nbd0/pid ] || break; sleep 0.5; done; is "when it has finished it can be let go of" "$(busy)" ""
+for ((n = 0; n < 5; n++)); do screen | grep -q "$MAIN" && break; keys Enter; sleep 1; done; leave busy
 attach deb.qcow2 qcow2 -r; m=$(mktemp -d); mount -o ro,noload /dev/nbd8p1 "$m"; is "every line it wrote is in the image" "$(wc -l < "$m/root/diary")" "$(cat /tmp/lines)"; umount "$m"; rmdir "$m"; e2fsck -fn /dev/nbd8p1 >/dev/null 2>&1; result "e2fsck" $?; detach
 fi
 
@@ -93,10 +98,10 @@ section "mount: LVM inside LUKS"
 rm -f luks.qcow2; qemu-img create -q -f qcow2 luks.qcow2 500M; attach luks.qcow2 qcow2; printf 'label: gpt\n start=2048\n' | sfdisk -q /dev/nbd8; settle /dev/nbd8
 echo -n secret | cryptsetup luksFormat -q --pbkdf pbkdf2 --pbkdf-force-iterations 1000 /dev/nbd8p1 -; echo -n secret | cryptsetup open /dev/nbd8p1 make -
 pvcreate -qq -y /dev/mapper/make; vgcreate -qq vgin /dev/mapper/make; lvcreate -qq -y -L 200M -n files vgin; mkfs.ext4 -q /dev/vgin/files; m=$(mktemp -d); mount /dev/vgin/files "$m"; fill "$m"; umount "$m"; rmdir "$m"; vgchange -qq -an vgin; cryptsetup close make; settle /dev/nbd8; detach
-open luks.qcow2; pick "Mount/Unmount" && see "Select a mounting" && pick "Advanced Mount" && see "Select the partition" 40 && pick "p1 -" && see "want to unlock" && yes
+open luks.qcow2; pick "Mount (NBD)" && see "Select the partition" 40 && pick "p1 -" && see "want to unlock" && yes
 see "Enter password" && line wrong; see "try again" 20 && yes; see "Enter password" && line secret
 see "logical volume to mount" 30 && pick "vgin-files" && see "like to do" 40; m=$(findmnt -rno TARGET | grep nbd_mount); [ -f "$m/readme" ]; result "the files behind the password" $?
-pick "Just mount" && see "mounted at" && keys Enter; see "Select a mounting" && keys Escape; leave luks
+pick "Just mount" && see "mounted at" && keys Enter; leave luks
 fi
 
 if want others; then
@@ -107,27 +112,39 @@ one_partition theirs.qcow2 qcow2 mkfs.ext4 -q; qemu-nbd -f qcow2 -c /dev/nbd0 th
 cp /var/tmp/debian.qcow2 deb.qcow2
 others() { echo "nbd0 $([ -s /sys/block/nbd0/pid ] && echo on) mount $(mountpoint -q /mnt/theirs && [ -s /mnt/theirs/readme ] && echo on) idle $([ -b /dev/vgother/idle ] && echo on) luks $([ -b /dev/mapper/luks_mine ] && echo on)"; }
 all="nbd0 on mount on idle on luks on"; is "(before)" "$(others)" "$all"
-open deb.qcow2; pick "Mount/Unmount" && see "Select a mounting" && pick "Advanced Mount" && see "Select the partition" 40; is "after attaching an image" "$(others)" "$all"
+open deb.qcow2; pick "Mount (NBD)" && see "Select the partition" 40; is "after attaching an image" "$(others)" "$all"
 pick "p1 -" && see "like to do" 40 && pick "Interactive shell" && see "Opening shell" && keys Enter; sleep 2; line exit; see "cleaned up" 40 && keys Enter; is "after the shell" "$(others)" "$all"
-see "Select a mounting" && pick "NBD Cleaner"; see "NOT connected by this" && keys Enter; sleep 1; is "after the NBD cleaner, answering as it proposes" "$(others)" "$all"
-see "Select a mounting" && keys Escape; leave others; is "at the end" "$(others)" "$all"
+see "$MAIN" && pick "Clean NBD"; see "NOT connected by this" && keys Enter; sleep 1; is "after the NBD cleaner, answering as it proposes" "$(others)" "$all"
+leave others; is "at the end" "$(others)" "$all"
 umount /mnt/theirs; cryptsetup close luks_mine 2>/dev/null; qemu-nbd -d /dev/nbd0 >/dev/null; vgchange -qq -an vgother; unset FOREIGN; sleep 1
 fi
 
 if want small; then
 section "compress, analyse, an image in use"
-one_partition fat.qcow2 qcow2 mkfs.ext4 -q; mkdir -p sub; mv fat.qcow2 sub/; rm -f /tmp/vm_disk_manager_last_dir
-ui vdm "cd /work; bash $TOOL"; see "AT YOUR OWN RISK" && keys Enter; see "File Browser" 20 && pick "sub/"; see "fat.qcow2" && pick " fat.qcow2 ("
-see "What would you like" && pick "Disk Operations" && see "Select a disk operation" && pick "Compress" && see "will be saved" && yes
+one_partition fat.qcow2 qcow2 mkfs.ext4 -q; mkdir -p sub; mv fat.qcow2 sub/; rm -f /work/*.qcow2 /work/*.raw
+start; see "/work" 20 && pick "sub/"; see "/work/sub" && pick "fat.qcow2 "
+see "$MAIN" && pick "Compress" && see "will be saved" && yes
 for ((n = 0; n < 300; n++)); do screen | grep -qiE 'successfully compressed|error|failed' && break; sleep 0.2; done; keys Enter; sleep 1
 [ -f sub/fat_compressed.qcow2 ] && [ "$(stat -c %U sub/fat_compressed.qcow2)" = "$(stat -c %U sub/fat.qcow2)" ]; result "the compressed image is beside the image" $? "$(ls /work /work/sub | tr '\n' ' ')"
 qemu-img compare -q "$(find /work -name fat_compressed.qcow2)" sub/fat.qcow2; result "and is the same disk" $?
-for ((n = 0; n < 5; n++)); do screen | grep -q "Select a disk operation" && break; keys Enter; sleep 1; done; keys Escape
-h=$(sha256sum sub/fat.qcow2); see "What would you like" && pick "Analysis and Info" && see "Select an analysis" && pick "Analyze Structure" && see "PARTITIONS" 40; screen > "$SCREENS/analysis.txt"; grep -q "Partition table .*GPT\|Partition table .*MBR" "$SCREENS/analysis.txt" && grep -qE '^ *. *1 +[0-9.]+ [KMG]iB .*ext4' "$SCREENS/analysis.txt" && grep -qE -- '- +[0-9.]+ MiB +\(free space\)' "$SCREENS/analysis.txt"; result "the analysis: a table with the partition and its filesystem" $? "$(grep -v '^ *$' "$SCREENS/analysis.txt" | tr -s ' ' | head -12 | tr '\n' '|')"; keys Enter; see "Select an analysis" && pick "Detailed File"; see "Virtual size" 20; screen > "$SCREENS/details.txt"; grep -q "Format .*qcow2" "$SCREENS/details.txt" && grep -q "Folder .*/work/sub" "$SCREENS/details.txt"; result "the details: file, image and disk on one page" $?; keys Enter; see "Select an analysis" && keys Escape
+for ((n = 0; n < 5; n++)); do screen | grep -q "$MAIN" && break; keys Enter; sleep 1; done
+h=$(sha256sum sub/fat.qcow2); see "$MAIN" && pick "Partitions" && see "PARTITIONS" 40; screen > "$SCREENS/analysis.txt"; grep -q "Partition table .*GPT\|Partition table .*MBR" "$SCREENS/analysis.txt" && grep -qE '^ *. *1 +[0-9.]+ [KMG]iB .*ext4' "$SCREENS/analysis.txt" && grep -qE -- '- +[0-9.]+ MiB +\(free space\)' "$SCREENS/analysis.txt"; result "the analysis: a table with the partition and its filesystem" $? "$(grep -v '^ *$' "$SCREENS/analysis.txt" | tr -s ' ' | head -12 | tr '\n' '|')"; keys Enter; see "$MAIN" && pick "Details"; see "Virtual size" 20; screen > "$SCREENS/details.txt"; grep -q "Format .*qcow2" "$SCREENS/details.txt" && grep -q "Folder .*/work/sub" "$SCREENS/details.txt"; result "the details: file, image and disk on one page" $?; keys Enter
 is "looking at it does not change it" "$(sha256sum sub/fat.qcow2)" "$h"; leave small
 qemu-nbd -f qcow2 -c /dev/nbd0 "$PWD/sub/fat.qcow2"; sleep 1; pid=$(cat /sys/block/nbd0/pid); FOREIGN=1
-ui vdm "cd /work/sub; bash $TOOL"; see "AT YOUR OWN RISK" && keys Enter; see "File Browser" 20 && pick " fat.qcow2 ("; see "What would you like" && pick "Mount/Unmount" && see "Select a mounting" && pick "Advanced Mount"; see "currently in use" 20; result "an image in use: it asks" $?; no; sleep 2
+start "" /work/sub; see "Choose a disk image" 20 && pick "fat.qcow2 "; see "$MAIN" && pick "Mount (NBD)"; see "currently in use" 20; result "an image in use: it asks" $?; no; sleep 2
 [ "$(cat /sys/block/nbd0/pid 2>/dev/null)" = "$pid" ]; result "saying no leaves who uses it alone" $?
-for ((n = 0; n < 5; n++)); do screen | grep -q "Select a mounting" && break; keys Enter; sleep 1; done; keys Escape; leave in-use; qemu-nbd -d /dev/nbd0 >/dev/null
+for ((n = 0; n < 5; n++)); do screen | grep -q "$MAIN" && break; keys Enter; sleep 1; done; leave in-use; qemu-nbd -d /dev/nbd0 >/dev/null
+fi
+if want choose; then
+section "the image: on the command line, and the last ones used"
+one_partition arg.qcow2 qcow2 mkfs.ext4 -q; mkdir -p /work/far; mv arg.qcow2 /work/far/
+start /work/far/arg.qcow2 /; see "$MAIN" 20; result "an image on the command line: the main menu at once" $?
+screen | grep -q "arg.qcow2" && screen | grep -q "/work/far"; result "with its name and its folder" $?; leave argument
+ui vdm "cd /; bash $TOOL"; see "Choose a disk image" 20 && pick "arg.qcow2 "; see "$MAIN" 20; result "the next time it is offered, from any folder" $?
+pick "Other image" && see "Choose a disk image" && keys Escape; see "$MAIN" && screen | grep -q "arg.qcow2"; result "Esc while choosing another keeps this one" $?; leave recent
+start /work/far/none.qcow2 /; is "one that is not there: an error, and no menu" "$(ended)" 1
+screen | grep -q "there is no such file"; result "and it is said on the terminal" $?
+start --frobnicate /; is "an option that does not exist is refused" "$(ended)" 2
+rm -rf /work/far
 fi
 finish

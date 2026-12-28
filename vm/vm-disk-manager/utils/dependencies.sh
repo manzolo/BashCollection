@@ -11,6 +11,9 @@ check_and_install_dependencies() {
         ["qemu-nbd"]="qemu-utils"
         ["parted"]="parted"
         ["wget"]="wget"
+        # without jq nothing is known of an image; without lsof one in use looks free
+        ["jq"]="jq"
+        ["lsof"]="lsof"
     )
     
     # Optional dependencies with packages

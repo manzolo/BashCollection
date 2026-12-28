@@ -57,13 +57,23 @@ mount_with_guestmount() {
         (
             echo 0
             echo "# Unmounting..."
-            guestunmount "$mount_point" 2>/dev/null || fusermount -u "$mount_point" 2>/dev/null
-            rmdir "$mount_point" 2>/dev/null
+            guestunmount "$mount_point" 2>>"$LOG_FILE" || fusermount -u "$mount_point" 2>>"$LOG_FILE"
             echo 100
-            echo "# Unmounted!"
             sleep 1
         ) | whiptail --gauge "Unmounting..." 8 50 0
-        MOUNTED_PATHS=("${MOUNTED_PATHS[@]/$mount_point}")
+        # What tells is the mount point, not the commands: while something is in it, it stays
+        # mounted, and stays among the mounts of this run, to be let go of later
+        if mountpoint -q "$mount_point" 2>/dev/null; then
+            log "$mount_point is still in use"
+            whiptail --title "Still in use" --msgbox "$mount_point is still mounted: a program has a file of the image open, or a shell is in that folder.\n\nClose it, then use Clean NBD in the main menu. Until then the image must not be used by anything else." 12 72
+            return 1
+        fi
+        rmdir "$mount_point" 2>/dev/null
+        local path left=()
+        for path in "${MOUNTED_PATHS[@]}"; do
+            [ "$path" = "$mount_point" ] || left+=("$path")
+        done
+        MOUNTED_PATHS=("${left[@]}")
         log "Unmounted $mount_point"
         whiptail --msgbox "Unmounting completed." 8 50
         return 0

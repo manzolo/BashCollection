@@ -98,7 +98,7 @@ release_nbd_session() {
     if release_own_mounts && safe_nbd_disconnect "$device"; then
         return 0
     fi
-    whiptail --title "Still in use" --msgbox "$device is still in use, and stays attached:\n\n${MOUNTED_PATHS[*]:-$device}\n\nA program has a file of the image open, or a shell is in its folder. Close it, then use Mount/Unmount > NBD Cleaner, or:\n\nsudo qemu-nbd --disconnect $device" 17 72
+    whiptail --title "Still in use" --msgbox "$device is still in use, and stays attached:\n\n${MOUNTED_PATHS[*]:-$device}\n\nA program has a file of the image open, or a shell is in its folder. Close it, then use Clean NBD in the main menu." 14 72
     return 1
 }
 
@@ -167,12 +167,25 @@ _nbd_foreign_active() {
     done
 }
 
+# _nbd_holders DEVICE: what the device mapper has open on it or on its partitions (LUKS
+# mappings, LVM volumes), by name
+_nbd_holders() {
+    local base holder name out=""
+    base=$(basename "$1")
+    for holder in "$NBD_SYS_DIR/$base"/holders/* "$NBD_SYS_DIR/$base/$base"p*/holders/*; do
+        [ -e "$holder" ] || continue
+        name=$(cat "$holder/dm/name" 2>/dev/null)
+        out+="${name:-${holder##*/}} "
+    done
+    echo "${out% }"
+}
+
 # Detach NBD devices.
 #   cleanup_nbd_devices         only the device tracked in $NBD_DEVICE (what this
 #                               run connected). This is what exit traps call.
 #   cleanup_nbd_devices --all   also every other active /dev/nbdN, after an
 #                               explicit confirmation that lists them. Only for
-#                               the "NBD Cleaner" menu entry: those devices may
+#                               the "Clean NBD" menu entry: those devices may
 #                               belong to other running tools, and detaching
 #                               them kills the processes that use them.
 cleanup_nbd_devices() {
@@ -181,11 +194,22 @@ cleanup_nbd_devices() {
     log "Starting NBD device cleanup (all=$all)"
     local cleaned=0
     local failed=()
+    local held=()
 
     # Helper: detach one NBD device robustly
     _detach_one_nbd() {
         local dev="$1"            # e.g. /dev/nbd0
         _nbd_is_blockdev "$dev" || return 0
+
+        # A LUKS mapping or an LVM volume on it may be mounted, and the unmount below looks only
+        # at the partitions: the device is not pulled from under them, whatever was answered
+        local holders
+        holders=$(_nbd_holders "$dev")
+        if [ -n "$holders" ]; then
+            log "$dev left attached: $holders open on it"
+            held+=("$dev ($holders)")
+            return 1
+        fi
 
         log "Detaching $dev"
 
@@ -267,6 +291,10 @@ cleanup_nbd_devices() {
         else
             log "Left untouched: ${foreign[*]}"
         fi
+    fi
+
+    if [ ${#held[@]} -gt 0 ]; then
+        whiptail --title "Left attached" --msgbox "These devices have encrypted or LVM volumes open on them, and were left as they are:\n\n$(printf '  %s\\n' "${held[@]}")\nUnmount what is on those volumes, close them (vgchange -an, cryptsetup close), then clean again." 16 72
     fi
 
     local msg="NBD cleanup finished. Disconnected: $cleaned"

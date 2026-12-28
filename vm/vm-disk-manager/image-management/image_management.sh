@@ -10,7 +10,7 @@ detect_windows_image() {
             if [ "$fs_type" = "ntfs" ]; then
                 local temp_mount="/tmp/win_check_$$"
                 mkdir -p "$temp_mount"
-                if mount -o ro "$part" "$temp_mount" 2>/dev/null; then
+                if mount -o ro,nosuid,nodev "$part" "$temp_mount" 2>/dev/null; then
                     if [ -f "$temp_mount/Windows/System32/config/SYSTEM" ] || [ -f "$temp_mount/bootmgr" ]; then
                         umount "$temp_mount"
                         rmdir "$temp_mount"
@@ -186,7 +186,7 @@ build_partition_info() {
     local used_size="?"
     local free_size="?"
     
-    if mount "$part_dev" "$tmp_mount" 2>/dev/null; then
+    if mount -o nosuid,nodev "$part_dev" "$tmp_mount" 2>/dev/null; then
         total_size=$(df -h --output=size "$tmp_mount" | sed '1d' | tr -d ' ')
         used_size=$(df -h --output=used "$tmp_mount" | sed '1d' | tr -d ' ')
         free_size=$(df -h --output=avail "$tmp_mount" | sed '1d' | tr -d ' ')

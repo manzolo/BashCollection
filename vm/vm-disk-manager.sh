@@ -1,10 +1,10 @@
 #!/bin/bash
 # PKG_NAME: vm-disk-manager
-# PKG_VERSION: 4.2.1
+# PKG_VERSION: 4.3.0
 # PKG_SECTION: admin
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
-# PKG_DEPENDS: bash (>= 4.0), qemu-utils, whiptail, gdisk, parted
+# PKG_DEPENDS: bash (>= 4.0), qemu-utils, whiptail, gdisk, parted, jq, lsof
 # PKG_RECOMMENDS: qemu-system-x86, gparted, libguestfs-tools, manzolo-dialog
 # PKG_MAINTAINER: Manzolo <manzolo@libero.it>
 # PKG_DESCRIPTION: Comprehensive virtual disk management tool with TUI
@@ -38,10 +38,11 @@ eval "$(manzolo-dialog --functions 2>/dev/null || true)"
 # These two answer without root
 case "${1:-}" in
     -h|--help)
-        echo "Usage: sudo vm-disk-manager"
+        echo "Usage: sudo vm-disk-manager [IMAGE]"
         echo
         echo "Manage virtual disk images (qcow2, raw, vdi, vmdk, vhd): resize, partitions, mount,"
-        echo "convert, compress, start in QEMU. Interactive: it asks for the image."
+        echo "compress, start in QEMU. Interactive. Without IMAGE it offers the last images used,"
+        echo "those of this folder and those of libvirt, then the folders."
         echo
         echo "  -V, --version    Show the version"
         echo "  -h, --help       Show this help"
@@ -50,6 +51,10 @@ case "${1:-}" in
     -V|--version)
         echo "vm-disk-manager $(grep -m1 '^# PKG_VERSION:' "$SCRIPT_PATH" | awk '{print $3}')"
         exit 0
+        ;;
+    -*)
+        echo "vm-disk-manager: $1: unknown option (--help)" >&2
+        exit 2
         ;;
 esac
 
@@ -60,7 +65,18 @@ if [ "$EUID" -ne 0 ]; then
     exit 1
 fi
 
+# The image on the command line: the menus that choose one are skipped
+IMAGE_ARGUMENT=""
+if [ $# -gt 0 ]; then
+    if [ ! -f "$1" ]; then
+        echo "vm-disk-manager: $1: there is no such file" >&2
+        exit 1
+    fi
+    IMAGE_ARGUMENT=$(readlink -f -- "$1")
+fi
+
 # Global variables
+# shellcheck disable=SC2034  # read by the sourced modules
 SCRIPT_NAME="VM Image Manager Pro"
 # shellcheck disable=SC2034  # read by the sourced modules
 NBD_DEVICE=""
@@ -81,8 +97,16 @@ INSTALLED_PACKAGES=()
 # shellcheck disable=SC2034  # set by the sourced modules
 CLEANUP_DONE=false
 LOG_FILE="/tmp/vm_image_manager_log_$$.txt"
+# The last images used and the folder of the last one. In the home of root, whatever HOME sudo
+# has kept: not in /tmp nor in a folder of a user, where others could write what root then reads
+# (or put a link where root then writes)
+STATE_DIR="$(getent passwd 0 | cut -d: -f6)"
+STATE_DIR="${STATE_DIR:-/root}/.local/share/vm-disk-manager"
+mkdir -p "$STATE_DIR" 2>/dev/null || STATE_DIR=""
 # shellcheck disable=SC2034  # read by the sourced modules
-LAST_DIR_FILE="/tmp/vm_disk_manager_last_dir"
+LAST_DIR_FILE="${STATE_DIR:+$STATE_DIR/last-dir}"
+# shellcheck disable=SC2034  # read by the sourced modules
+RECENT_FILE="${STATE_DIR:+$STATE_DIR/recent}"
 
 echo "Script started at $(date)" > "$LOG_FILE"
 
@@ -103,20 +127,21 @@ shopt -u globstar
 
 configure_lsof_environment
 
-# Trap for automatic cleanup on exit
-trap cleanup EXIT INT TERM
-
-whiptail --title "$SCRIPT_NAME" --msgbox "WARNING: This script performs advanced operations on disk images.\n\nThese operations carry the risk of data loss.\n\nYou are solely responsible for any damage or data loss that may occur.\n\nALWAYS BACK UP YOUR DISK IMAGES BEFORE USING THIS SCRIPT.\n\nUSE AT YOUR OWN RISK." 15 70
+# One cleanup, at the exit. A signal ends the tool, and so reaches it: it does not clean up and
+# then let the operation that was interrupted go on, on devices that are no longer there.
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 log "Checking dependencies..."
 check_and_install_dependencies
 
-echo "Starting interface..."
-file=$(select_file)
-
-if [ $? -ne 0 ] || [ ! -f "$file" ]; then
-    whiptail --msgbox "No file selected or file not found. Exiting." 8 50
-    exit 1
+if [ -n "$IMAGE_ARGUMENT" ]; then
+    file=$IMAGE_ARGUMENT
+    remember_image "$file"
+else
+    # leaving without an image is not an error
+    file=$(select_file) || exit 0
 fi
 
 main_menu "$file"
