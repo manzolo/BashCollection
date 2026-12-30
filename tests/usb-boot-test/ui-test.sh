@@ -10,6 +10,8 @@ unset SUDO_USER
 # shellcheck source=../../vm/ventoy/ventoy-usb-test.sh
 source "$TEST_DIR/../../vm/ventoy/ventoy-usb-test.sh"
 mkdir -p "$RUN_DIR"
+# A firmware of its own: without one the wizard asks one question more
+DEFAULT_BIOS="$WORK/OVMF.fd"; : > "$DEFAULT_BIOS"
 fail() { echo "ASSERTION FAILED: $*" >&2; exit 1; }
 log_info() { :; }
 log_warn() { :; }

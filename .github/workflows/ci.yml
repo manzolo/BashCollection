@@ -8,7 +8,7 @@ on:
 jobs:
   bash-syntax:
     name: Bash syntax
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
 
@@ -21,7 +21,7 @@ jobs:
 
   catalog:
     name: Catalogue
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
 
@@ -34,7 +34,7 @@ jobs:
 
   shellcheck:
     name: ShellCheck (ci=pkg and ci=lint tools)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
 
@@ -56,7 +56,7 @@ jobs:
 
   discover:
     name: Discover packages
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     outputs:
       packages: ${{ steps.list.outputs.packages }}
     steps:
@@ -67,7 +67,7 @@ jobs:
   pkg:
     name: pkg
     needs: discover
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -95,7 +95,7 @@ jobs:
 
   unit-tests:
     name: Unit tests (mocked commands, no devices)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
 

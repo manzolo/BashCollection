@@ -10,7 +10,7 @@ on:
 jobs:
   gparted-live:
     name: GParted Live (vm-disk-manager)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
       - name: Checksum file and ISO download still answer
@@ -18,7 +18,7 @@ jobs:
 
   raspberry-pi:
     name: Raspberry Pi kernels and images (pi-emulate)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
       - name: Kernels, device trees and OS images still answer
