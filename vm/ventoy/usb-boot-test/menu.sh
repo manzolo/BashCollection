@@ -91,79 +91,117 @@ select_disk_menu() {
 }
 
 # --- Settings --------------------------------------------------------------
-# What the guided test does not ask. With "test" as argument (Customize, from
-# the summary of the wizard) only what it has not just asked.
+# One entry for each subject, with its value. With "test" as argument
+# (Customize, from the summary of the guided test) only what was not just asked.
 settings_menu() {
     local scope="${1:-all}" selected="" choice
     while true; do
-        local items=()
+        local items=() mode="$BIOS_MODE" snapshot net=off sound=off
+        [[ "$DUAL_TEST" == true ]] && mode="uefi + bios"
+        [[ "$NETWORK" == true ]] && net=on
+        [[ "$SOUND" == true ]] && sound=on
+        snapshot=$(snapshot_label)
         if [[ "$scope" == all ]]; then
             local target="none yet"
             [[ -n "$DISK" ]] && target="$(basename "$DISK")"
-            items+=("target"  "💾 Target · ${target:0:40}")
-            items+=("boot"    "⚙️  Boot mode · $BIOS_MODE")
-            items+=("profile" "✨ Quick profiles · Windows / Generic")
+            items+=("target"  "💾 Target & media · ${target:0:40}")
+            items+=("boot"    "⚙️  Boot & firmware · $mode")
+        else
+            items+=("target"  "💾 Media & format · $MEDIA, $FORMAT")
         fi
-        items+=("hardware" "💻 Hardware · RAM, CPU, USB")
-        items+=("display"  "🖥  Display & mouse · $DISPLAY_SCALE / $MOUSE_MODE")
-        items+=("advanced" "🔧 Advanced · video, network, audio, snapshot")
-        [[ "$scope" == all ]] && items+=("config" "📝 Configuration · save / load / reset")
+        items+=("hardware" "💻 Hardware · $(current_profile), ${MEMORY} MB, ${CORES} cores")
+        items+=("display"  "🖥  Display & mouse · $VGA_MODE, $DISPLAY_SCALE, $MOUSE_MODE")
+        items+=("network"  "🌐 Network & audio · network $net, audio $sound")
+        items+=("snapshot" "🔒 Snapshot · $snapshot")
+        [[ "$scope" == all ]] && items+=("config" "📝 Saved configuration · save, load, reset")
         items+=("back" "Back")
 
         choice=$(whiptail --title "🔧 Settings" --cancel-button "Back" \
             --default-item "${selected:-${items[0]}}" \
             --menu "Saved at every test and found again the next time:" \
-            17 72 8 "${items[@]}" 3>&1 1>&2 2>&3) || true
+            17 76 8 "${items[@]}" 3>&1 1>&2 2>&3) || true
         [[ -n "$choice" ]] && selected="$choice"
         case "$choice" in
-            target)   select_disk_menu || true ;;
+            target)   target_menu "$scope" ;;
             boot)     bios_menu ;;
-            profile)  profile_menu ;;
             hardware) system_config_menu ;;
             display)  display_menu ;;
-            advanced) advanced_menu ;;
+            network)  network_menu ;;
+            snapshot) toggle_snapshot ;;
             config)   config_management_menu ;;
             back|"")  break ;;
         esac
     done
 }
 
-# --- System configuration --------------------------------------------------
-system_config_menu() {
+# --- Target and media ------------------------------------------------------
+# The target, and how it is given to the machine. With "test" as argument the
+# target is not there: the guided test has just asked it.
+target_menu() {
+    local scope="${1:-all}" selected="" choice
     while true; do
-        local choice
-        choice=$(whiptail --title "System Configuration" \
-            --menu "Virtual hardware configuration:" \
-            19 70 9 \
-            "1" "RAM: ${MEMORY}MB" \
-            "2" "CPU Cores: $CORES" \
-            "3" "CPU Threads/core: $THREADS" \
-            "4" "CPU Sockets: $SOCKETS" \
-            "5" "Machine Type: $MACHINE_TYPE" \
-            "6" "Disk Format: $FORMAT" \
-            "7" "USB Version: $USB_VERSION" \
-            "8" "Quick profiles (Windows / Generic)" \
-            "9" "Back" \
-            3>&1 1>&2 2>&3) || true
+        local items=() media_status="$MEDIA"
+        [[ "$MEDIA_MODE" == auto ]] && media_status="$MEDIA (auto)"
+        [[ "$scope" == all ]] && items+=("target" "Target: ${DISK:-none yet}")
+        items+=("media" "Media: $media_status" "format" "Disk format: $FORMAT" "back" "Back")
 
-        case $choice in
-            1) prompt_number MEMORY "RAM Configuration" "RAM in MB (Windows profile: 8192):" 128 262144 ;;
-            2) prompt_number CORES "CPU Cores" "Number of CPU cores (1-$(nproc)):" 1 "$(nproc)" ;;
-            3) prompt_number THREADS "CPU Threads" "Threads per core (1-2):" 1 2 ;;
-            4) prompt_number SOCKETS "CPU Sockets" "Number of CPU sockets (usually 1):" 1 4 ;;
-            5)
-                prompt_choice MACHINE_TYPE "Machine Type" "Select machine type:" 12 50 3 \
-                    "q35" "Modern (recommended)" \
-                    "pc" "Legacy compatibility" \
-                    "microvm" "Minimal (advanced)"
+        choice=$(whiptail --title "Target and Media" --cancel-button "Back" \
+            --default-item "${selected:-${items[0]}}" \
+            --menu "What is started, and how the machine sees it:" \
+            14 76 4 "${items[@]}" 3>&1 1>&2 2>&3) || true
+        [[ -n "$choice" ]] && selected="$choice"
+        case "$choice" in
+            target) select_disk_menu || true ;;
+            media)
+                prompt_choice MEDIA_MODE "Media Type" \
+                    "How the target is presented to the guest:\n\nauto: plain ISO 9660 images (no partition table) become a\nUSB CD-ROM, everything else a USB disk." 16 70 3 \
+                    "auto"  "Detect from the image (recommended)" \
+                    "disk"  "USB disk (partitioned media, hybrid ISOs)" \
+                    "cdrom" "USB CD-ROM (El Torito boot, read-only)"
+                refresh_media_type
                 ;;
-            6)
+            format)
                 prompt_choice FORMAT "Disk Format" "Select disk format:" 13 50 5 \
                     "raw" "Raw (physical devices, ISO, IMG)" \
                     "qcow2" "QEMU Copy-On-Write" \
                     "vpc" "VHD / Ventoy .vtoy" \
                     "vdi" "VirtualBox Disk" \
                     "vmdk" "VMware Disk"
+                refresh_media_type
+                ;;
+            back|"") break ;;
+        esac
+    done
+}
+
+# --- Hardware --------------------------------------------------------------
+system_config_menu() {
+    while true; do
+        local choice
+        choice=$(whiptail --title "Hardware" --cancel-button "Back" \
+            --menu "Virtual hardware configuration:" \
+            18 70 8 \
+            "1" "Quick profiles: $(current_profile) (Windows / Generic)" \
+            "2" "RAM: ${MEMORY}MB" \
+            "3" "CPU Cores: $CORES" \
+            "4" "CPU Threads/core: $THREADS" \
+            "5" "CPU Sockets: $SOCKETS" \
+            "6" "Machine Type: $MACHINE_TYPE" \
+            "7" "USB Version: $USB_VERSION" \
+            "8" "Back" \
+            3>&1 1>&2 2>&3) || true
+
+        case $choice in
+            1) profile_menu ;;
+            2) prompt_number MEMORY "RAM Configuration" "RAM in MB (Windows profile: 8192):" 128 262144 ;;
+            3) prompt_number CORES "CPU Cores" "Number of CPU cores (1-$(nproc)):" 1 "$(nproc)" ;;
+            4) prompt_number THREADS "CPU Threads" "Threads per core (1-2):" 1 2 ;;
+            5) prompt_number SOCKETS "CPU Sockets" "Number of CPU sockets (usually 1):" 1 4 ;;
+            6)
+                prompt_choice MACHINE_TYPE "Machine Type" "Select machine type:" 12 50 3 \
+                    "q35" "Modern (recommended)" \
+                    "pc" "Legacy compatibility" \
+                    "microvm" "Minimal (advanced)"
                 ;;
             7)
                 prompt_choice USB_VERSION "USB Version" "Select USB controller version:" 12 50 3 \
@@ -171,88 +209,105 @@ system_config_menu() {
                     "2.0" "USB 2.0 (EHCI)" \
                     "3.0" "USB 3.0 (xHCI)"
                 ;;
-            8) profile_menu ;;
-            9|"") break ;;
+            8|"") break ;;
         esac
     done
 }
 
-# --- Boot mode -------------------------------------------------------------
+# --- Boot mode and firmware ------------------------------------------------
+# shellcheck disable=SC2034  # DUAL_TEST is read by the wizard
 bios_menu() {
-    local choice
-    choice=$(whiptail --title "Boot Mode" --default-item "$BIOS_MODE" \
-        --menu "Select boot mode:" \
-        15 60 4 \
+    local choice current="$BIOS_MODE" firmware="missing"
+    [[ "$DUAL_TEST" == true ]] && current="both"
+    [[ -f "$DEFAULT_BIOS" ]] && firmware="$(basename "$DEFAULT_BIOS")"
+    choice=$(whiptail --title "Boot and Firmware" --cancel-button "Back" \
+        --default-item "$current" --menu "Select boot mode:" \
+        15 66 5 \
         "uefi" "UEFI (modern, recommended)" \
         "bios" "BIOS Legacy/MBR" \
-        "auto" "Detect from the selected disk" \
+        "both" "Both, UEFI first, then BIOS" \
+        "auto" "Detect from the selected target" \
+        "ovmf" "OVMF, the UEFI firmware: $firmware" \
         3>&1 1>&2 2>&3) || return 0
 
-    # One mode chosen here: no longer the two of the dual test.
-    # shellcheck disable=SC2034  # read by the wizard
-    [[ -n "$choice" ]] && DUAL_TEST=false
     case "$choice" in
-        "uefi")
-            BIOS_MODE="uefi"
-            if [[ ! -f "$DEFAULT_BIOS" ]]; then
-                if whiptail --title "OVMF Not Found" --yesno \
-                    "No OVMF firmware was found.\nWould you like to install it now?" \
-                    10 50; then
-                    ovmf_management_menu
-                fi
-            fi
-            ;;
-        "bios")
-            BIOS_MODE="bios"
-            ;;
-        "auto")
+        uefi|bios) BIOS_MODE="$choice" DUAL_TEST=false ;;
+        both)      DUAL_TEST=true ;;
+        ovmf)      ovmf_management_menu; return 0 ;;
+        auto)
             if [[ -z "$DISK" ]]; then
                 whiptail --title "Automatic Detection" --msgbox \
-                    "Select a disk first, then run detection again." 8 55 || true
+                    "Select a target first, then run detection again." 8 55 || true
                 return 0
             fi
-            local detected reason
-            if detected=$(detect_boot_mode "$DISK"); then
-                read -r BIOS_MODE reason <<< "$detected"
-                whiptail --title "Automatic Detection" --msgbox \
-                    "$(basename "$DISK"): $reason\n\nSelected mode: $BIOS_MODE" \
-                    10 60 || true
-            else
-                read -r BIOS_MODE reason <<< "$detected"
-                whiptail --title "Automatic Detection" --msgbox \
-                    "$(basename "$DISK"): $reason.\n\nDefaulting to: $BIOS_MODE" \
-                    10 60 || true
-            fi
+            local detected reason text="Selected mode"
+            detected=$(detect_boot_mode "$DISK") || text="Defaulting to"
+            read -r BIOS_MODE reason <<< "$detected"
+            DUAL_TEST=false
+            whiptail --title "Automatic Detection" --msgbox \
+                "$(basename "$DISK"): $reason\n\n$text: $BIOS_MODE" \
+                10 60 || true
             ;;
+        *) return 0 ;;
     esac
+    [[ "$choice" == bios ]] || offer_ovmf
 }
 
-# --- Advanced options ------------------------------------------------------
-advanced_menu() {
+# UEFI was chosen and there is no firmware for it: offer to install it.
+offer_ovmf() {
+    [[ "$DUAL_TEST" == true || "$BIOS_MODE" == uefi ]] || return 0
+    [[ -f "$DEFAULT_BIOS" ]] && return 0
+    if whiptail --title "OVMF Not Found" --yesno \
+        "UEFI needs the OVMF firmware and none was found.\nWould you like to install it now?" 10 56; then
+        ovmf_management_menu
+    fi
+    return 0
+}
+
+# --- Network and audio -----------------------------------------------------
+network_menu() {
     while true; do
-        local network_status sound_status snapshot_status media_status
-        [[ "$NETWORK" == true ]] && network_status="Enabled ✓" || network_status="Disabled ✗"
-        [[ "$SOUND" == true ]] && sound_status="Enabled ✓" || sound_status="Disabled ✗"
-        [[ "$SNAPSHOT" == true ]] && snapshot_status="ON (target never modified)" || snapshot_status="OFF (guest may write to target)"
-        media_status="$MEDIA"
-        [[ "$MEDIA_MODE" == "auto" ]] && media_status="$MEDIA (auto)"
+        local choice network_status="Disabled ✗" sound_status="Disabled ✗"
+        [[ "$NETWORK" == true ]] && network_status="Enabled ✓"
+        [[ "$SOUND" == true ]] && sound_status="Enabled ✓"
+        choice=$(whiptail --title "Network and Audio" --cancel-button "Back" \
+            --menu "Enter switches it on or off:" 13 70 3 \
+            "1" "Network: $network_status" \
+            "2" "Audio: $sound_status" \
+            "3" "Back" 3>&1 1>&2 2>&3) || true
+        case "$choice" in
+            1) [[ "$NETWORK" == true ]] && NETWORK=false || NETWORK=true ;;
+            2) [[ "$SOUND" == true ]] && SOUND=false || SOUND=true ;;
+            3|"") break ;;
+        esac
+    done
+}
 
+# --- Snapshot --------------------------------------------------------------
+# Off is asked, on is not.
+toggle_snapshot() {
+    if [[ "$SNAPSHOT" != true ]]; then
+        SNAPSHOT=true
+    elif whiptail --title "Disable snapshot?" --yesno \
+        "With snapshot OFF the guest can write to the real device/image\n(installers, Ventoy persistence, saved settings...).\n\nDisable snapshot mode?" \
+        11 68; then
+        SNAPSHOT=false
+    fi
+    return 0
+}
+
+# --- Display and pointer --------------------------------------------------
+display_menu() {
+    while true; do
         local choice
-        choice=$(whiptail --title "Advanced Options" \
-            --menu "Additional configurations:" \
-            19 70 9 \
+        choice=$(whiptail --title "Display and Mouse" --cancel-button "Back" \
+            --menu "Video card and window (headless ignores the rest):" 15 72 5 \
             "1" "VGA: $VGA_MODE" \
-            "2" "Network: $network_status" \
-            "3" "Audio: $sound_status" \
-            "4" "Snapshot: $snapshot_status" \
-            "5" "Media: $media_status" \
-            "6" "QEMU Monitor info" \
-            "7" "OVMF Management" \
-            "8" "Display and mouse: $DISPLAY_SCALE / $MOUSE_MODE" \
-            "9" "Back" \
-            3>&1 1>&2 2>&3) || true
-
-        case $choice in
+            "2" "Mouse: $MOUSE_MODE" \
+            "3" "Image scaling: $DISPLAY_SCALE" \
+            "4" "Start fullscreen: $FULLSCREEN" \
+            "5" "Back" 3>&1 1>&2 2>&3) || true
+        case "$choice" in
             1)
                 prompt_choice VGA_MODE "Video Mode" "Select video mode:" 15 60 6 \
                     "virtio" "VirtIO (recommended)" \
@@ -262,63 +317,19 @@ advanced_menu() {
                     "qxl" "QXL (SPICE)" \
                     "none" "Headless (serial console only)"
                 ;;
-            2) [[ "$NETWORK" == true ]] && NETWORK=false || NETWORK=true ;;
-            3) [[ "$SOUND" == true ]] && SOUND=false || SOUND=true ;;
-            4)
-                if [[ "$SNAPSHOT" == true ]]; then
-                    if whiptail --title "Disable snapshot?" --yesno \
-                        "With snapshot OFF the guest can write to the real device/image\n(installers, Ventoy persistence, saved settings...).\n\nDisable snapshot mode?" \
-                        11 64; then
-                        SNAPSHOT=false
-                    fi
-                else
-                    SNAPSHOT=true
-                fi
-                ;;
-            5)
-                prompt_choice MEDIA_MODE "Media Type" \
-                    "How the target is presented to the guest:\n\nauto: plain ISO 9660 images (no partition table) become a\nUSB CD-ROM, everything else a USB disk." 16 70 3 \
-                    "auto"  "Detect from the image (recommended)" \
-                    "disk"  "USB disk (partitioned media, hybrid ISOs)" \
-                    "cdrom" "USB CD-ROM (El Torito boot, read-only)"
-                refresh_media_type
-                ;;
-            6)
-                whiptail --title "QEMU Monitor" --msgbox \
-                    "While a test runs, the QEMU monitor listens on:\n\n$MONITOR_SOCK\n\nConnect with:\n  socat - UNIX-CONNECT:$MONITOR_SOCK\n\nUseful commands: info status, system_reset, quit" \
-                    14 72 || true
-                ;;
-            7) ovmf_management_menu ;;
-            8) display_menu ;;
-            9|"") break ;;
-        esac
-    done
-}
-
-# --- Display and pointer --------------------------------------------------
-display_menu() {
-    while true; do
-        local choice
-        choice=$(whiptail --title "Display and Mouse" \
-            --menu "Display options (ignored in headless mode):" 15 72 4 \
-            "1" "Mouse: $MOUSE_MODE" \
-            "2" "Image scaling: $DISPLAY_SCALE" \
-            "3" "Start fullscreen: $FULLSCREEN" \
-            "4" "Back" 3>&1 1>&2 2>&3) || true
-        case "$choice" in
-            1)
+            2)
                 prompt_choice MOUSE_MODE "Mouse" "Select pointer mode:" 12 70 2 \
                     "tablet" "Integrated pointer (recommended)" \
                     "relative" "Legacy mouse (Ctrl+Alt+G releases capture)"
                 ;;
-            2)
+            3)
                 prompt_choice DISPLAY_SCALE "Image Scaling" \
                     "Scale the image; guest resolution is configured inside the VM." 12 76 2 \
                     "fit" "Fit image to window (recommended)" \
                     "native" "Native image size"
                 ;;
-            3) [[ "$FULLSCREEN" == true ]] && FULLSCREEN=false || FULLSCREEN=true ;;
-            4|"") break ;;
+            4) [[ "$FULLSCREEN" == true ]] && FULLSCREEN=false || FULLSCREEN=true ;;
+            5|"") break ;;
         esac
     done
 }

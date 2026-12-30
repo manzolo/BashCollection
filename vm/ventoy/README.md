@@ -171,9 +171,9 @@ The menu is short, because a test is a sequence and the tool walks it with you:
 | Entry | What it does |
 |-------|--------------|
 | **New test** | the guided test, below. |
-| **Repeat the last test** | straight to the summary of the saved configuration; with the bar on it, a line under the menu says memory, cores, video, audio and network. Shown once a target is known. |
-| **Settings** | everything the guided test does not ask: target, boot mode, quick profiles, hardware (RAM, cores, threads, sockets, machine type, disk format, USB version), display & mouse, advanced (VGA, network, audio, snapshot, media type, monitor info, OVMF) and the saved configuration (save, load, reset). |
-| **Tools** | preview the QEMU command without booting, read the last run log in this session, diagnostics and help. |
+| **Use current settings** | straight to the summary of the settings as they are: Enter twice starts the test, Esc goes back to the menu, *Customize* opens all the settings. The target is asked only when there is none, or it was unplugged. With the bar on it, a line under the menu says memory, cores, video, audio and network. |
+| **Settings** | one entry for each subject, with its value: target & media (target, media type, disk format), boot & firmware (UEFI, BIOS, both, detection, OVMF), hardware (quick profiles, RAM, cores, threads, sockets, machine type, USB version), display & mouse (VGA, pointer, scaling, fullscreen), network & audio, snapshot, saved configuration (save, load, reset). |
+| **Tools & help** | preview the QEMU command without booting (both commands for the dual test), read the last run log in this session, diagnostics, how to reach the QEMU monitor, user guide. |
 
 ### The guided test
 
@@ -185,14 +185,17 @@ The menu is short, because a test is a sequence and the tool walks it with you:
 | **Ready to start** | Start, Customize, Back | Start |
 
 Enter all the way starts the test. Esc, or Back, returns to the question
-before; on the first one it leaves the guided test. *Customize* opens hardware,
-display and advanced settings, then shows the summary again. The configuration
-is saved when a test starts; the choice of both modes lasts for the session.
+before; on the first one it leaves the guided test. *Customize* opens what
+was not asked (media, hardware, display, network, snapshot), then shows the
+summary again. The configuration is saved when a test starts, the choice of both
+modes included. With the snapshot off, the summary warns that the guest writes
+to the target.
 
 The dashboard shows target, protection status, boot mode, RAM, CPU topology
 and KVM availability. It fits an 80×24 terminal and grows up to 100 columns;
-the selected menu item is retained when returning from a submenu, and after a
-test the bar waits on *Repeat the last test*. For the
+the bar opens on *Use current settings* when the saved target is there and on
+*New test* otherwise, stays where it was when returning from a submenu, and after
+a test waits on *Use current settings*. For the
 new theme, leave `NEWT_COLORS` and `NEWT_COLORS_FILE` unset; set either to
 keep your preferred newt palette. The line under the menu needs
 `manzolo-dialog`; with plain `whiptail` the menu is the same without it.
@@ -237,6 +240,7 @@ MACHINE_TYPE="q35"
 DISK="/dev/sdb"
 FORMAT="raw"
 BIOS_MODE="uefi"
+DUAL_TEST="false"
 VGA_MODE="virtio"
 MOUSE_MODE="tablet"
 DISPLAY_SCALE="fit"
@@ -279,13 +283,13 @@ always disks.
 | plain ISO with El Torito BIOS entry only | `bios` |
 | plain ISO without boot catalog, unpartitioned image | `uefi` (nothing better known) |
 
-The second question of the guided test, *Settings → Boot mode → auto* and the CLI's dry-run header all print the reason.
+The second question of the guided test, *Settings → Boot & firmware → auto* and the CLI's dry-run header all print the reason.
 
 ## Troubleshooting
 
 **"OVMF firmware not found"** — `sudo apt install ovmf` (or `edk2-ovmf`), or
 pass `--ovmf /path/to/OVMF_CODE.fd`. The TUI can install it from
-*Settings → Advanced → OVMF Management*.
+*Settings → Boot & firmware → OVMF*.
 
 **"Partitions of /dev/sdX are mounted"** — the desktop auto-mounted the
 stick. Pass `--unmount`, or let the TUI unmount it, or `udisksctl unmount -b
@@ -347,6 +351,11 @@ bash tests/usb-boot-test/ui-test.sh
 
 ## Changelog
 
+- **2.10.0** — *Use current settings* takes the place of *Repeat the last test*:
+  always there, Enter twice starts it, Esc goes back to the menu; the target is
+  asked only when there is none or it was unplugged. *Settings* has one entry for
+  each subject and no *Advanced*; both modes can be chosen there too, and the
+  choice is saved.
 - **2.9.0** — the menu is a guided test: what to test, how it boots (UEFI,
   BIOS or both), what is on it, then a summary from which it starts. Every
   question opens on the answer read from the target or used the last time, and

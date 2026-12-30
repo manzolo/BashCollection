@@ -75,15 +75,21 @@ preview_command() {
     local args=(--dry-run --ram "$MEMORY" --cores "$CORES"
         --machine "$MACHINE_TYPE" --usb "$USB_VERSION" --vga "$VGA_MODE"
         --mouse "$MOUSE_MODE" --scale "$DISPLAY_SCALE" --format "$FORMAT"
-        --media "$MEDIA_MODE" --ovmf "$DEFAULT_BIOS" "--$BIOS_MODE")
+        --media "$MEDIA_MODE" --ovmf "$DEFAULT_BIOS")
+    local mode modes=("$BIOS_MODE")
+    [[ "$DUAL_TEST" == true ]] && modes=(uefi bios)
     [[ "$NETWORK" == true ]] && args+=(--net)
     [[ "$SOUND" == true ]] && args+=(--sound)
     [[ "$SNAPSHOT" == false ]] && args+=(--no-snapshot)
     [[ "$FULLSCREEN" == true ]] && args+=(--fullscreen)
     # The CLI exposes cores, while threads/sockets may be set in the TUI.
     # Source in an isolated process to pass that topology without new CLI flags.
-    bash -c 'source "$1"; shift; log_warn() { echo "[WARN] $*" >&2; }; log_error() { echo "[ERROR] $*" >&2; }; THREADS="$1"; SOCKETS="$2"; shift 2; main "$@"' \
-        usb-boot-preview "$SCRIPT_PATH" "$THREADS" "$SOCKETS" "${args[@]}" -- "$DISK" > "$preview" 2>&1 || true
+    for mode in "${modes[@]}"; do
+        [[ "$DUAL_TEST" == true ]] && printf '=== %s ===\n' "$mode"
+        bash -c 'source "$1"; shift; log_warn() { echo "[WARN] $*" >&2; }; log_error() { echo "[ERROR] $*" >&2; }; THREADS="$1"; SOCKETS="$2"; shift 2; main "$@"' \
+            usb-boot-preview "$SCRIPT_PATH" "$THREADS" "$SOCKETS" "${args[@]}" "--$mode" -- "$DISK" 2>&1 || true
+        [[ "$DUAL_TEST" == true ]] && echo
+    done > "$preview"
     ui_dimensions
     whiptail --title "🔎 QEMU Command · Preview Only" --scrolltext \
         --textbox "$preview" "$UI_HEIGHT" "$UI_WIDTH" || true
@@ -101,22 +107,30 @@ show_last_log() {
         --textbox "$RUN_LOG" "$UI_HEIGHT" "$UI_WIDTH" || true
 }
 
+show_monitor_info() {
+    whiptail --title "QEMU Monitor" --msgbox \
+        "While a test runs, the QEMU monitor listens on:\n\n$MONITOR_SOCK\n\nConnect with:\n  socat - UNIX-CONNECT:$MONITOR_SOCK\n\nUseful commands: info status, system_reset, quit" \
+        16 76 || true
+}
+
 tools_menu() {
     while true; do
         local choice
-        choice=$(whiptail --title "🔍 Tools" --cancel-button "Back" \
-            --menu "Inspect the configuration or review the last test:" 16 72 5 \
+        choice=$(whiptail --title "🔍 Tools & help" --cancel-button "Back" \
+            --menu "Inspect the configuration or review the last test:" 17 72 6 \
             "1" "🔎 Preview QEMU command (no boot)" \
             "2" "📋 Last run log (this session)" \
             "3" "🔧 Diagnostics & system information" \
-            "4" "❓ User guide" \
-            "5" "Back" 3>&1 1>&2 2>&3) || true
+            "4" "📟 QEMU monitor" \
+            "5" "❓ User guide" \
+            "6" "Back" 3>&1 1>&2 2>&3) || true
         case "$choice" in
             1) preview_command ;;
             2) show_last_log ;;
             3) diagnostic_menu ;;
-            4) show_help ;;
-            5|"") break ;;
+            4) show_monitor_info ;;
+            5) show_help ;;
+            6|"") break ;;
         esac
     done
 }

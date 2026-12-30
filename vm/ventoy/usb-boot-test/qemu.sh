@@ -303,7 +303,7 @@ run_qemu_test() {
 start_single_test() {
     if [[ "$BIOS_MODE" == "uefi" && ! -f "$DEFAULT_BIOS" ]]; then
         whiptail --title "OVMF missing" --msgbox \
-            "UEFI mode needs OVMF firmware.\nInstall it from Settings → Advanced → OVMF Management,\nor switch to BIOS." 10 64 || true
+            "UEFI mode needs OVMF firmware.\nInstall it from Settings → Boot & firmware → OVMF,\nor switch to BIOS." 10 64 || true
         return
     fi
     ensure_target_unmounted_tui "$DISK" || return 0

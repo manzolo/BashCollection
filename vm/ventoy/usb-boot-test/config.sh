@@ -13,6 +13,7 @@ MACHINE_TYPE:word
 DISK:path
 FORMAT:word
 BIOS_MODE:word
+DUAL_TEST:bool
 VGA_MODE:word
 MOUSE_MODE:mouse
 DISPLAY_SCALE:scale

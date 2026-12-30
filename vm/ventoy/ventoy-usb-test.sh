@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: usb-boot-test
-# PKG_VERSION: 2.9.0
+# PKG_VERSION: 2.10.0
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -35,6 +35,11 @@
 # PKG_HOMEPAGE: https://github.com/manzolo/BashCollection
 #
 # Changelog:
+#   2.10.0 - "Use current settings" takes the place of "Repeat the last test":
+#           always there, two Enter start it, Esc goes back to the menu, the
+#           target is asked only when there is none or it was unplugged. Settings
+#           has one entry for each subject and no "Advanced"; the choice of both
+#           modes can be made there too, and is saved
 #   2.9.0 - The menu is a guided test: what to test, how it boots (UEFI, BIOS or
 #           both), what is on it, then a summary from which it starts. Every
 #           question opens on the answer read from the target or used the last
@@ -163,7 +168,7 @@ DRY_RUN=false
 CLI_UNMOUNT=false
 CLI_FORMAT_SET=false
 CLI_BOOT_SET=false
-# TUI-only state, for the session: UEFI then BIOS on the same target.
+# TUI only: UEFI then BIOS on the same target.
 # shellcheck disable=SC2034  # consumed by the wizard and the menus
 DUAL_TEST=false
 
@@ -195,7 +200,9 @@ done
 # ---------------------------------------------------------------------------
 
 main_menu() {
+    # The bar is on what comes next: the test, once a target is known.
     local selected="1"
+    target_present && selected="2"
     while true; do
         ui_dimensions
         local disk_info="Choose a USB device or image to get started"
@@ -213,23 +220,30 @@ main_menu() {
         [[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]] && acceleration="KVM"
         [[ "$SNAPSHOT" == false ]] && protection="⚠ Snapshot OFF · guest writes to target"
         [[ "$MEDIA" == cdrom ]] && protection="🔒 Read-only USB CD-ROM"
-        local boot_status="$BIOS_MODE"
-        [[ "$BIOS_MODE" == uefi && ! -f "$DEFAULT_BIOS" ]] && boot_status="uefi (OVMF missing)"
+        local mode="$BIOS_MODE" boot_status
+        [[ "$DUAL_TEST" == true ]] && mode="uefi + bios"
+        boot_status="$mode"
+        [[ "$mode" == uefi* && ! -f "$DEFAULT_BIOS" ]] && boot_status="$mode (OVMF missing)"
         local dashboard="💾 $disk_info\n$protection\n$boot_status · ${MEMORY} MB · ${CORES}c/${THREADS}t/${SOCKETS}s · $acceleration"
-        # Repeat is there only when there is a test to repeat. Each entry has a
-        # line of its own, shown under the list while the bar is on it: on
-        # Repeat it is what would start (see the note at ui_item_help).
+        # Each entry has a line of its own, shown under the list while the bar
+        # is on it (see the note at ui_item_help). The name of the target is cut
+        # to what the row leaves.
         local items=() rows=() n
         rows+=("1" "🚀 New test · guided, from the target to the boot"
                "Three questions: what to test, how it boots, what is on it")
-        if [[ -n "$DISK" ]]; then
-            local last_mode="$BIOS_MODE"
-            [[ "$DUAL_TEST" == true ]] && last_mode="uefi + bios"
-            rows+=("2" "🔁 Repeat the last test · $last_mode" "$(test_preview)")
+        local current="choose a target" preview="Asks only for the target, then shows the summary"
+        if target_present; then
+            local rest=", $mode, ${MEMORY} MB" room
+            room=$((UI_WIDTH - 40 - ${#rest}))
+            (( room < 8 )) && room=8
+            current="$(basename "$DISK")"
+            current="${current:0:room}$rest"
+            preview="$(test_preview)"
         fi
-        rows+=("3" "🔧 Settings · hardware, display, advanced, configuration"
-               "What the guided test does not ask, kept for the next time")
-        rows+=("4" "🔍 Tools · command preview, logs, diagnostics, help"
+        rows+=("2" "▶  Use current settings · $current" "$preview")
+        rows+=("3" "🔧 Settings · target, boot, hardware, display, snapshot"
+               "Everything that can be changed, kept for the next time")
+        rows+=("4" "🔍 Tools & help · command preview, logs, diagnostics"
                "The QEMU command without starting it, the log of the last test")
         rows+=("0" "🚪 Exit" " ")
         local help_flag=()
@@ -246,9 +260,9 @@ main_menu() {
             "${items[@]}" 3>&1 1>&2 2>&3) || true
         [[ -n "$choice" ]] && selected="$choice"
         case "$choice" in
-            # After a test the bar waits on "Repeat": Enter twice starts it again.
+            # After a test the bar waits on the second entry: Enter twice starts it again.
             1) if wizard_run target; then selected="2"; fi ;;
-            2) wizard_run summary || true ;;
+            2) wizard_run current || true ;;
             3) settings_menu ;;
             4) tools_menu ;;
             0) clean_exit ;;
@@ -286,8 +300,8 @@ show_help() {
     help_text+="3. What is on it: Windows (8 GiB) or the rest (2 GiB)\n"
     help_text+="Enter all the way starts it; Esc goes one question back.\n"
     help_text+="Customize, in the summary, opens everything else.\n"
-    help_text+="REPEAT THE LAST TEST goes straight to the summary.\n\n"
-    help_text+="SNAPSHOT MODE (Settings → Advanced, default ON):\n"
+    help_text+="USE CURRENT SETTINGS goes straight to the summary: Enter twice.\n\n"
+    help_text+="SNAPSHOT MODE (Settings → Snapshot, default ON):\n"
     help_text+="• Guest writes go to a temporary overlay; the USB/image is\n"
     help_text+="  never modified. Turn it off to test persistence features.\n\n"
     help_text+="BOOT MODES:\n"
@@ -295,8 +309,8 @@ show_help() {
     help_text+="• BIOS: Legacy, for older systems\n"
     help_text+="• Read from: EFI System Partition on disks, El Torito on ISOs\n\n"
     help_text+="DISPLAY: integrated mouse and fit-to-window by default.\n"
-    help_text+="Settings → Display & mouse for native scale or fullscreen.\n"
-    help_text+="Tools contains the command preview and last run log.\n\n"
+    help_text+="Settings → Display & mouse for video card, native scale, fullscreen.\n"
+    help_text+="Tools & help has the command preview and last run log.\n\n"
     help_text+="QEMU CONTROLS:\n"
     help_text+="• Ctrl+Alt+G: Release mouse\n"
     help_text+="• Ctrl+Alt+F: Fullscreen\n"

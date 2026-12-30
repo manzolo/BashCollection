@@ -27,11 +27,11 @@ apply_hardware_profile generic
 [[ "$MEMORY/$VGA_MODE/$SNAPSHOT" == 2048/virtio/false ]] || fail 'Generic defaults or explicit write choice'
 
 echo "→ new settings round-trip and legacy configuration compatibility"
-MOUSE_MODE=relative DISPLAY_SCALE=native FULLSCREEN=true
+MOUSE_MODE=relative DISPLAY_SCALE=native FULLSCREEN=true DUAL_TEST=true
 save_config
 reset_to_defaults
 load_config
-[[ "$MOUSE_MODE/$DISPLAY_SCALE/$FULLSCREEN" == relative/native/true ]] || fail 'settings round-trip'
+[[ "$MOUSE_MODE/$DISPLAY_SCALE/$FULLSCREEN/$DUAL_TEST" == relative/native/true/true ]] || fail 'settings round-trip'
 printf 'MEMORY="4096"\nVGA_MODE="std"\n' > "$CONFIG_FILE"
 reset_to_defaults
 load_config
@@ -65,6 +65,10 @@ grep -qF 'cores=4,threads=2,sockets=2' "$WORK/preview.txt" || fail 'preview CPU 
 grep -qF 'snapshot=on' "$WORK/preview.txt" || fail 'preview snapshot'
 grep -qF 'zoom-to-fit=off,full-screen=on' "$WORK/preview.txt" || fail 'preview display'
 [[ "$DISK/$BIOS_MODE/$THREADS/$SOCKETS" == "$WORK/target.img/bios/2/2" ]] || fail 'preview changed state'
+DUAL_TEST=true
+preview_command
+[[ "$(grep -c '^qemu-system' "$WORK/preview.txt")" == 2 ]] || fail 'the preview of the dual test must have both commands'
+DUAL_TEST=false
 [[ -z "$(find "$RUN_DIR" -name 'preview.*' -print -quit)" ]] || fail 'preview temporary file leaked'
 
 echo "→ under sudo the window goes to the Wayland of the user, also without OpenGL"
@@ -153,8 +157,8 @@ wizard
 [[ "$(cat "$STARTED")" == 'dual bios 2048' && "$DUAL_TEST" == true ]] || fail "dual test: $(cat "$STARTED") / $DUAL_TEST"
 grep -qF 'Mode: uefi, then bios' "$CALLS" || fail 'the summary does not say both modes'
 answers start
-wizard summary; [[ "$WIZARD_RC" == 0 && "$(cat "$STARTED")" == 'dual bios 2048' ]] || fail 'repeat did not start the same dual test'
-[[ "$(titles)" == 'Ready to start ' ]] || fail "repeat asked more than the summary: $(titles)"
+wizard current; [[ "$WIZARD_RC" == 0 && "$(cat "$STARTED")" == 'dual bios 2048' ]] || fail 'current settings did not start the same dual test'
+[[ "$(titles)" == 'Ready to start ' ]] || fail "current settings asked more than the summary: $(titles)"
 answers bios
 bios_menu
 [[ "$DUAL_TEST" == false ]] || fail 'a single mode chosen in Settings left the dual test on'
@@ -183,10 +187,10 @@ answers "$WORK/gpt.img" DEFAULT DEFAULT customize back start
 wizard; [[ "$WIZARD_RC" == 0 ]] || fail 'customize then start'
 [[ "$(titles)" == "$T1 $T2 $T3 Ready to start 🔧 Settings Ready to start " ]] || fail "customize path: $(titles)"
 grep -F '🔧 Settings|' "$CALLS" | grep -qF 'Hardware' || fail 'Customize without hardware'
-grep -F '🔧 Settings|' "$CALLS" | grep -qE 'Target|Boot mode|Configuration' && fail 'Customize asks again target, boot mode or configuration'
+grep -F '🔧 Settings|' "$CALLS" | grep -qE 'Target & media|Boot & firmware|Saved configuration' && fail 'Customize asks again target, boot mode or configuration'
 answers back
 settings_menu
-grep -qF 'Target' "$CALLS" && grep -qF 'Boot mode' "$CALLS" && grep -qF 'Configuration' "$CALLS" || fail 'Settings from the main menu must have everything'
+grep -qF 'Target & media' "$CALLS" && grep -qF 'Boot & firmware' "$CALLS" && grep -qF 'Saved configuration' "$CALLS" || fail 'Settings from the main menu must have everything'
 
 echo "→ wizard: a path that is not there is asked again, not started"
 reset_to_defaults
@@ -195,6 +199,54 @@ wizard; [[ "$WIZARD_RC" == 1 ]] || fail 'missing path'
 [[ "$(titles)" == "$T1 Custom Path $T1 " ]] || fail "missing path: $(titles)"
 [[ -z "$DISK" && ! -s "$STARTED" ]] || fail 'missing path kept or started'
 ! grep -q 'NO ANSWER LEFT' "$CALLS" || fail 'a question more than expected'
+
+echo "→ current settings: Esc leaves, Customize has everything"
+T0='What do you want to test?'
+reset_to_defaults; DISK="$WORK/gpt.img" BIOS_MODE=bios MEMORY=700
+answers ESC
+wizard current; [[ "$WIZARD_RC" == 1 && "$(titles)" == 'Ready to start ' && ! -s "$STARTED" ]] || fail "Esc from the summary: $(titles)"
+answers customize boot both back start
+wizard current
+[[ "$(titles)" == 'Ready to start 🔧 Settings Boot and Firmware 🔧 Settings Ready to start ' ]] || fail "customize the current settings: $(titles)"
+[[ "$(cat "$STARTED")" == 'dual bios 700' ]] || fail "both modes from Settings: $(cat "$STARTED")"
+
+echo "→ current settings: the target is asked only when it is missing"
+reset_to_defaults; BIOS_MODE=bios MEMORY=700
+answers "$WORK/gpt.img" start
+wizard current
+[[ "$(titles)" == "$T0 Ready to start " && "$(cat "$STARTED")" == 'single bios 700' ]] || fail "no target: $(titles) / $(cat "$STARTED")"
+answers ESC
+DISK="$WORK/unplugged.img"
+wizard current; [[ "$WIZARD_RC" == 1 && "$(titles)" == "$T0 " && ! -s "$STARTED" ]] || fail "unplugged target: $(titles)"
+# pulled out while the summary is on the screen
+cp "$WORK/gpt.img" "$WORK/pulled.img"; DISK="$WORK/pulled.img"
+wizard_summary() { rm -f "$WORK/pulled.img"; return 0; }
+answers ESC
+wizard current; [[ "$WIZARD_RC" == 1 && ! -s "$STARTED" ]] || fail 'started a target that was pulled out'
+# shellcheck source=../../vm/ventoy/usb-boot-test/wizard.sh
+source "$TEST_DIR/../../vm/ventoy/usb-boot-test/wizard.sh"
+
+echo "→ the summary warns when the guest writes to the target"
+# shellcheck disable=SC2034  # MEDIA is read by test_summary
+DISK="$WORK/gpt.img" MEDIA=disk SNAPSHOT=false
+[[ "$(test_summary)" == *'THE GUEST WRITES TO THE TARGET'* ]] || fail 'no warning with the snapshot off'
+SNAPSHOT=true
+[[ "$(test_summary)" != *'THE GUEST WRITES'* ]] || fail 'warning with the snapshot on'
+answers YES; toggle_snapshot; [[ "$SNAPSHOT" == false ]] || fail 'snapshot not switched off'
+answers NO;  toggle_snapshot; [[ "$SNAPSHOT" == true && ! -s "$CALLS" ]] || fail 'switching the snapshot on must not ask'
+answers NO;  toggle_snapshot; [[ "$SNAPSHOT" == true ]] || fail 'No switched the snapshot off'
+
+echo "→ main menu: the second entry is always there, and selected when it can start"
+clear() { :; }
+menu() { ( main_menu ) >/dev/null; }
+reset_to_defaults
+answers 0; menu
+grep -qF '|1|' "$CALLS" && grep -qF 'Use current settings · choose a target' "$CALLS" || fail "menu without a target: $(cat "$CALLS")"
+DISK="$WORK/gpt.img" DUAL_TEST=true
+answers DEFAULT start 0; menu
+head -n 1 "$CALLS" | grep -qF '|2|' && grep -qF 'Use current settings · gpt.img, uefi + bios, 2048 MB' "$CALLS" || fail "menu with a target: $(cat "$CALLS")"
+[[ "$(cat "$STARTED")" == 'dual uefi 2048' ]] || fail "Enter twice must start: $(cat "$STARTED")"
+reset_to_defaults
 
 echo "→ dashboard sizes follow terminal dimensions"
 tput() { [[ "$1" == lines ]] && echo 24 || echo 80; }
