@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: usb-boot-test
-# PKG_VERSION: 2.8.2
+# PKG_VERSION: 2.9.0
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -16,7 +16,8 @@
 #  Works with Ventoy, Ubuntu, Windows, rescue disks and any bootable media.
 #  .
 #  Features:
-#  - Interactive whiptail TUI or fully scriptable CLI (usb-boot-test /dev/sdX)
+#  - Guided test in three questions (what, how it boots, what is on it) or
+#    fully scriptable CLI (usb-boot-test /dev/sdX)
 #  - UEFI and BIOS/Legacy boot, dual test (UEFI then BIOS), auto-detect from
 #    the EFI System Partition or the El Torito boot catalog
 #  - Plain ISO 9660 images boot as a USB CD-ROM, hybrid ISOs as a USB disk
@@ -34,6 +35,12 @@
 # PKG_HOMEPAGE: https://github.com/manzolo/BashCollection
 #
 # Changelog:
+#   2.9.0 - The menu is a guided test: what to test, how it boots (UEFI, BIOS or
+#           both), what is on it, then a summary from which it starts. Every
+#           question opens on the answer read from the target or used the last
+#           time, Esc goes one question back. The main menu is New test, Repeat
+#           the last test, Settings, Tools; the dual test is an answer of the
+#           second question, no longer a menu entry
 #   2.7.0 - --vga virtio-gl: virtio-vga-gl with an OpenGL GTK window, for guests
 #           whose desktop needs 3D (niri, Hyprland, DankMaterialShell, GNOME on
 #           Wayland); the plain virtio card has no 3D and those sessions die
@@ -156,6 +163,9 @@ DRY_RUN=false
 CLI_UNMOUNT=false
 CLI_FORMAT_SET=false
 CLI_BOOT_SET=false
+# TUI-only state, for the session: UEFI then BIOS on the same target.
+# shellcheck disable=SC2034  # consumed by the wizard and the menus
+DUAL_TEST=false
 
 # Colors for messages (consumed by sourced modules)
 # shellcheck disable=SC2034
@@ -206,40 +216,41 @@ main_menu() {
         local boot_status="$BIOS_MODE"
         [[ "$BIOS_MODE" == uefi && ! -f "$DEFAULT_BIOS" ]] && boot_status="uefi (OVMF missing)"
         local dashboard="💾 $disk_info\n$protection\n$boot_status · ${MEMORY} MB · ${CORES}c/${THREADS}t/${SOCKETS}s · $acceleration"
+        # Repeat is there only when there is a test to repeat. Each entry has a
+        # line of its own, shown under the list while the bar is on it: on
+        # Repeat it is what would start (see the note at ui_item_help).
+        local items=() rows=() n
+        rows+=("1" "🚀 New test · guided, from the target to the boot"
+               "Three questions: what to test, how it boots, what is on it")
+        if [[ -n "$DISK" ]]; then
+            local last_mode="$BIOS_MODE"
+            [[ "$DUAL_TEST" == true ]] && last_mode="uefi + bios"
+            rows+=("2" "🔁 Repeat the last test · $last_mode" "$(test_preview)")
+        fi
+        rows+=("3" "🔧 Settings · hardware, display, advanced, configuration"
+               "What the guided test does not ask, kept for the next time")
+        rows+=("4" "🔍 Tools · command preview, logs, diagnostics, help"
+               "The QEMU command without starting it, the log of the last test")
+        rows+=("0" "🚪 Exit" " ")
+        local help_flag=()
+        ui_item_help && help_flag=(--item-help)
+        for ((n = 0; n < ${#rows[@]}; n += 3)); do
+            items+=("${rows[n]}" "${rows[n + 1]}")
+            ui_item_help && items+=("${rows[n + 2]}")
+        done
         local choice
         choice=$(whiptail --title "🚀 $SCRIPT_NAME · v$VERSION" \
             --backtitle "USB Boot Tester  |  Arrows: navigate · Enter: select · Esc: back" \
             --ok-button "Select" --cancel-button "Exit" --default-item "$selected" \
-            --menu "$dashboard" "$UI_HEIGHT" "$UI_WIDTH" "$UI_LIST_HEIGHT" \
-            "1" "🚀 Start boot test" \
-            "2" "💾 Select USB / image" \
-            "3" "✨ Quick profiles · Windows / Generic" \
-            "4" "💻 Hardware · RAM, CPU, USB" \
-            "5" "🖥  Display & mouse · $DISPLAY_SCALE / $MOUSE_MODE" \
-            "6" "⚙️  Boot mode · $BIOS_MODE" \
-            "7" "🔧 Advanced · video, network, audio, snapshot" \
-            "8" "🧪 Dual test · UEFI + BIOS" \
-            "9" "🔍 Tools · command preview, logs, diagnostics, help" \
-            "c" "📝 Configuration · save / load / reset" \
-            "0" "🚪 Exit" \
-            3>&1 1>&2 2>&3) || true
+            "${help_flag[@]}" --menu "$dashboard" "$UI_HEIGHT" "$UI_WIDTH" "$UI_LIST_HEIGHT" \
+            "${items[@]}" 3>&1 1>&2 2>&3) || true
         [[ -n "$choice" ]] && selected="$choice"
         case "$choice" in
-            1)
-                if [[ -z "$DISK" ]]; then
-                    select_disk_menu || continue
-                fi
-                [[ -n "$DISK" ]] && confirm_and_run
-                ;;
-            2) select_disk_menu || true ;;
-            3) profile_menu ;;
-            4) system_config_menu ;;
-            5) display_menu ;;
-            6) bios_menu ;;
-            7) advanced_menu ;;
-            8) test_both_modes ;;
-            9) tools_menu ;;
-            c) config_management_menu ;;
+            # After a test the bar waits on "Repeat": Enter twice starts it again.
+            1) if wizard_run target; then selected="2"; fi ;;
+            2) wizard_run summary || true ;;
+            3) settings_menu ;;
+            4) tools_menu ;;
             0) clean_exit ;;
             "")
                 if whiptail --title "Exit" --yesno "Exit $SCRIPT_NAME?" 8 40; then
@@ -267,21 +278,24 @@ show_help() {
     local help_text="USB BOOT TESTER GUIDE\n\n"
     help_text+="Test any bootable USB/disk in QEMU without rebooting!\n"
     help_text+="Works with: Ventoy, Ubuntu ISOs, Windows, rescue disks, etc.\n\n"
-    help_text+="USAGE:\n"
-    help_text+="1. Select a USB device or image file (ISO, IMG, qcow2, VHD...)\n"
+    help_text+="NEW TEST asks three things, then shows a summary:\n"
+    help_text+="1. What: a USB device or an image file (ISO, IMG, qcow2, VHD...)\n"
     help_text+="   Plain ISOs boot as a USB CD-ROM, everything else as a USB disk\n"
-    help_text+="2. Configure boot mode (UEFI/BIOS/Auto)\n"
-    help_text+="3. Choose a quick profile (Windows: 8 GiB / Generic: 2 GiB)\n"
-    help_text+="4. Start the test (single mode or dual UEFI+BIOS)\n\n"
-    help_text+="SNAPSHOT MODE (Advanced menu, default ON):\n"
+    help_text+="2. How it boots: UEFI, BIOS, or both one after the other\n"
+    help_text+="   The mode read from the target is the one already selected\n"
+    help_text+="3. What is on it: Windows (8 GiB) or the rest (2 GiB)\n"
+    help_text+="Enter all the way starts it; Esc goes one question back.\n"
+    help_text+="Customize, in the summary, opens everything else.\n"
+    help_text+="REPEAT THE LAST TEST goes straight to the summary.\n\n"
+    help_text+="SNAPSHOT MODE (Settings → Advanced, default ON):\n"
     help_text+="• Guest writes go to a temporary overlay; the USB/image is\n"
     help_text+="  never modified. Turn it off to test persistence features.\n\n"
     help_text+="BOOT MODES:\n"
     help_text+="• UEFI: Modern, requires OVMF\n"
     help_text+="• BIOS: Legacy, for older systems\n"
-    help_text+="• Auto: EFI System Partition on disks, El Torito catalog on ISOs\n\n"
+    help_text+="• Read from: EFI System Partition on disks, El Torito on ISOs\n\n"
     help_text+="DISPLAY: integrated mouse and fit-to-window by default.\n"
-    help_text+="Use Display & Mouse for native scale or fullscreen.\n"
+    help_text+="Settings → Display & mouse for native scale or fullscreen.\n"
     help_text+="Tools contains the command preview and last run log.\n\n"
     help_text+="QEMU CONTROLS:\n"
     help_text+="• Ctrl+Alt+G: Release mouse\n"

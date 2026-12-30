@@ -32,7 +32,10 @@ prompt_choice() {
 }
 
 # --- Disk selection --------------------------------------------------------
+# select_disk_menu [TITLE]: 0 a target was chosen, 1 the list was left,
+# 2 the path was not given or was refused (the wizard asks again).
 select_disk_menu() {
+    local title="${1:-Disk/Image Selection}"
     local devices_array=()
 
     readarray -t devices_array < <(detect_usb_devices)
@@ -44,20 +47,26 @@ select_disk_menu() {
         devices_array=("BROWSE" "Browse image file..." "CUSTOM" "Custom path...")
     fi
 
+    # Open on the target of the last test, when it is still in the list.
+    local default=() tag
+    for tag in "${devices_array[@]}"; do
+        [[ -n "$DISK" && "$tag" == "$DISK" ]] && default=(--default-item "$DISK")
+    done
+
     local selected
-    selected=$(whiptail --title "Disk/Image Selection" \
+    selected=$(whiptail --title "$title" "${default[@]}" \
         --menu "Select a USB device or image file to test:" \
         22 90 14 "${devices_array[@]}" 3>&1 1>&2 2>&3) || true
 
     local new_disk=""
     case "$selected" in
         "BROWSE")
-            new_disk=$(browse_image_files) || return 1
+            new_disk=$(browse_image_files) || return 2
             ;;
         "CUSTOM")
             new_disk=$(whiptail --title "Custom Path" \
                 --inputbox "Enter the full path of a device or image file:" \
-                10 75 "$DISK" 3>&1 1>&2 2>&3) || return 1
+                10 75 "$DISK" 3>&1 1>&2 2>&3) || return 2
             ;;
         "")
             return 1
@@ -67,7 +76,7 @@ select_disk_menu() {
             ;;
     esac
 
-    [[ -n "$new_disk" ]] || return 1
+    [[ -n "$new_disk" ]] || return 2
 
     DISK="$new_disk"
     FORMAT=$(detect_image_format "$DISK")
@@ -78,7 +87,45 @@ select_disk_menu() {
         show_image_details_dialog "$DISK"
     fi
 
-    validate_selected_disk "$DISK"
+    validate_selected_disk "$DISK" || return 2
+}
+
+# --- Settings --------------------------------------------------------------
+# What the guided test does not ask. With "test" as argument (Customize, from
+# the summary of the wizard) only what it has not just asked.
+settings_menu() {
+    local scope="${1:-all}" selected="" choice
+    while true; do
+        local items=()
+        if [[ "$scope" == all ]]; then
+            local target="none yet"
+            [[ -n "$DISK" ]] && target="$(basename "$DISK")"
+            items+=("target"  "💾 Target · ${target:0:40}")
+            items+=("boot"    "⚙️  Boot mode · $BIOS_MODE")
+            items+=("profile" "✨ Quick profiles · Windows / Generic")
+        fi
+        items+=("hardware" "💻 Hardware · RAM, CPU, USB")
+        items+=("display"  "🖥  Display & mouse · $DISPLAY_SCALE / $MOUSE_MODE")
+        items+=("advanced" "🔧 Advanced · video, network, audio, snapshot")
+        [[ "$scope" == all ]] && items+=("config" "📝 Configuration · save / load / reset")
+        items+=("back" "Back")
+
+        choice=$(whiptail --title "🔧 Settings" --cancel-button "Back" \
+            --default-item "${selected:-${items[0]}}" \
+            --menu "Saved at every test and found again the next time:" \
+            17 72 8 "${items[@]}" 3>&1 1>&2 2>&3) || true
+        [[ -n "$choice" ]] && selected="$choice"
+        case "$choice" in
+            target)   select_disk_menu || true ;;
+            boot)     bios_menu ;;
+            profile)  profile_menu ;;
+            hardware) system_config_menu ;;
+            display)  display_menu ;;
+            advanced) advanced_menu ;;
+            config)   config_management_menu ;;
+            back|"")  break ;;
+        esac
+    done
 }
 
 # --- System configuration --------------------------------------------------
@@ -96,7 +143,7 @@ system_config_menu() {
             "6" "Disk Format: $FORMAT" \
             "7" "USB Version: $USB_VERSION" \
             "8" "Quick profiles (Windows / Generic)" \
-            "9" "Back to main menu" \
+            "9" "Back" \
             3>&1 1>&2 2>&3) || true
 
         case $choice in
@@ -141,6 +188,9 @@ bios_menu() {
         "auto" "Detect from the selected disk" \
         3>&1 1>&2 2>&3) || return 0
 
+    # One mode chosen here: no longer the two of the dual test.
+    # shellcheck disable=SC2034  # read by the wizard
+    [[ -n "$choice" ]] && DUAL_TEST=false
     case "$choice" in
         "uefi")
             BIOS_MODE="uefi"
@@ -199,7 +249,7 @@ advanced_menu() {
             "6" "QEMU Monitor info" \
             "7" "OVMF Management" \
             "8" "Display and mouse: $DISPLAY_SCALE / $MOUSE_MODE" \
-            "9" "Back to main menu" \
+            "9" "Back" \
             3>&1 1>&2 2>&3) || true
 
         case $choice in

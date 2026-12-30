@@ -109,7 +109,7 @@ each tool lives under one of seven domain directories.
 - **vm-create-disk**, **vm-clone**, **vm-iso-manager**, **compress-qemu-hd**
 - **vm-try**: QEMU VM launcher with a dialog interface; **vm-helper**: TUI helper for VM and disk image operations
 - **manzolo-chroot (mchroot)** [`vm/chroot/`]: Chroot into physical/virtual disks with NBD, LUKS, LVM
-- **usb-boot-test (ventoy-usb-test)** [`vm/ventoy/`]: Test USB/disks in QEMU with Windows/Generic profiles, integrated mouse, display controls and an interactive dashboard (UEFI/BIOS)
+- **usb-boot-test (ventoy-usb-test)** [`vm/ventoy/`]: Test USB/disks in QEMU with Windows/Generic profiles, integrated mouse, display controls and a guided test in three questions (UEFI/BIOS)
 
 ### [disk/](disk/) — Disk & storage operations
 - **manzolo-disk-clone**: clone disks with UUID preservation, LUKS, dry-run. It has grown a window and a repository of its own, with the same package and the same command: [manzolo-disks](https://github.com/manzolo/manzolo-disks)

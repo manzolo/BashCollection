@@ -4,7 +4,7 @@
 # "Authorization required, but no authorization protocol specified".
 # We inherit the invoking user's X credentials and grant local root access.
 
-# shellcheck disable=SC2034  # used by revoke_x11_for_root and confirm_and_run
+# shellcheck disable=SC2034  # used by revoke_x11_for_root
 X11_ROOT_GRANTED=false
 
 setup_x11_for_root() {

@@ -76,6 +76,124 @@ wayland_of() { ( unset WAYLAND_DISPLAY GDK_BACKEND; id() { echo "$FAKE_UID"; }; 
 [[ "$(wayland_of 0 virtio 999)" == none/none ]] || fail 'no socket, no Wayland'
 [[ "$(wayland_of 1000 virtio 1234)" == none/none ]] || fail 'who is not root keeps its own desktop'
 
+# --- The guided test -------------------------------------------------------
+# whiptail answers from a list, one line for each question: a tag, DEFAULT (the
+# entry the menu opens on), ESC. Messages are closed without using an answer.
+# Every question is written in $CALLS: title|entry it opens on|text, sizes and entries.
+ANSWERS="$WORK/answers" CALLS="$WORK/calls" STARTED="$WORK/started"
+answers() { printf '%s\n' "$@" > "$ANSWERS"; : > "$CALLS"; : > "$STARTED"; }
+whiptail() {
+    local title="" default="" answer
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --title) title="$2"; shift ;;
+            --default-item) default="$2"; shift ;;
+            --msgbox|--textbox) return 0 ;;
+            --menu|--yesno|--inputbox) shift; break ;;
+        esac
+        shift
+    done
+    printf '%s|%s|%s\n' "$title" "$default" "$*" >> "$CALLS"
+    answer=$(head -n 1 "$ANSWERS")
+    sed -i 1d "$ANSWERS"
+    case "$answer" in
+        "")      echo "NO ANSWER LEFT for: $title" >> "$CALLS"; return 1 ;;
+        ESC|NO)  return 1 ;;
+        YES)     return 0 ;;
+        DEFAULT) echo "$default" >&2 ;;
+        *)       echo "$answer" >&2 ;;
+    esac
+}
+titles() { cut -d'|' -f1 "$CALLS" | tr '\n' ' '; }
+start_single_test() { echo "single $BIOS_MODE $MEMORY" >> "$STARTED"; }
+start_dual_test() { echo "dual $BIOS_MODE $MEMORY" >> "$STARTED"; }
+truncate -s 64M "$WORK/gpt.img" "$WORK/mbr.img"
+printf 'label: gpt\nsize=32M, type=uefi\ntype=linux\n' | sfdisk -q "$WORK/gpt.img"
+printf 'label: dos\ntype=83\n' | sfdisk -q "$WORK/mbr.img"
+detect_usb_devices() { printf '%s\n' "$WORK/gpt.img" "a GPT image" "$WORK/mbr.img" "an MBR image" CUSTOM "Custom path..."; }
+# In this shell, not in $(...): what the wizard changes must be seen afterwards.
+wizard() { WIZARD_RC=0; wizard_run "$@" || WIZARD_RC=$?; }
+T1='1/3 · What do you want to test?' T2='2/3 · How does it boot?' T3='3/3 · What is on it?'
+
+echo "→ wizard: Enter all the way takes the mode from the target and starts"
+reset_to_defaults; BIOS_MODE=bios
+answers "$WORK/gpt.img" DEFAULT DEFAULT DEFAULT
+wizard; [[ "$WIZARD_RC" == 0 ]] || fail 'wizard did not say it started'
+[[ "$(titles)" == "$T1 $T2 $T3 Ready to start " ]] || fail "wizard questions: $(titles)"
+[[ "$(cat "$STARTED")" == 'single uefi 2048' ]] || fail "GPT with an ESP must start in UEFI: $(cat "$STARTED")"
+grep -qF 'EFI System Partition found' "$CALLS" || fail 'the reason of the suggested mode is not shown'
+reset_to_defaults
+answers "$WORK/mbr.img" DEFAULT DEFAULT DEFAULT
+wizard
+[[ "$(cat "$STARTED")" == 'single bios 2048' ]] || fail "MBR without an ESP must start in BIOS: $(cat "$STARTED")"
+
+echo "→ wizard: the target of the last test is the one the list opens on"
+answers ESC
+wizard
+[[ "$(cat "$CALLS")" == "$T1|$WORK/mbr.img|"* ]] || fail "list did not open on the last target: $(cut -d'|' -f1,2 "$CALLS")"
+
+echo "→ wizard: Esc goes one question back, and on the first one leaves"
+reset_to_defaults; BIOS_MODE=bios MEMORY=700
+answers "$WORK/gpt.img" uefi ESC ESC ESC
+wizard; [[ "$WIZARD_RC" == 1 ]] || fail 'wizard left but said it started'
+[[ "$(titles)" == "$T1 $T2 $T3 $T2 $T1 " ]] || fail "Esc path: $(titles)"
+[[ ! -s "$STARTED" ]] || fail 'a test started after Esc'
+[[ "$MEMORY" == 700 ]] || fail 'Esc on the profile changed the hardware'
+answers "$WORK/gpt.img" DEFAULT DEFAULT back ESC ESC ESC
+wizard
+[[ "$(titles)" == "$T1 $T2 $T3 Ready to start $T3 $T2 $T1 " ]] || fail "Back from the summary: $(titles)"
+[[ ! -s "$STARTED" ]] || fail 'a test started after Back'
+
+echo "→ wizard: both modes is an answer; the saved mode is not changed"
+reset_to_defaults; BIOS_MODE=bios
+answers "$WORK/gpt.img" both generic start
+wizard
+[[ "$(cat "$STARTED")" == 'dual bios 2048' && "$DUAL_TEST" == true ]] || fail "dual test: $(cat "$STARTED") / $DUAL_TEST"
+grep -qF 'Mode: uefi, then bios' "$CALLS" || fail 'the summary does not say both modes'
+answers start
+wizard summary; [[ "$WIZARD_RC" == 0 && "$(cat "$STARTED")" == 'dual bios 2048' ]] || fail 'repeat did not start the same dual test'
+[[ "$(titles)" == 'Ready to start ' ]] || fail "repeat asked more than the summary: $(titles)"
+answers bios
+bios_menu
+[[ "$DUAL_TEST" == false ]] || fail 'a single mode chosen in Settings left the dual test on'
+
+echo "→ wizard: profiles, and hardware changed by hand is kept unless asked"
+reset_to_defaults
+[[ "$(current_profile)" == generic ]] || fail 'defaults are the generic profile'
+apply_hardware_profile windows
+[[ "$(current_profile)" == windows ]] || fail 'windows profile not recognised'
+MEMORY=700 VGA_MODE=none
+[[ "$(current_profile)" == custom ]] || fail 'changed hardware is custom'
+[[ "$MEMORY/$VGA_MODE" == 700/none ]] || fail 'current_profile changed the settings'
+answers "$WORK/gpt.img" DEFAULT DEFAULT start
+wizard
+[[ "$(cat "$STARTED")" == 'single uefi 700' && "$VGA_MODE" == none ]] || fail "custom hardware not kept: $(cat "$STARTED")"
+grep -qF 'Keep my settings' "$CALLS" || fail 'no entry to keep the settings'
+answers "$WORK/gpt.img" DEFAULT windows start
+wizard
+[[ "$(cat "$STARTED")" == 'single uefi 8192' ]] || fail "Windows profile not applied: $(cat "$STARTED")"
+answers "$WORK/gpt.img" DEFAULT DEFAULT ESC ESC ESC ESC
+wizard
+grep -F "$T3" "$CALLS" | grep -qF 'Keep my settings' && fail 'Keep my settings offered when the hardware is a profile'
+
+echo "→ wizard: Customize opens only what was not asked, then the summary again"
+answers "$WORK/gpt.img" DEFAULT DEFAULT customize back start
+wizard; [[ "$WIZARD_RC" == 0 ]] || fail 'customize then start'
+[[ "$(titles)" == "$T1 $T2 $T3 Ready to start 🔧 Settings Ready to start " ]] || fail "customize path: $(titles)"
+grep -F '🔧 Settings|' "$CALLS" | grep -qF 'Hardware' || fail 'Customize without hardware'
+grep -F '🔧 Settings|' "$CALLS" | grep -qE 'Target|Boot mode|Configuration' && fail 'Customize asks again target, boot mode or configuration'
+answers back
+settings_menu
+grep -qF 'Target' "$CALLS" && grep -qF 'Boot mode' "$CALLS" && grep -qF 'Configuration' "$CALLS" || fail 'Settings from the main menu must have everything'
+
+echo "→ wizard: a path that is not there is asked again, not started"
+reset_to_defaults
+answers CUSTOM "$WORK/nothing.img" ESC
+wizard; [[ "$WIZARD_RC" == 1 ]] || fail 'missing path'
+[[ "$(titles)" == "$T1 Custom Path $T1 " ]] || fail "missing path: $(titles)"
+[[ -z "$DISK" && ! -s "$STARTED" ]] || fail 'missing path kept or started'
+! grep -q 'NO ANSWER LEFT' "$CALLS" || fail 'a question more than expected'
+
 echo "→ dashboard sizes follow terminal dimensions"
 tput() { [[ "$1" == lines ]] && echo 24 || echo 80; }
 ui_dimensions

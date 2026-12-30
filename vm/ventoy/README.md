@@ -166,24 +166,36 @@ Root is needed for raw device access; X11 credentials of the invoking user
 are inherited so the QEMU window opens on your desktop (the grant is revoked
 on exit).
 
-| Menu | What you set |
-|------|--------------|
-| **Start boot test** | choose a target if needed, then review the configuration and run. |
-| **Select USB / image** | removable devices, image browser or a custom path. |
-| **Quick profiles** | Windows (8 GiB, standard VGA) or Generic (2 GiB, VirtIO); keeps the selected target and snapshot setting. |
-| **Hardware** | RAM, cores, threads, sockets, machine type, disk format and USB version. |
-| **Display & mouse** | integrated/relative pointer, fit/native scaling and fullscreen. |
-| **Boot mode** | UEFI, BIOS, or detection from the selected target. |
-| **Advanced** | VGA, network, audio, snapshot, media type, monitor info and OVMF. |
-| **Dual test** | UEFI then BIOS on the same target. |
+The menu is short, because a test is a sequence and the tool walks it with you:
+
+| Entry | What it does |
+|-------|--------------|
+| **New test** | the guided test, below. |
+| **Repeat the last test** | straight to the summary of the saved configuration; with the bar on it, a line under the menu says memory, cores, video, audio and network. Shown once a target is known. |
+| **Settings** | everything the guided test does not ask: target, boot mode, quick profiles, hardware (RAM, cores, threads, sockets, machine type, disk format, USB version), display & mouse, advanced (VGA, network, audio, snapshot, media type, monitor info, OVMF) and the saved configuration (save, load, reset). |
 | **Tools** | preview the QEMU command without booting, read the last run log in this session, diagnostics and help. |
-| **Configuration** | save, load or reset; saved automatically before a single test. |
+
+### The guided test
+
+| Question | Answers | What is already selected |
+|----------|---------|--------------------------|
+| **1/3 · What do you want to test?** | a removable device, the image browser or a custom path | the target of the last test |
+| **2/3 · How does it boot?** | UEFI, BIOS, or both one after the other (UEFI first) | the mode read from the target (EFI System Partition, El Torito catalog), with the reason; when nothing can be read, the mode of the last test |
+| **3/3 · What is on it?** | Linux and the rest (2 GiB, VirtIO video) or Windows (8 GiB, standard VGA) | the profile in use; hardware changed by hand adds *Keep my settings*, and that is the one selected |
+| **Ready to start** | Start, Customize, Back | Start |
+
+Enter all the way starts the test. Esc, or Back, returns to the question
+before; on the first one it leaves the guided test. *Customize* opens hardware,
+display and advanced settings, then shows the summary again. The configuration
+is saved when a test starts; the choice of both modes lasts for the session.
 
 The dashboard shows target, protection status, boot mode, RAM, CPU topology
 and KVM availability. It fits an 80×24 terminal and grows up to 100 columns;
-the selected menu item is retained when returning from a submenu. For the
+the selected menu item is retained when returning from a submenu, and after a
+test the bar waits on *Repeat the last test*. For the
 new theme, leave `NEWT_COLORS` and `NEWT_COLORS_FILE` unset; set either to
-keep your preferred newt palette.
+keep your preferred newt palette. The line under the menu needs
+`manzolo-dialog`; with plain `whiptail` the menu is the same without it.
 
 ESC on the main menu asks before quitting; ESC in a sub-dialog just goes back
 without changing anything.
@@ -267,13 +279,13 @@ always disks.
 | plain ISO with El Torito BIOS entry only | `bios` |
 | plain ISO without boot catalog, unpartitioned image | `uefi` (nothing better known) |
 
-The TUI's *Boot → auto* and the CLI's dry-run header both print the reason.
+The second question of the guided test, *Settings → Boot mode → auto* and the CLI's dry-run header all print the reason.
 
 ## Troubleshooting
 
 **"OVMF firmware not found"** — `sudo apt install ovmf` (or `edk2-ovmf`), or
 pass `--ovmf /path/to/OVMF_CODE.fd`. The TUI can install it from
-*Advanced → OVMF Management*.
+*Settings → Advanced → OVMF Management*.
 
 **"Partitions of /dev/sdX are mounted"** — the desktop auto-mounted the
 stick. Pass `--unmount`, or let the TUI unmount it, or `udisksctl unmount -b
@@ -314,7 +326,8 @@ vm/ventoy/
     ├── detect.sh                # USB device list, media type, El Torito, boot mode
     ├── format-detection.sh      # disk image format detection, file browser
     ├── log.sh                   # coloured log helpers
-    ├── menu.sh                  # whiptail menus
+    ├── menu.sh                  # whiptail menus: target, settings
+    ├── wizard.sh                # the guided test: three questions and the summary
     ├── ovmf.sh                  # OVMF discovery, pflash/-bios args, install/compile
     ├── qemu.sh                  # QEMU command line, target safety, run
     ├── ui.sh                    # dashboard theme, profiles, command preview and logs
@@ -334,6 +347,12 @@ bash tests/usb-boot-test/ui-test.sh
 
 ## Changelog
 
+- **2.9.0** — the menu is a guided test: what to test, how it boots (UEFI,
+  BIOS or both), what is on it, then a summary from which it starts. Every
+  question opens on the answer read from the target or used the last time, and
+  Esc goes one question back. The main menu is *New test*, *Repeat the last
+  test* (with a one-line preview under the menu), *Settings*, *Tools*; the dual
+  test is an answer of the second question.
 - **2.6.2** — `--sound` under `sudo` uses the invoking user's PulseAudio/PipeWire
   socket (`/run/user/<uid>/pulse/native`) instead of failing with
   "XDG_RUNTIME_DIR not set"; with no server audio is muted, not fatal;

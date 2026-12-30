@@ -43,21 +43,29 @@ fi
 if want menu; then
 section "from the menu"
 before=$(hash "$USB")
-ui usb "cd /work; bash $TOOL"; see "Start boot test" 30
-pick "Select USB" && see "Select a USB device" 20; screen > "$SCREENS/usb-select.txt"; grep -q "${USB#/dev/}" "$SCREENS/usb-select.txt"; result "the disk is among the choices" $?
-pick "Custom path" && see "Enter the full path" && line "$USB"; for ((n = 0; n < 10; n++)); do screen | grep -q "Start boot test" && break; keys Enter; sleep 0.7; done
-see "${USB#/dev/} (" 10; result "the disk is the chosen one" $?
-pick "Advanced" && see "Advanced Options" && pick "VGA:" && see "Select video mode" && pick "Headless"; see "VGA: none"; result "headless is kept" $?; pick "Back to main"
-see "Start boot test" && pick "Hardware" && see "Virtual hardware" && pick "RAM:" && see "RAM in MB" && line 700; see "RAM: 700MB"; result "the memory is kept" $?
-pick "RAM:" && see "RAM in MB" && line many; see "not valid"; result "memory that is not a number is refused" $?; keys Enter; see "RAM: 700MB"; result "and the one of before stays" $?; pick "RAM:" && see "RAM in MB" && keys Escape; see "RAM: 700MB"; result "Esc leaves it as it was" $?; pick "Back to main"
-see "Start boot test" && pick "Boot mode" && see "Select boot mode" && pick "BIOS Legacy"; see "Start boot test" && pick "Start boot test" && see "CONFIGURATION" && screen > "$SCREENS/usb-confirm.txt"
-grep -q "Mode: bios" "$SCREENS/usb-confirm.txt" && grep -q "RAM: 700MB" "$SCREENS/usb-confirm.txt" && grep -q "Snapshot: on" "$SCREENS/usb-confirm.txt"; result "the summary says what was chosen" $?
-yes; up 150; result "it starts, up to the login" $?; quit; see "Press Enter to return" 20 && keys Enter
-see "Start boot test" && pick "Dual test"; see "Test both UEFI and BIOS" && yes; see "Starting UEFI mode" && keys Enter; up 150; result "dual test: the first" $?; quit
+main() { local n; for ((n = 0; n < ${1:-6}; n++)); do screen | grep -q "New test" && break; keys "${2:-Escape}"; sleep 0.7; done; }
+ui usb "cd /work; bash $TOOL"; see "New test" 30
+# the guided test, question after question
+pick "New test" && see "Select a USB device" 20; screen > "$SCREENS/usb-select.txt"; grep -q "${USB#/dev/}" "$SCREENS/usb-select.txt"; result "the disk is among the choices" $?
+pick "Custom path" && see "Enter the full path" && line "$USB"; for ((n = 0; n < 10; n++)); do screen | grep -q "How does it boot" && break; keys Enter; sleep 0.7; done
+see "How does it boot" 10; result "after the target, the firmware is asked" $?; screen > "$SCREENS/usb-boot.txt"
+keys Escape; see "Select a USB device" 10; result "Esc goes back to the question before" $?
+pick "Custom path" && see "Enter the full path" && line "$USB"; for ((n = 0; n < 10; n++)); do screen | grep -q "How does it boot" && break; keys Enter; sleep 0.7; done
+pick "BIOS ·" && see "What is on it" && pick "Linux and the rest"; see "Ready to start"; result "three questions, then the summary" $?
+pick "Customize" && see "Settings" && pick "Advanced" && see "Advanced Options" && pick "VGA:" && see "Select video mode" && pick "Headless"; see "VGA: none"; result "headless is kept" $?; pick "Back"
+see "Settings" && pick "Hardware" && see "Virtual hardware" && pick "RAM:" && see "RAM in MB" && line 700; see "RAM: 700MB"; result "the memory is kept" $?
+pick "RAM:" && see "RAM in MB" && line many; see "not valid"; result "memory that is not a number is refused" $?; keys Enter; see "RAM: 700MB"; result "and the one of before stays" $?; pick "RAM:" && see "RAM in MB" && keys Escape; see "RAM: 700MB"; result "Esc leaves it as it was" $?; pick "Back"
+see "Settings" && pick "Back"; see "Ready to start" && screen > "$SCREENS/usb-confirm.txt"
+grep -q "Mode: bios" "$SCREENS/usb-confirm.txt" && grep -q "RAM: 700MB" "$SCREENS/usb-confirm.txt" && grep -q "VGA: none" "$SCREENS/usb-confirm.txt" && grep -q "Snapshot: on" "$SCREENS/usb-confirm.txt"; result "the summary says what was chosen" $?
+pick "Start the test"; up 150; result "it starts, up to the login" $?; quit; see "Press Enter to return" 20 && keys Enter
+# again, without the questions; then both modes, an answer of the second question
+see "Repeat the last test" && pick "Repeat the last test"; see "Ready to start" && see "Mode: bios"; result "repeat goes straight to the summary" $?
+keys Escape; see "What is on it" && keys Escape; see "How does it boot" && pick "Both ·"; see "What is on it" && see "Keep my settings" && keys Enter; see "uefi, then bios" && see "RAM: 700MB"; result "both modes, and the memory chosen by hand is kept" $?
+pick "Start the test"; see "Starting UEFI mode" && keys Enter; up 150; result "dual test: the first" $?; quit
 see "Press Enter for BIOS" 20 && keys Enter; see "Starting BIOS Legacy" && keys Enter; up 150; result "dual test: the second" $?; quit; see "return to the menu" 20 && keys Enter
-see "Start boot test" && pick "Tools ·" && see "Inspect the configuration" && pick "Preview QEMU command"; see "qemu-system-x86_64" 20; result "the command can be read before" $?
-for ((n = 0; n < 6; n++)); do screen | grep -q "Start boot test" && break; keys Escape; sleep 0.7; done
-see "Start boot test" && pick "Exit"; is "the tool ends well" "$(ended)" 0
+see "New test" && pick "Tools ·" && see "Inspect the configuration" && pick "Preview QEMU command"; see "qemu-system-x86_64" 20; result "the command can be read before" $?
+main
+see "New test" && pick "Exit"; is "the tool ends well" "$(ended)" 0
 is "the disk is as before" "$(hash "$USB")" "$before"
 grep -q 'MEMORY=.*700' /root/.config/usb-boot-test/config 2>/dev/null; result "what was chosen is there the next time" $?
 fi

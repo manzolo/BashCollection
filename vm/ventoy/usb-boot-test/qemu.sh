@@ -299,32 +299,11 @@ run_qemu_test() {
     return "$rc"
 }
 
-# Show a configuration summary, confirm, then run a single test.
-confirm_and_run() {
-    local summary="USB BOOT TEST CONFIGURATION\n\n"
-    summary+="• Disk: $DISK\n"
-    summary+="• Format: $FORMAT\n"
-    summary+="• Media: $(media_label)\n"
-    summary+="• Mode: $BIOS_MODE\n"
-    summary+="• Snapshot: $(snapshot_label)\n"
-    summary+="• RAM: ${MEMORY}MB\n"
-    summary+="• CPU: ${CORES}c/${THREADS}t/${SOCKETS}s\n"
-    summary+="• USB: $USB_VERSION\n"
-    summary+="• VGA: $VGA_MODE\n"
-    if [[ "$VGA_MODE" != none ]]; then
-        summary+="• Mouse: $MOUSE_MODE / Scale: $DISPLAY_SCALE / Fullscreen: $FULLSCREEN\n"
-    fi
-    summary+="• Network: $([[ $NETWORK == true ]] && echo "Yes" || echo "No")\n"
-    summary+="• Audio: $([[ $SOUND == true ]] && echo "Yes" || echo "No")\n\n"
-    summary+="Press Ctrl+C in the terminal to terminate QEMU."
-
-    if ! whiptail --title "Confirm and Start" --yesno "$summary" 23 78; then
-        return
-    fi
-
+# One test with the configuration as it is: the summary was already shown.
+start_single_test() {
     if [[ "$BIOS_MODE" == "uefi" && ! -f "$DEFAULT_BIOS" ]]; then
         whiptail --title "OVMF missing" --msgbox \
-            "UEFI mode needs OVMF firmware.\nInstall it from Advanced → OVMF Management, or switch to BIOS." 9 64 || true
+            "UEFI mode needs OVMF firmware.\nInstall it from Settings → Advanced → OVMF Management,\nor switch to BIOS." 10 64 || true
         return
     fi
     ensure_target_unmounted_tui "$DISK" || return 0

@@ -28,7 +28,7 @@ images).
 | `manzolo-chroot` | entering a system on a disk, from a configuration file, in an image, on LVM inside LUKS, on btrfs; nothing stays mounted; **someone else's NBD device in use and volume group are left alone** |
 | `share-manager` | Samba, NFS and SSHFS servers in the machine: add, edit, rename, delete, mount, status; the password is not in the process list; names that are not valid are refused |
 | `ssh-manager` | two sshd, a jump host: servers, keys, shell, SFTP, the four kinds of tunnel; **tunnels not started by the tool survive "stop all"** |
-| `usb-boot-test` | starting from disks and images in UEFI and BIOS, snapshot or not; what is refused; the menu |
+| `usb-boot-test` | starting from disks and images in UEFI and BIOS, snapshot or not; what is refused; the guided test of the menu, question after question |
 
 ## Writing a check
 

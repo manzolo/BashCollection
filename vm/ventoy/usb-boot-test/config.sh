@@ -121,6 +121,7 @@ reset_to_defaults() {
     SNAPSHOT=true
     MEDIA_MODE="auto"
     MEDIA="disk"
+    DUAL_TEST=false
 }
 
 # Apply only hardware/display defaults. Preserve the target, firmware choice,
@@ -140,4 +141,22 @@ apply_hardware_profile() {
         MEMORY="2048"
         VGA_MODE="virtio"
     fi
+}
+
+_hardware_signature() {
+    echo "$MEMORY/$CORES/$THREADS/$SOCKETS/$MACHINE_TYPE/$USB_VERSION/$VGA_MODE/$MOUSE_MODE/$DISPLAY_SCALE"
+}
+
+# The profile the hardware settings are equal to: windows, generic, or custom
+# when something was changed by hand.
+current_profile() {
+    local now profile
+    now=$(_hardware_signature)
+    for profile in generic windows; do
+        if [[ "$(apply_hardware_profile "$profile"; _hardware_signature)" == "$now" ]]; then
+            echo "$profile"
+            return 0
+        fi
+    done
+    echo custom
 }

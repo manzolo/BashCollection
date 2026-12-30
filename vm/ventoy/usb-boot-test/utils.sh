@@ -1,20 +1,16 @@
 # shellcheck shell=bash
-# Test both modes (UEFI and BIOS) back to back. The configured BIOS_MODE is
-# restored afterwards so the dual test does not silently change the profile.
-test_both_modes() {
+# Both modes (UEFI and BIOS) back to back; the summary was already shown. The
+# configured BIOS_MODE is restored afterwards so the dual test does not
+# silently change the profile.
+start_dual_test() {
     if [[ -z "$DISK" ]]; then
         whiptail --title "Error" --msgbox "Select a disk first!" 8 40 || true
         return
     fi
 
-    if ! whiptail --title "Dual Test" --yesno \
-        "Test both UEFI and BIOS modes?\n\nTwo consecutive tests will be run on:\n$DISK" \
-        11 60; then
-        return
-    fi
-
     ensure_target_unmounted_tui "$DISK" || return 0
 
+    save_config
     local saved_mode="$BIOS_MODE"
 
     # Test UEFI

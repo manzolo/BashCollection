@@ -29,6 +29,12 @@ fullscale=blue,lightgray'
     fi
 }
 
+# A line for the entry the bar is on (--item-help) is drawn by manzolo-dialog;
+# whiptail does not know the option. True when the menus go through it.
+ui_item_help() {
+    [[ "$(type -t whiptail)" == function ]]
+}
+
 # Main dashboard and text viewers fit the current terminal, also after resize.
 # shellcheck disable=SC2034
 ui_dimensions() {
