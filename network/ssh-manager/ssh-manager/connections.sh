@@ -68,7 +68,7 @@ handle_ssh_action() {
 execute_ssh_action() {
     local action="$1"
     local index="$2"
-    local status
+    local status connect_timeout
     local ssh_cmd=()
 
     if ! resolve_server_connection "$index"; then
@@ -126,6 +126,10 @@ execute_ssh_action() {
             fi
             if [[ ${#PARSED_SSH_OPTIONS[@]} -gt 0 ]]; then
                 ssh_cmd+=("${PARSED_SSH_OPTIONS[@]}")
+            fi
+            connect_timeout=$(default_connect_timeout)
+            if [[ -n "$connect_timeout" ]]; then
+                ssh_cmd+=(-o "ConnectTimeout=$connect_timeout")
             fi
             ssh_cmd+=("$RESOLVED_SSH_TARGET")
             "${ssh_cmd[@]}" 2> "$error_log"

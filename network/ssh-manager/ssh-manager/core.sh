@@ -222,8 +222,29 @@ resolve_server_connection() {
     return 0
 }
 
+# A host that does not answer keeps ssh waiting for the TCP timeout of the kernel, about
+# two minutes, with nothing on the screen. SSH_MANAGER_CONNECT_TIMEOUT (seconds, 0 to
+# leave ssh alone) is used only when neither the options of the server nor ~/.ssh/config
+# set ConnectTimeout: ssh keeps the first value it is given, and theirs comes first.
+SSH_CONNECT_TIMEOUT="${SSH_MANAGER_CONNECT_TIMEOUT:-10}"
+
+# Prints the seconds to give to -o ConnectTimeout, or nothing when it is already decided
+default_connect_timeout() {
+    local opt
+    [[ "$SSH_CONNECT_TIMEOUT" =~ ^[1-9][0-9]*$ ]] || return 0
+    for opt in ${PARSED_SSH_OPTIONS[@]+"${PARSED_SSH_OPTIONS[@]}"}; do
+        [[ "${opt,,}" == *connecttimeout* ]] && return 0
+    done
+    if ssh -G "$RESOLVED_SSH_TARGET" 2>/dev/null |
+        awk 'tolower($1) == "connecttimeout" && $2 != "none" { found = 1 } END { exit !found }'; then
+        return 0
+    fi
+    printf '%s\n' "$SSH_CONNECT_TIMEOUT"
+}
+
 append_resolved_connection_options() {
     local -n cmd_ref=$1
+    local connect_timeout
 
     if [[ "$RESOLVED_HAS_ALIAS" -eq 0 ]]; then
         cmd_ref+=(-p "$RESOLVED_PORT")
@@ -233,6 +254,10 @@ append_resolved_connection_options() {
     fi
     if [[ ${#PARSED_SSH_OPTIONS[@]} -gt 0 ]]; then
         cmd_ref+=("${PARSED_SSH_OPTIONS[@]}")
+    fi
+    connect_timeout=$(default_connect_timeout)
+    if [[ -n "$connect_timeout" ]]; then
+        cmd_ref+=(-o "ConnectTimeout=$connect_timeout")
     fi
 }
 

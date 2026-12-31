@@ -106,6 +106,14 @@ servers:
     description: "Bastion server for internal network"
 ```
 
+### A host that does not answer
+
+ssh alone waits for the TCP timeout of the kernel, about two minutes, before it says that
+a host does not answer. ssh-manager gives it 10 seconds for each address of the host (`-o ConnectTimeout=10`) in the
+connections, `ssh-copy-id`, SFTP and the tunnels. A `ConnectTimeout` in the SSH options of
+the server or in `~/.ssh/config` wins; `SSH_MANAGER_CONNECT_TIMEOUT=30` changes the
+default, `0` leaves ssh alone.
+
 ## Port Forwarding
 
 ## Profile Toolkit
