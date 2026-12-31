@@ -142,6 +142,15 @@ cmd_list() {
             echo
             echo "${C_DIM}BashCollection: no checkout and no APT repository here — 'manzolo-app install manzolo-repo' adds it.${C_NC}"
             echo
+        elif [ "$TOOLS_SOURCE" = "unfetched" ]; then
+            if [ "$what" = "tools" ]; then
+                echo "${C_RED}✖ The list of the BashCollection packages was never downloaded here.${C_NC}" >&2
+                echo "  'manzolo-app refresh' downloads it (apt-get update)." >&2
+                exit 1
+            fi
+            echo
+            echo "${C_YELLOW}BashCollection: the list of the packages was never downloaded here — 'manzolo-app refresh' downloads it.${C_NC}"
+            echo
         else
             tools_render
         fi
@@ -335,6 +344,33 @@ cmd_install() {
         fi
     done
     return "$failed"
+}
+
+# ---- refresh ------------------------------------------------------------------
+# What the repositories offer is what apt downloaded last. A live system, or one
+# just written from an image, starts with no list at all: until this runs the
+# BashCollection is empty and the recipes find no package.
+cmd_refresh() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -n|--dry-run) DRY_RUN=1 ;;
+            -y|--yes)     ;;
+            *)            echo "Unknown option: $1" >&2
+                          echo "Try 'manzolo-app --help'." >&2; exit 2 ;;
+        esac
+        shift
+    done
+    tools_load
+    become_root refresh
+    apt_wait_for_lock
+    run apt-get update || die "apt-get update failed: is this machine on line?"
+    [ "$DRY_RUN" -eq 1 ] && return 0
+    if [ "$TOOLS_SOURCE" = "none" ]; then
+        echo "${C_DIM}The BashCollection repository is not configured here: 'manzolo-app install manzolo-repo' adds it.${C_NC}"
+    elif [ "$TOOLS_SOURCE" != "checkout" ] && [ -z "$(apt_lists)" ]; then
+        die "The list of $MANZOLO_APT_HOST did not arrive: see the messages of apt above."
+    fi
+    return 0
 }
 
 cmd_uninstall() {

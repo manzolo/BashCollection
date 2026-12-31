@@ -24,6 +24,7 @@ manzolo-app >
   Repositories       1 of 1 installed
   Virtualization     2 of 2 installed
   Everything         tools and recipes together — 36 of 49 installed
+  Refresh the lists  apt-get update: what the repositories offer now
 ```
 
 - **Enter** opens an entry; **BashCollection** opens its domains (`vm`, `disk`, `system`,
@@ -35,6 +36,11 @@ manzolo-app >
   do and asks first. **Tab** selects more than one.
 - When something to uninstall has data, the question offers `p`: uninstall and delete
   the data, after typing the word `purge`.
+
+- **Refresh the lists** runs `apt-get update` (`manzolo-app refresh` from the command
+  line). A live system, or one just written from an image, starts with no package list:
+  the BashCollection would be empty, so the panel says it when it opens and offers to
+  download the list at once.
 
 Not on a terminal, `manzolo-app` prints the list. `manzolo-app list --tools` is the
 list manzolo-app 1.x printed, unchanged; the 1.x options with no command

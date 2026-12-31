@@ -85,6 +85,15 @@ cat > "$T/stubs/apt-cache" <<EOF
 [ "\$1" = policy ] || exit 0
 if grep -qxF "\$2" "$T/candidates.txt"; then echo "  Candidate: 9.9"; else echo "  Candidate: (none)"; fi
 EOF
+# apt-get update "downloads" the index the test prepared, when there is one; without
+# it the update fails, as on a machine that is not on line
+cat > "$T/stubs/apt-get" <<EOF
+#!/bin/bash
+echo "\$*" >> "$T/apt-get.log"
+[ "\$1" = update ] || exit 0
+[ -f "$T/index.txt" ] || { echo "E: could not resolve ubuntu-repo.manzolo.it"; exit 100; }
+cp "$T/index.txt" "$S/var/lib/apt/lists/ubuntu-repo.manzolo.it_dists_noble_main_binary-all_Packages"
+EOF
 cat > "$T/stubs/snap" <<EOF
 #!/bin/bash
 # "snap get system snapshots.automatic.retention" answers what the file says
@@ -442,6 +451,30 @@ else
     echo "  skip  no apt-helper here: a compressed index is not tried"
 fi
 rm -f "$S/var/lib/apt/lists/"*
+
+echo "== a live system: the repository is configured, its list was never downloaded"
+printf 'Types: deb\nURIs: https://ubuntu-repo.manzolo.it/\nSuites: noble\nComponents: main\n' > "$S/etc/apt/sources.list.d/manzolo-repo.sources"
+printf 'Package: git-info\nVersion: 2.10.0\nDescription: Show git repository information\n' > "$T/index.txt"
+expect "the list says what to do" 0 "'manzolo-app refresh' downloads it" list
+expect "…and so does the list of the tools alone" 1 "'manzolo-app refresh' downloads it" list --tools
+refuse "…without sending to a repository that is already there" "install manzolo-repo" list
+: > "$T/apt-get.log"
+expect "refresh --dry-run: the command, printed" 0 "+ apt-get update" refresh --dry-run
+if [ -s "$T/apt-get.log" ]; then bad "…and not run" "$(cat "$T/apt-get.log")"; else ok "…and not run"; fi
+expect "still nothing to list" 1 "never downloaded" list --tools
+mv "$T/index.txt" "$T/index.off"
+expect "refresh with no network: an error, said" 1 "apt-get update failed" refresh
+mv "$T/index.off" "$T/index.txt"
+expect "refresh: apt-get update" 0 "+ apt-get update" refresh
+expect "after it the tools are there" 0 "1 scripts · 0 installed · 1 not installed" list --tools
+expect "'update' is the same command" 0 "+ apt-get update" update
+rm -f "$S/var/lib/apt/lists/"*
+# the same file with the entry disabled is not a repository: the old advice comes back
+printf 'Enabled: no\n' >> "$S/etc/apt/sources.list.d/manzolo-repo.sources"
+expect "a disabled entry is not a repository" 1 "manzolo-app install manzolo-repo" list --tools
+expect "refresh there: done, and the repository named as missing" 0 "install manzolo-repo' adds it" refresh
+rm -f "$S/etc/apt/sources.list.d/manzolo-repo.sources" "$S/var/lib/apt/lists/"*
+expect "refresh with an option it does not have" 2 "Unknown option" refresh --purge
 APP_REPO="$R"
 
 echo "== the panel (fzf replaced by a stand-in that chooses, on a pseudo-terminal)"
@@ -484,6 +517,34 @@ EOF
     printf 'p\npurge\n\n' | panel
     absent "base, answer p and the word purge: removed" "$SANDBOX/base.installed"
     absent "…with its data" "$SANDBOX/base.data"
+
+    # the entry of the panel, with a checkout: one apt-get update, then the panel again
+    : > "$T/apt-get.log"
+    printf 'refresh\n' > "$T/fzf.queue"
+    printf '\n' | panel
+    if [ "$(cat "$T/apt-get.log")" = "update" ]; then ok "Refresh the lists: apt-get update, once"; else bad "Refresh the lists: apt-get update, once" "$(cat "$T/panel.out")"; fi
+
+    # a live system: no checkout, the repository configured, no list
+    live_panel() {
+        ( cd "$T" && env -i PATH="$T/stubs:/usr/bin:/bin" HOME="$T/home" NO_COLOR=1 SUDO_USER=tester TERM=dumb \
+            MANZOLO_APP_ROOT="$S" SANDBOX="$SANDBOX" MANZOLO_APP_RECIPES_DIR="$F" \
+            script -qec "$(printf '%q ' "${APP[@]}") panel" /dev/null ) >"$T/panel.out" 2>&1
+    }
+    lists="$S/var/lib/apt/lists/ubuntu-repo.manzolo.it_dists_noble_main_binary-all_Packages"
+    printf 'Types: deb\nURIs: https://ubuntu-repo.manzolo.it/\nSuites: noble\nComponents: main\n' > "$S/etc/apt/sources.list.d/manzolo-repo.sources"
+    rm -f "$lists"; : > "$T/apt-get.log"; : > "$T/fzf.queue"
+    printf 'n\n' | live_panel
+    absent "live system, answer no: nothing downloaded" "$lists"
+    if grep -q "never downloaded on this system" "$T/panel.out"; then ok "…and it was asked"; else bad "…and it was asked" "$(cat "$T/panel.out")"; fi
+    printf '\n\n' | live_panel
+    there "live system, Enter: the list is downloaded" "$lists"
+    : > "$T/apt-get.log"
+    printf '\n' | live_panel
+    if grep -q "never downloaded" "$T/panel.out" || [ -s "$T/apt-get.log" ]; then bad "the list is there: not asked again" "$(cat "$T/panel.out")"; else ok "the list is there: not asked again"; fi
+    rm -f "$lists" "$S/etc/apt/sources.list.d/manzolo-repo.sources"
+    : > "$T/apt-get.log"
+    printf '\n' | live_panel
+    if grep -q "never downloaded" "$T/panel.out" || [ -s "$T/apt-get.log" ]; then bad "no repository at all: not asked" "$(cat "$T/panel.out")"; else ok "no repository at all: not asked"; fi
 else
     echo "  skip  no 'script' command here: the panel is not exercised"
 fi

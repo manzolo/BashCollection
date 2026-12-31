@@ -1,7 +1,8 @@
 # manzolo-app module: the panel — fzf, one level inside the other
 # Sourced by manzolo-app.sh — do not execute directly.
 #
-#   top             BashCollection · one entry per recipe category · Everything
+#   top             BashCollection · one entry per recipe category · Everything ·
+#                   Refresh the lists (apt-get update)
 #   BashCollection  its domains (vm, disk, system…) · All the tools
 #   items           the tools or recipes of the entry: Enter acts on them
 #
@@ -13,6 +14,21 @@ PANEL_ITEMS=""   # what "manzolo-app __items" prints, read again after every act
 panel_reload() {
     # a new process: what was installed a moment ago must be seen
     PANEL_ITEMS="$("$SELF" __items)"
+}
+
+# The repository is configured and apt never downloaded its list: read from the
+# files every time, because "Refresh the lists" changes the answer
+panel_unfetched() {
+    [ -z "$REPO" ] && [ -z "$(apt_lists)" ] && apt_repo_configured
+}
+
+panel_refresh() {
+    clear 2>/dev/null || true
+    echo "${C_BOLD}manzolo-app${C_NC} — refresh the lists"
+    echo
+    "$SELF" refresh
+    panel_pause
+    panel_reload
 }
 
 panel_title() {
@@ -39,14 +55,21 @@ panel_pick() {
 }
 
 panel_top() {
-    local group
+    local group tools_note refresh_note
+    tools_note="${C_DIM}my tools — $(panel_count bashcollection)${C_NC}"
+    refresh_note="${C_DIM}apt-get update: what the repositories offer now${C_NC}"
+    if panel_unfetched; then
+        tools_note="${C_YELLOW}my tools — the list was never downloaded here: Refresh the lists${C_NC}"
+        refresh_note="${C_YELLOW}apt-get update: downloads what is missing above${C_NC}"
+    fi
     {
-        printf 'bashcollection\t%-18s %s\n' "BashCollection" "${C_DIM}my tools — $(panel_count bashcollection)${C_NC}"
+        printf 'bashcollection\t%-18s %s\n' "BashCollection" "$tools_note"
         while IFS= read -r group; do
             [ -n "$group" ] || continue
             printf '%s\t%-18s %s\n' "$group" "$(panel_title "$group")" "${C_DIM}$(panel_count "$group")${C_NC}"
         done < <(awk -F'\t' '$2 == "recipe" {print $3}' <<< "$PANEL_ITEMS" | sort -u)
         printf 'all\t%-18s %s\n' "Everything" "${C_DIM}tools and recipes together — $(panel_count "")${C_NC}"
+        printf 'refresh\t%-18s %s\n' "Refresh the lists" "$refresh_note"
     } | panel_pick "manzolo-app > " "Enter: open · Esc: quit · type to filter"
 }
 
@@ -153,7 +176,7 @@ panel_act() {
 }
 
 cmd_panel() {
-    local group sub ids
+    local group sub ids answer
     have fzf || die "The panel needs fzf: sudo apt install fzf (or use 'manzolo-app list')."
     if [ ! -t 0 ] || [ ! -t 1 ]; then
         die "The panel needs a terminal. 'manzolo-app list' prints the same things."
@@ -163,8 +186,23 @@ cmd_panel() {
     [ -n "$REPO" ] && export MANZOLO_REPO="$REPO"
     panel_reload
 
+    # a live system starts here: say it once, the entry stays in the panel
+    if panel_unfetched; then
+        echo "The list of the BashCollection packages was never downloaded on this system,"
+        echo "so there is nothing to choose from yet."
+        read -r -p "Download it now (apt-get update)? [Y/n] " answer || answer="n"
+        case "$answer" in
+            n|N) ;;
+            *)   panel_refresh ;;
+        esac
+    fi
+
     while true; do
         group="$(panel_top)" || return 0
+        if [ "$group" = "refresh" ]; then
+            panel_refresh
+            continue
+        fi
         while true; do
             sub="$group"
             if [ "$group" = "bashcollection" ]; then

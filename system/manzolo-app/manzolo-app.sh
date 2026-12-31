@@ -1,6 +1,6 @@
 #!/bin/bash
 # PKG_NAME: manzolo-app
-# PKG_VERSION: 2.1.3
+# PKG_VERSION: 2.2.0
 # PKG_SECTION: utils
 # PKG_PRIORITY: optional
 # PKG_ARCHITECTURE: all
@@ -19,6 +19,7 @@
 #  - Recipes with a version: a recipe changed after the installation is flagged
 #  - Uninstall keeps the data unless --purge is given and confirmed
 #  - Tools from the APT repository, or from the checkout when there is one
+#  - Refresh of the package lists from the panel: a live system starts without them
 # PKG_HOMEPAGE: https://github.com/manzolo/BashCollection
 
 set -u
@@ -51,6 +52,7 @@ Usage: manzolo-app                      the panel (fzf); the list when not on a 
        manzolo-app show NAME
        manzolo-app install [OPTIONS] NAME...
        manzolo-app uninstall [OPTIONS] NAME...
+       manzolo-app refresh
        manzolo-app check
 
 A NAME is a tool of the BashCollection (git-info, mchroot…) or a recipe
@@ -65,6 +67,8 @@ Commands:
   install NAME...     install; a recipe brings the recipes it requires
   uninstall NAME...   remove ("remove" is the same); the data stay unless --purge
   status              the same as 'list --installed'
+  refresh             apt-get update: what the repositories offer now. A live system,
+                      or one just written from an image, has no list until this runs
   check               validate the recipes (header, functions, requirements)
 
 Options of list:
@@ -94,7 +98,8 @@ Where the tools come from:
      directory, the installed 'manage_scripts' command, common paths
      (~/Workspaces/BashCollection, ~/BashCollection)
   2. without a checkout, the packages of the APT repository (ubuntu-repo.manzolo.it);
-     'manzolo-app install manzolo-repo' adds it
+     'manzolo-app install manzolo-repo' adds it, 'manzolo-app refresh' downloads
+     its list
 
 Installing and removing need root: sudo is asked when the commands are about to run.
 The recipes are the files in $MODULE_DIR/recipes.
@@ -122,6 +127,7 @@ case "${1:-}" in
     show)             shift; cmd_show "$@" ;;
     install)          shift; cmd_install "$@" ;;
     uninstall|remove) shift; cmd_uninstall "$@" ;;
+    refresh|update)   shift; cmd_refresh "$@" ;;
     check)            shift; cmd_check ;;
     panel)            cmd_panel ;;
     __items)          items_list ;;

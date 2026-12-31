@@ -5,7 +5,7 @@
 MANZOLO_APT_HOST="ubuntu-repo.manzolo.it"
 
 REPO=""           # the checkout, when there is one
-TOOLS_SOURCE=""   # checkout | apt | none
+TOOLS_SOURCE=""   # checkout | apt | unfetched (repository configured, its list never downloaded) | none
 TOOLS_LOADED=0
 # One row per tool, tab separated, no empty field ("-" stands for none):
 # category name state repo_ver aliases inst_ver package method desc
@@ -155,6 +155,21 @@ apt_lists() {
     done
 }
 
+# True when apt is told about the repository: in a file apt reads, on a line that is
+# not a comment, in an entry that is not disabled. A .save copy or a commented line
+# is not a repository.
+apt_repo_configured() {
+    local f
+    for f in "$ROOT/etc/apt/sources.list" "$ROOT/etc/apt/sources.list.d/"*.list \
+             "$ROOT/etc/apt/sources.list.d/"*.sources; do
+        [ -f "$f" ] || continue
+        grep -v '^[[:space:]]*#' "$f" | grep -qF "$MANZOLO_APT_HOST" || continue
+        grep -qiE '^Enabled:[[:space:]]*no' "$f" && continue
+        return 0
+    done
+    return 1
+}
+
 # Their text: apt's own helper reads every compression apt writes
 apt_lists_text() {
     local f helper="/usr/lib/apt/apt-helper"
@@ -204,6 +219,11 @@ tools_load() {
         REPO=""
         TOOLS_SOURCE="apt"
         tools_load_apt
+    elif apt_repo_configured; then
+        # a live system, or one just written from an image: apt knows the repository
+        # and has never asked it what it offers ('manzolo-app refresh')
+        REPO=""
+        TOOLS_SOURCE="unfetched"
     else
         REPO=""
         TOOLS_SOURCE="none"
